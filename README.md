@@ -91,7 +91,7 @@ WHERE name = 'Siddapura Bus Stop';
 ```powershell
 cd backend
 python -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[test]"
 Copy-Item .env.example .env
 ```
@@ -165,7 +165,7 @@ Interactive API documentation is available from FastAPI at `http://localhost:800
 cd backend
 python -m pytest -v
 
-cd ..\\frontend
+cd ..\frontend
 npm test
 npm run build
 ```
