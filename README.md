@@ -10,7 +10,8 @@ BolChaal/
 ├── backend/                   # FastAPI routes, integrations, and tests
 ├── docs/                      # Architecture and implementation documents
 ├── supabase-schema.sql        # Landmarks and places schema
-└── supabase-fuzzy-search.sql  # Search functions used by FastAPI
+├── supabase-fuzzy-search.sql  # Initial fuzzy-search functions
+└── supabase-robust-search.sql # Token-aware fuzzy search and business aliases
 ```
 
 The browser continues to call relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
