@@ -4,6 +4,7 @@
 
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
 
 -- Businesses need aliases too (common names, local spellings and STT variants).
 ALTER TABLE public.places
@@ -38,7 +39,10 @@ AS $normalize$
       '[[:space:]]+',
       ' ',
       'g'
-    )
+    ),
+    '\\m(the|a|an)\\M',
+    ' ',
+    'gi'
   );
 $normalize$;
 
@@ -109,7 +113,20 @@ AS $places$
         MAX(
           CASE
             WHEN LOWER(candidate_token.token) = LOWER(q.token) THEN 1.0::REAL
-            WHEN LEAST(LENGTH(candidate_token.token), LENGTH(q.token)) < 3 THEN 0.0::REAL
+            WHEN LEAST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) < 3 THEN 0.0::REAL
+            WHEN GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) <= 255
+              AND extensions.levenshtein_less_equal(
+                LOWER(candidate_token.token),
+                LOWER(q.token),
+                2
+              ) <= 2
+              THEN 1.0::REAL
+                - extensions.levenshtein_less_equal(
+                    LOWER(candidate_token.token),
+                    LOWER(q.token),
+                    2
+                  )::REAL
+                  / GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token))::REAL
             ELSE similarity(LOWER(candidate_token.token), LOWER(q.token))
           END
         ),
@@ -138,13 +155,16 @@ AS $places$
       CASE
         WHEN c.normalized_text = i.query THEN 1.0::REAL
         ELSE (
-          0.68 * tm.token_score
-          + 0.22 * GREATEST(
-              similarity(c.normalized_text, i.query),
-              word_similarity(i.query, c.normalized_text),
-              word_similarity(c.normalized_text, i.query)
-            )
-          + 0.10 * tm.token_coverage
+          GREATEST(
+            0.65 * tm.token_score
+              + 0.25 * GREATEST(
+                  similarity(c.normalized_text, i.query),
+                  word_similarity(i.query, c.normalized_text),
+                  word_similarity(c.normalized_text, i.query)
+                )
+              + 0.10 * tm.token_coverage,
+            0.85 * tm.token_score + 0.15 * tm.token_coverage
+          )
         )::REAL
       END AS score
     FROM candidates AS c
@@ -154,7 +174,7 @@ AS $places$
       AND tm.token_coverage >= CASE
         WHEN ARRAY_LENGTH(REGEXP_SPLIT_TO_ARRAY(i.query, '[[:space:]]+'), 1) <= 1
           THEN 0.99
-        ELSE 0.67
+        ELSE 0.80
       END
   ),
   ranked AS (
@@ -260,7 +280,20 @@ AS $landmarks$
         MAX(
           CASE
             WHEN LOWER(candidate_token.token) = LOWER(q.token) THEN 1.0::REAL
-            WHEN LEAST(LENGTH(candidate_token.token), LENGTH(q.token)) < 3 THEN 0.0::REAL
+            WHEN LEAST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) < 3 THEN 0.0::REAL
+            WHEN GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) <= 255
+              AND extensions.levenshtein_less_equal(
+                LOWER(candidate_token.token),
+                LOWER(q.token),
+                2
+              ) <= 2
+              THEN 1.0::REAL
+                - extensions.levenshtein_less_equal(
+                    LOWER(candidate_token.token),
+                    LOWER(q.token),
+                    2
+                  )::REAL
+                  / GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token))::REAL
             ELSE similarity(LOWER(candidate_token.token), LOWER(q.token))
           END
         ),
@@ -289,13 +322,16 @@ AS $landmarks$
       CASE
         WHEN c.normalized_text = i.query THEN 1.0::REAL
         ELSE (
-          0.68 * tm.token_score
-          + 0.22 * GREATEST(
-              similarity(c.normalized_text, i.query),
-              word_similarity(i.query, c.normalized_text),
-              word_similarity(c.normalized_text, i.query)
-            )
-          + 0.10 * tm.token_coverage
+          GREATEST(
+            0.65 * tm.token_score
+              + 0.25 * GREATEST(
+                  similarity(c.normalized_text, i.query),
+                  word_similarity(i.query, c.normalized_text),
+                  word_similarity(c.normalized_text, i.query)
+                )
+              + 0.10 * tm.token_coverage,
+            0.85 * tm.token_score + 0.15 * tm.token_coverage
+          )
         )::REAL
       END AS score
     FROM candidates AS c
@@ -305,7 +341,7 @@ AS $landmarks$
       AND tm.token_coverage >= CASE
         WHEN ARRAY_LENGTH(REGEXP_SPLIT_TO_ARRAY(i.query, '[[:space:]]+'), 1) <= 1
           THEN 0.99
-        ELSE 0.67
+        ELSE 0.80
       END
   ),
   ranked AS (
