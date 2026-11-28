@@ -186,10 +186,13 @@ AS $places$
     END AS match_type
   FROM ranked AS r
   WHERE r.entity_rank = 1
-    AND r.score >= GREATEST(0.0, LEAST(COALESCE(min_score, 0.50), 1.0))
+    AND r.score >= GREATEST(0.0::REAL, LEAST(COALESCE(min_score, 0.50::REAL), 1.0::REAL))
   ORDER BY r.score DESC
   LIMIT GREATEST(1, LEAST(COALESCE(result_limit, 8), 20));
 $places$;
+
+GRANT EXECUTE ON FUNCTION public.normalize_destination_text(TEXT)
+TO anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.search_places(TEXT, REAL, INTEGER)
 TO anon, authenticated;
@@ -332,7 +335,7 @@ AS $landmarks$
     END AS match_type
   FROM ranked AS r
   WHERE r.entity_rank = 1
-    AND r.score >= GREATEST(0.0, LEAST(COALESCE(min_score, 0.50), 1.0))
+    AND r.score >= GREATEST(0.0::REAL, LEAST(COALESCE(min_score, 0.50::REAL), 1.0::REAL))
   ORDER BY r.score DESC
   LIMIT GREATEST(1, LEAST(COALESCE(result_limit, 8), 20));
 $landmarks$;
