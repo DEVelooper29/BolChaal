@@ -35,7 +35,7 @@ export function EndpointMarkers({ map, start, destination }: { map: MapLibreMap 
   return null;
 }
 
-export function LandmarkMarkers({ map, landmarks, travelledDistance }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number }) {
+export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string }) {
   useEffect(() => {
     if (!map) return;
     const markers = landmarks.map(landmark => {
@@ -44,13 +44,19 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance }: { map: Ma
       element.type = 'button';
       element.className = `bolchaal-landmark${passed ? ' passed' : ''}`;
       element.textContent = categoryIcon(landmark.category);
+      if (landmark.id === highlightedId && !passed) {
+        element.classList.add('bolchaal-landmark-highlighted');
+        const name = document.createElement('span');
+        name.textContent = landmark.name;
+        element.append(name);
+      }
       element.setAttribute('aria-label', `Landmark: ${landmark.name}`);
       const aliases = landmark.aliases.length ? `<br><small>Also: ${landmark.aliases.map(value => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)).join(', ')}</small>` : '';
       const popup = new Popup({ offset: 18, closeButton: true }).setHTML(`<strong>${landmark.name.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)}</strong><br><span>${landmark.category ?? 'Other landmark'}</span>${aliases}`);
       return new Marker({ element }).setLngLat([landmark.longitude, landmark.latitude]).setPopup(popup).addTo(map);
     });
     return () => markers.forEach(marker => marker.remove());
-  }, [landmarks, map, travelledDistance]);
+  }, [highlightedId, landmarks, map, travelledDistance]);
   return null;
 }
 

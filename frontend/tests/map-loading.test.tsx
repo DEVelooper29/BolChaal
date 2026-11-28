@@ -42,6 +42,22 @@ import MapView from '@/components/MapView';
 describe('MapView loading errors', () => {
   beforeEach(() => { handlers.clear(); lifecycle.length = 0; markerLabels.length = 0; vi.stubGlobal('React', React); });
 
+  it('renders landmark diagnostics only inside a supplied developer dock', () => {
+    const diagnostics = { supabaseFetched: 2, backendReturned: 1, pagesFetched: 1, progressSegments: [1] };
+    const dock = document.createElement('div');
+    document.body.appendChild(dock);
+    const { rerender, unmount } = render(<MapView start={null} destination={null} geometry={[]} landmarkDiagnostics={diagnostics} />);
+    try {
+      expect(screen.queryByText('Landmark diagnostics')).toBeNull();
+      rerender(<MapView start={null} destination={null} geometry={[]} landmarkDiagnostics={diagnostics} developerDock={dock} />);
+      expect(dock.textContent).toContain('Landmark diagnostics');
+      expect(dock.textContent).toContain('Supabase fetched: 2');
+    } finally {
+      unmount();
+      dock.remove();
+    }
+  });
+
   it('configures the MapLibre worker before constructing the map', () => {
     render(<MapView start={null} destination={null} geometry={[]} />);
     expect(lifecycle.slice(0, 2)).toEqual(['worker', 'map']);
