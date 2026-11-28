@@ -145,3 +145,23 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 .navigation-layout .developer-console select { color:white; background:#263734; }
 @media (max-width:700px) { .navigation-header { height:54px; padding:0 12px; } .navigation-header-actions { gap:6px; } .navigation-instruction { top:12px; left:12px; width:min(290px,calc(100% - 104px)); padding:12px; } .navigation-speed { top:12px; right:12px; min-width:68px; padding:9px 12px; } .navigation-trip { margin-top:10px; padding-top:10px; } .navigation-console-grid,.navigation-console-map-tools { grid-template-columns:minmax(0,1fr); gap:16px; } .navigation-map-inner .maplibregl-ctrl-top-right { top:94px; right:2px; } .navigation-voice-container { bottom:14px; } }
 @media (max-height:540px) { .navigation-instruction { max-height:calc(100% - 16px); overflow:auto; top:8px; } .navigation-header { height:48px; } }
+
+/* Home developer tools occupy their own dock, never the map overlay. */
+.home-layout > .developer-console { position: sticky; bottom: 0; z-index: 750; display: block; flex: none; overflow: hidden; background: var(--console); color: #f7fbf6; border-top: 1px solid rgba(255,255,255,.11); }
+.home-layout > .developer-console > summary { display:flex; height:54px; align-items:center; gap:11px; padding:0 16px; cursor:pointer; list-style:none; }
+.home-layout > .developer-console > summary::-webkit-details-marker { display:none; }
+.home-layout .developer-console-icon { display:grid; place-items:center; width:29px; height:29px; border-radius:8px; background:rgba(180,221,161,.14); color:var(--console-accent); }
+.home-layout .developer-console small { display:block; color:#c9d4cc; font-size:11px; }
+.home-layout .developer-console-chevron { margin-left:auto; transition:transform .18s; }
+.home-layout .developer-console[open] .developer-console-chevron { transform:rotate(180deg); }
+.home-layout .developer-console-body { max-height:min(300px,36dvh); overflow:auto; padding:16px 20px; border-top:1px solid rgba(255,255,255,.12); }
+.home-layout .developer-console .home-console-grid { grid-template-columns:minmax(280px,380px) minmax(0,1fr); }
+.home-layout .developer-console select { color:white; background:#263734; }
+@media (min-width:1024px) {
+ .home-layout { display:flex; flex-direction:column; height:100vh; height:100dvh; }
+ .home-layout > header { flex:none; }
+ .home-layout > div, .home-layout:has(.developer-console[open]) > div { flex:1; min-height:0; height:auto; width:100%; }
+ .home-layout > div > section:nth-child(2) .bolchaal-map, .home-layout > div > section:nth-child(2) > div > div { min-height:0; }
+ .home-layout > .developer-console { position:relative; inset:auto; }
+}
+@media (max-width:900px) { .home-layout .developer-console .home-console-grid, .home-layout .navigation-console-map-tools { grid-template-columns:minmax(0,1fr); } }

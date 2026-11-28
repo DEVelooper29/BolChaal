@@ -32,6 +32,7 @@ export default function Home() {
   const [error, setError] = useState('');
   const [simulationNavigation, setSimulationNavigation] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [homeDeveloperDock, setHomeDeveloperDock] = useState<HTMLDivElement | null>(null);
   const navigationState = useRef<NavigationState | null>(null);
   const onNavigationState = useCallback((state: NavigationState | null) => { navigationState.current = state; }, []);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
@@ -184,13 +185,6 @@ export default function Home() {
     </header>
     <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
       <section id="voice-navigation" className="order-2 space-y-4 lg:order-1">
-        {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
-          onRoute={acceptSimulationRoute}
-          registerMapPicker={handler => {
-            mapPickerRef.current = handler;
-            setStatus(handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.');
-          }}
-        />}
         <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="mb-4 flex items-center justify-between"><div><p className="text-sm font-semibold text-emerald-700">VOICE NAVIGATION</p><h1 className="mt-1 text-2xl font-bold">Where to?</h1></div><div className="rounded-2xl bg-mint p-3 text-emerald-800"><Navigation size={24}/></div></div>
           <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="language">Conversation language</label>
@@ -224,8 +218,16 @@ export default function Home() {
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>
-      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div className="h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]"><MapView start={start} destination={destination ? { latitude: destination.latitude, longitude: destination.longitude } : null} geometry={route?.geometry || []} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics} onMapClick={point => mapPickerRef.current?.(point)}/></div><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
+      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div className="h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]"><MapView start={start} destination={destination ? { latitude: destination.latitude, longitude: destination.longitude } : null} geometry={route?.geometry || []} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics} developerDock={simulationEnabled ? homeDeveloperDock : null} onMapClick={point => mapPickerRef.current?.(point)}/></div><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
     </div>
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
+    {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
+          onRoute={acceptSimulationRoute}
+          mapToolsRef={setHomeDeveloperDock}
+          registerMapPicker={handler => {
+            mapPickerRef.current = handler;
+            setStatus(handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.');
+          }}
+        />}
   </main>;
 }

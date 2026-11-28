@@ -69,11 +69,11 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   }, []); // MapLibre owns its initial center; subsequent movement is handled below.
 
   useEffect(() => {
-    if (!navigating || !map || !container.current || typeof ResizeObserver === 'undefined') return;
+    if (!map || !container.current || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => map.resize());
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, [map, navigating]);
+  }, [map]);
 
   useEffect(() => {
     if (!map || !ready || navigationStatus === 'navigating' || navigationStatus === 'paused' || !points.length) return;
@@ -112,14 +112,14 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_CENTER_COORDINATE, currentLocation?.accuracy ?? 0));
   }, [currentLocation, map, ready]);
 
-  const vehiclePanel = <VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning} docked={developerDock !== undefined}/>;
-  const landmarkPanel = landmarkDiagnostics && <div className={developerDock !== undefined ? "navigation-landmark-diagnostics font-mono text-xs leading-5 text-white" : "pointer-events-none absolute right-3 top-3 z-10 max-w-72 rounded-xl bg-slate-950/90 p-3 font-mono text-[10px] leading-4 text-white shadow-lg"}><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>;
+  const vehiclePanel = <VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning} docked/>;
+  const landmarkPanel = landmarkDiagnostics && <div className="navigation-landmark-diagnostics font-mono text-xs leading-5 text-white"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>;
   return <div className={navigating ? "navigation-map-inner relative h-full w-full overflow-hidden" : "relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl"}>
     <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label="Navigation map" />
     {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">Loading map…</div>}
     {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{error}</div>}
-    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={visibleLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId}/><VehicleLayer map={map} ready={ready} location={currentLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}{developerDock === undefined && vehiclePanel}</>}
-    {developerDock === undefined ? landmarkPanel : developerDock && createPortal(<>{map && vehiclePanel}{landmarkPanel}</>, developerDock)}
+    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={visibleLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId}/><VehicleLayer map={map} ready={ready} location={currentLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}</>}
+    {developerDock && createPortal(<>{map && vehiclePanel}{landmarkPanel}</>, developerDock)}
     {currentLocation && cameraState === 'exploring' && <button type="button" className="absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" onClick={() => presentation.current?.recenter()}>◎ Recenter</button>}
   </div>;
 }
