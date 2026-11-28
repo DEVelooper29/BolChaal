@@ -1,6 +1,6 @@
 -- BolChaal: more robust business and landmark search.
 -- Run after supabase-schema.sql and supabase-fuzzy-search.sql.
--- Safe to re-run: it adds one optional column and replaces search functions.
+-- This migration does not add or alter any table columns; it replaces search functions.
 
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
@@ -43,7 +43,7 @@ AS $normalize$
   );
 $normalize$;
 
--- Fuzzy-match place names AND their aliases.
+-- Fuzzy-match place names without changing the places table schema.
 CREATE OR REPLACE FUNCTION public.search_places(
   search_text TEXT,
   min_score REAL DEFAULT 0.50,
@@ -81,17 +81,6 @@ AS $places$
       p.name AS candidate_text,
       'name'::TEXT AS candidate_source
     FROM public.places AS p
-    WHERE p.is_active = TRUE
-
-    UNION ALL
-
-    SELECT
-      p.id, p.name, p.description, p.latitude, p.longitude,
-      p.landmark_id, p.landmark_relation,
-      a.alias AS candidate_text,
-      'alias'::TEXT AS candidate_source
-    FROM public.places AS p
-    CROSS JOIN LATERAL UNNEST(COALESCE(p.aliases, ARRAY[]::TEXT[])) AS a(alias)
     WHERE p.is_active = TRUE
   ),
   candidates AS (
@@ -195,10 +184,7 @@ AS $places$
     r.score AS match_score,
     CASE
       WHEN r.normalized_text = public.normalize_destination_text(search_text)
-        AND r.candidate_source = 'name' THEN 'exact_name'
-      WHEN r.normalized_text = public.normalize_destination_text(search_text)
-        AND r.candidate_source = 'alias' THEN 'exact_alias'
-      WHEN r.candidate_source = 'alias' THEN 'fuzzy_alias'
+        THEN 'exact_name'
       ELSE 'fuzzy_name'
     END AS match_type
   FROM ranked AS r
