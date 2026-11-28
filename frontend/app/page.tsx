@@ -2,9 +2,10 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, LocateFixed, Mic, Navigation, Pause, Volume2 } from 'lucide-react';
+import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Settings2, Volume2 } from 'lucide-react';
 import type { Coordinates, Destination, RouteResult } from '@/types';
-import SimulationRouteBuilder from '@/components/navigation/SimulationRouteBuilder';
+import HomeSidebar from '@/components/home/HomeSidebar';
+import DeveloperConsole from '@/components/home/DeveloperConsole';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 const NavigationView = dynamic(() => import('@/components/navigation/NavigationView'), { ssr: false });
@@ -29,6 +30,7 @@ export default function Home() {
   const [spoken, setSpoken] = useState(false);
   const [error, setError] = useState('');
   const [simulationNavigation, setSimulationNavigation] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -166,16 +168,17 @@ export default function Home() {
 
   if (simulationNavigation && route) return <main className="min-h-screen"><header className="flex h-[78px] items-center justify-between border-b border-emerald-900 bg-emerald-950 px-5 text-white"><div><div className="text-xl font-black">BolChaal<span className="text-emerald-400">.</span></div><div className="text-xs text-emerald-200">Live navigation · simulation</div></div><span className="rounded-full bg-amber-300 px-3 py-1 text-xs font-black text-amber-950">DEVELOPER MODE</span></header><NavigationView route={route} onClose={() => setSimulationNavigation(false)}/></main>;
 
-  return <main className="min-h-screen">
+  return <main className="home-layout min-h-screen">
+    <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
     <header className="border-b border-emerald-100 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
         <div><div className="text-xl font-black tracking-tight text-emerald-900">BolChaal<span className="text-emerald-600">.</span></div><div className="text-xs text-slate-500">Speak your way there</div></div>
-        <div className="flex items-center gap-2 text-xs font-medium text-emerald-800"><span className="h-2 w-2 rounded-full bg-emerald-500"/> Siddapura prototype</div>
+        <div id="settings" className="flex items-center gap-3 text-xs font-medium text-slate-600"><span className="hidden items-center gap-1.5 sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/><MapPin size={14}/> Bengaluru</span><button type="button" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"><Settings2 size={16}/></button></div>
       </div>
     </header>
     <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section className="order-2 space-y-4 lg:order-1">
-        {simulationEnabled && <SimulationRouteBuilder
+      <section id="voice-navigation" className="order-2 space-y-4 lg:order-1">
+        {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
           onRoute={acceptSimulationRoute}
           registerMapPicker={handler => {
             mapPickerRef.current = handler;

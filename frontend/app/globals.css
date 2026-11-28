@@ -3,13 +3,30 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  --ink: #172420;
+  --muted: #65736b;
+  --line: #E4E7E1;
+  --surface: #ffffff;
+  --surface-soft: #f7f9f7;
+  --accent: #206342;
+  --accent-soft: #E5EEE2;
+  --console: #172625;
+  --console-accent: #B4DDA1;
+  --radius-card: 20px;
+  --shadow-card: 0 12px 34px rgba(20, 42, 31, .07);
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: #f5f7f6; color: #17221d; font-family: Arial, Helvetica, sans-serif; }
+body { margin: 0; background: #F7F7F2; color: var(--ink); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; }
+button { transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid rgba(22, 107, 74, .22); outline-offset: 2px; }
 .bolchaal-map { width: 100%; height: 100%; min-height: 360px; z-index: 0; }
 .maplibregl-canvas { outline: none; }
-.maplibregl-ctrl-attrib { font-size: 10px; }
+.maplibregl-ctrl-attrib { font-size: 10px; border-radius: 8px 0 0 0; background: rgba(255,255,255,.82) !important; backdrop-filter: blur(10px); }
+.maplibregl-ctrl-group { overflow: hidden; border: 1px solid rgba(19, 36, 27, .10) !important; border-radius: 12px !important; box-shadow: 0 7px 18px rgba(20, 42, 31, .10) !important; }
+.maplibregl-ctrl-group button { width: 34px; height: 34px; }
 .bolchaal-endpoint { position:relative; width:24px; height:32px; border:3px solid white; border-radius:50% 50% 50% 0; background:#047857; box-shadow:0 3px 10px #0f172a66; transform:rotate(-45deg); }
 .bolchaal-endpoint::after { content:''; position:absolute; width:8px; height:8px; left:5px; top:5px; border-radius:50%; background:white; }
 .bolchaal-endpoint-destination { background:#e11d48; }
@@ -17,8 +34,67 @@ button, input { font: inherit; }
 .bolchaal-user-marker span { font-size:19px; transform:translateY(-1px); }
 .bolchaal-landmark { display:grid; place-items:center; width:30px; height:30px; padding:0; border:2px solid white; border-radius:10px; background:#dcfce7; box-shadow:0 2px 8px #0f172a40; font-size:16px; cursor:pointer; }
 .bolchaal-landmark.passed { filter:grayscale(1); }
-.sim-button { display:grid; height:36px; flex:1; place-items:center; border-radius:9px; background:#047857; }
+.sim-button { display:grid; height:36px; flex:1; place-items:center; border-radius:9px; background:#166b4a; }
+.sim-button:hover { background:#0e5539; }
 .sim-label { display:block; margin-top:12px; color:#cbd5e1; font-size:11px; font-weight:700; }
 .sim-label select { margin-top:4px; width:100%; border-radius:8px; background:#1e293b; padding:7px; color:white; }
 .sim-label input { margin-top:6px; width:100%; accent-color:#34d399; }
 .sim-small { flex:1; border-radius:8px; background:#334155; padding:7px; font-size:11px; font-weight:700; }
+
+/* Shared app surfaces: deliberately quiet so the map remains the focal point. */
+.app-card { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.app-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .11em; color: var(--accent); }
+.map-shell { border: 1px solid rgba(20, 42, 31, .10); border-radius: 24px; box-shadow: 0 18px 44px rgba(20, 42, 31, .10); }
+
+/* Home composition refinements without coupling presentation to navigation state. */
+main > header:not(:has(+ div > section)) { background: #10251b !important; border-color: rgba(255,255,255,.10) !important; }
+main > header { border-color: var(--line) !important; background: rgba(255,255,255,.92) !important; backdrop-filter: blur(14px); }
+main > div > section:first-child > div:not(:has(.bolchaal-map)) { border: 1px solid var(--line); border-radius: var(--radius-card) !important; box-shadow: var(--shadow-card) !important; }
+main > div > section:first-child > div:not(:has(.bolchaal-map)):not(:has(.border-dashed)) { background: var(--surface); }
+main > div > section:first-child > div:has(.border-dashed) { border-width: 1px; border-color: #f3d18a; box-shadow: none !important; }
+main > div > section:nth-child(2) > div { border-radius: 24px !important; box-shadow: 0 18px 44px rgba(20, 42, 31, .10) !important; }
+main select { border-color: #dfe6e1; background-color: #fbfcfb; color: var(--ink); }
+main input { border-color: #dfe6e1; }
+main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba(20,42,31,.08); }
+@media (max-width: 640px) {
+  .map-shell { border-radius: 20px; }
+}
+
+/* Desktop home workspace */
+.home-layout { min-height: 100vh; }
+.home-sidebar { display: none; }
+.developer-console { display: none; }
+
+@media (min-width: 1024px) {
+  .home-layout { height: 100vh; overflow: hidden; padding-left: 76px; }
+  .home-layout > header { height: 70px; }
+  .home-layout > header > div { max-width: none; padding: 0 24px; }
+  .home-layout > div { max-width: none; height: calc(100vh - 70px); grid-template-columns: 340px minmax(0, 1fr); gap: 0; padding: 0; }
+  .home-layout > div > section { min-width: 0; }
+  .home-layout > div > section:first-child { order: 1; overflow-y: auto; border-right: 1px solid var(--line); background: #fff; padding: 30px 24px; }
+  .home-layout > div > section:nth-child(2) { order: 2; min-height: 0; padding: 0; }
+  .home-layout > div > section:nth-child(2) > div { height: 100% !important; min-height: 0; border: 0; border-radius: 0 !important; box-shadow: none !important; }
+  .home-layout > div > section:nth-child(2) > p { display: none; }
+  .home-layout footer { display: none; }
+  .home-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 700; display: flex; width: 76px; flex-direction: column; align-items: center; border-right: 1px solid var(--line); background: #fff; padding: 20px 10px; }
+  .home-sidebar-mark { display: grid; height: 38px; width: 38px; place-items: center; border-radius: 12px; background: var(--accent); color: #fff; }
+  .home-sidebar nav { display: grid; width: 100%; gap: 8px; margin-top: 34px; }
+  .home-sidebar-link { display: grid; width: 100%; place-items: center; gap: 5px; border: 0; border-radius: 11px; background: transparent; padding: 9px 3px; color: #68736d; font-size: 10px; font-weight: 600; text-decoration: none; }
+  .home-sidebar-link:hover { background: #f3f6f2; color: var(--accent); box-shadow: none !important; }
+  .home-sidebar-link.is-active { background: var(--accent-soft); color: var(--accent); }
+  .developer-console { position: fixed; right: 0; bottom: 0; left: 76px; z-index: 750; display: block; overflow: hidden; border-top: 1px solid rgba(255,255,255,.11); background: var(--console); color: #f7fbf6; }
+  .developer-console > summary { display: flex; height: 54px; cursor: pointer; list-style: none; align-items: center; gap: 11px; padding: 0 24px; }
+  .developer-console > summary::-webkit-details-marker { display: none; }
+  .developer-console-icon { display: grid; height: 29px; width: 29px; place-items: center; border-radius: 8px; background: rgba(180,221,161,.14); color: var(--console-accent); }
+  .developer-console b { display: block; font-size: 13px; font-weight: 650; }
+  .developer-console small { display: flex; align-items: center; gap: 6px; margin-top: 1px; color: #c9d4cc; font-size: 11px; }
+  .developer-console small i { width: 6px; height: 6px; border-radius: 999px; background: #92d580; }
+  .developer-console-chevron { margin-left: auto; color: #b9c8be; transition: transform .18s ease; }
+  .developer-console[open] .developer-console-chevron { transform: rotate(180deg); }
+  .developer-console-body { max-height: 230px; overflow: auto; border-top: 1px solid rgba(255,255,255,.10); padding: 16px 24px 20px; }
+  .developer-console-body > div { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; }
+  .developer-console-body p, .developer-console-body label { color: #d8e2da !important; }
+  .developer-console-body select, .developer-console-body input { border-color: rgba(255,255,255,.12) !important; background: rgba(255,255,255,.07) !important; color: #fff !important; }
+  .developer-console-body button:not(.sim-button):not(.sim-small) { background: var(--accent) !important; }
+  .home-layout:has(.developer-console[open]) > div { height: calc(100vh - 300px); }
+}
