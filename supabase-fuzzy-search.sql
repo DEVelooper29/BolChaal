@@ -1,8 +1,80 @@
--- BolChaal: typo-tolerant landmark search.
+-- BolChaal: typo-tolerant business and landmark search.
 -- Run this once in the Supabase SQL Editor after applying supabase-schema.sql.
 
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
+
+-- Search registered businesses as well as landmarks. word_similarity(candidate, query)
+-- lets a business name match even when the spoken query includes landmark context.
+CREATE OR REPLACE FUNCTION public.search_places(
+  search_text TEXT,
+  min_score REAL DEFAULT 0.55,
+  result_limit INTEGER DEFAULT 5
+)
+RETURNS TABLE (
+  id UUID,
+  name TEXT,
+  description TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  landmark_id UUID,
+  landmark_relation TEXT,
+  match_score REAL,
+  match_type TEXT
+)
+LANGUAGE SQL
+STABLE
+SET search_path = public, extensions
+AS $
+  WITH normalized_input AS (
+    SELECT REGEXP_REPLACE(
+      LOWER(TRIM(COALESCE(search_text, ''))),
+      '[[:punct:]]+',
+      ' ',
+      'g'
+    ) AS raw_text
+  ),
+  cleaned_input AS (
+    SELECT REGEXP_REPLACE(raw_text, '[[:space:]]+', ' ', 'g') AS query
+    FROM normalized_input
+  ),
+  scored AS (
+    SELECT
+      p.*,
+      CASE
+        WHEN LOWER(TRIM(p.name)) = q.query THEN 1.0::REAL
+        ELSE GREATEST(
+          similarity(LOWER(p.name), q.query),
+          word_similarity(LOWER(p.name), q.query)
+        )
+      END AS score
+    FROM public.places AS p
+    CROSS JOIN cleaned_input AS q
+    WHERE p.is_active = TRUE
+      AND q.query <> ''
+  )
+  SELECT
+    s.id,
+    s.name,
+    s.description,
+    s.latitude,
+    s.longitude,
+    s.landmark_id,
+    s.landmark_relation,
+    s.score AS match_score,
+    CASE
+      WHEN s.score = 1.0 THEN 'exact_name'
+      ELSE 'fuzzy_name'
+    END AS match_type
+  FROM scored AS s
+  WHERE s.score >= GREATEST(0, LEAST(min_score, 1))
+  ORDER BY s.score DESC
+  LIMIT GREATEST(1, LEAST(result_limit, 20));
+$;
+
+GRANT EXECUTE ON FUNCTION public.search_places(TEXT, REAL, INTEGER)
+TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.search_landmarks(
   search_text TEXT,
