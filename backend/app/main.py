@@ -5,6 +5,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .errors import register_error_handlers
 from .settings import get_settings
 
 
@@ -25,6 +26,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    register_error_handlers(application)
 
     @application.get("/health")
     async def health() -> dict[str, str]:
