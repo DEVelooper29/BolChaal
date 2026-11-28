@@ -6,10 +6,6 @@ CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
 
--- Businesses need aliases too (common names, local spellings and STT variants).
-ALTER TABLE public.places
-  ADD COLUMN IF NOT EXISTS aliases TEXT[] NOT NULL DEFAULT '{}';
-
 -- Use the same normalization for the spoken query, database names and aliases.
 CREATE OR REPLACE FUNCTION public.normalize_destination_text(input_text TEXT)
 RETURNS TEXT
