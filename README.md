@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # BolChaal MVP
 
 A responsive, voice-first navigation web prototype for Siddapura, Bengaluru.
@@ -123,3 +124,6 @@ Open http://localhost:3000.
 4. Add voice-based business registration with server-side validation and protected write access.
 5. Improve destination lookup with aliases, category filters, and geospatial locality constraints.
 6. Replace public demo routing/geocoding endpoints before public launch.
+=======
+# BolChaal
+>>>>>>> 19bbb3397a836ae290e40a1a53029b2726dd2dd2
