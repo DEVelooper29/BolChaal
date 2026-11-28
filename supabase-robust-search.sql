@@ -127,7 +127,7 @@ AS $places$
             ELSE similarity(LOWER(candidate_token.token), LOWER(q.token))
           END
         ),
-        0.0
+        0.0::REAL
       )::REAL AS best_token_score
     FROM candidates AS c
     CROSS JOIN query_tokens AS q
@@ -141,7 +141,7 @@ AS $places$
       AVG(best_token_score)::REAL AS token_score,
       (
         COUNT(*) FILTER (WHERE best_token_score >= 0.38)::REAL
-        / NULLIF(COUNT(*)::REAL, 0)
+        / NULLIF(COUNT(*)::REAL, 0.0::REAL)
       ) AS token_coverage
     FROM token_matches
     GROUP BY candidate_key
@@ -294,7 +294,7 @@ AS $landmarks$
             ELSE similarity(LOWER(candidate_token.token), LOWER(q.token))
           END
         ),
-        0.0
+        0.0::REAL
       )::REAL AS best_token_score
     FROM candidates AS c
     CROSS JOIN query_tokens AS q
@@ -308,7 +308,7 @@ AS $landmarks$
       AVG(best_token_score)::REAL AS token_score,
       (
         COUNT(*) FILTER (WHERE best_token_score >= 0.38)::REAL
-        / NULLIF(COUNT(*)::REAL, 0)
+        / NULLIF(COUNT(*)::REAL, 0.0::REAL)
       ) AS token_coverage
     FROM token_matches
     GROUP BY candidate_key
