@@ -85,7 +85,7 @@ export default function Home() {
     const narrationResponse = await fetch('/api/narrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       language, destination: selected.name, distanceMeters: routeData.distanceMeters,
       durationSeconds: routeData.durationSeconds, steps: routeData.steps,
-      landmarks: routeData.landmarks, landmarkReference: selected.landmarkReference
+      landmarks: routeData.landmarks
     }) });
     const narration = await narrationResponse.json();
     clientLog('narration_response', { status: narrationResponse.status, ok: narrationResponse.ok, provider: typeof narration.provider === 'string' ? narration.provider : undefined });
@@ -189,7 +189,7 @@ export default function Home() {
         {destination && route && <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Your destination</p><h2 className="mt-1 text-lg font-bold">{destination.name}</h2>
           <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Distance</p><p className="mt-1 text-lg font-bold">{formatDistance(route.distanceMeters)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Estimated time</p><p className="mt-1 text-lg font-bold">{Math.round(route.durationSeconds / 60)} min</p></div></div>
-          {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Known landmarks along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
+          {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Helpful reference points along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>
