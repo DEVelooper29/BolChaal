@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { AudioLines, Bot, LoaderCircle, Mic, Play, Square, Volume2 } from 'lucide-react';
 import { useNavigation } from '@/hooks/useNavigation';
-import type { NavigationState } from '@/lib/navigation/types';
+import type { LocationProviderMode, NavigationEvent, NavigationState } from '@/lib/navigation/types';
 import type { RouteResult } from '@/types';
 import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
 import InstructionBanner from './InstructionBanner';
@@ -14,17 +14,18 @@ const MapView = dynamic(() => import('@/components/MapView'), { ssr: false });
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
 type VoiceControls = { listening: boolean; busy: boolean; speaking: boolean; error: string; onToggle: () => void; onStopSpeaking: () => void };
 
-export default function NavigationView({ route, onClose, voice, onNavigationState }: { route: RouteResult; onClose: () => void; voice: VoiceControls; onNavigationState: (state: NavigationState | null) => void }) {
-  const { state, controls } = useNavigation({ route, mode: 'simulation' });
+export default function NavigationView({ route, mode, onClose, voice, onNavigationState, onNavigationEvent }: { route: RouteResult; mode: LocationProviderMode; onClose: () => void; voice: VoiceControls; onNavigationState: (state: NavigationState | null) => void; onNavigationEvent: (event: NavigationEvent) => void }) {
+  const { state, controls } = useNavigation({ route, mode, onEvent: onNavigationEvent });
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [developerDock, setDeveloperDock] = useState<HTMLDivElement | null>(null);
   useEffect(() => { onNavigationState(state); }, [onNavigationState, state]);
   useEffect(() => () => onNavigationState(null), [onNavigationState]);
+  useEffect(() => { controls.start(); }, []); // provider is installed by useNavigation's earlier effects
   const stop = () => { controls.stop(); onClose(); };
   const label = voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak';
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
-    <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> Simulation</span>{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}</div></header>
+    <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> {mode === 'simulation' ? 'Simulation' : 'Live GPS'}</span>{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}</div></header>
     <div className="navigation-map-shell">
       <MapView start={route.snappedStart} destination={route.snappedDestination} geometry={route.geometry} cumulativeDistances={route.cumulativeDistances} travelledDistance={state.distanceTravelled} currentLocation={state.currentLocation} landmarks={route.landmarks} landmarkDiagnostics={route.landmarkDiagnostics} navigating navigationStatus={state.status} simulationMultiplier={state.simulationMultiplier} developerDock={developerDock} nextLandmarkId={state.nextLandmark?.id}/>
       <InstructionBanner step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
@@ -39,6 +40,6 @@ export default function NavigationView({ route, onClose, voice, onNavigationStat
         </button>
       </div>
     </div>
-    <DeveloperConsoleDock open={consoleOpen} onOpenChange={setConsoleOpen} subtitle="Simulation, vehicle & diagnostics"><div className="navigation-console-grid"><SimulationControls state={state} controls={controls}/><div className="navigation-console-map-tools" ref={setDeveloperDock}/></div></DeveloperConsoleDock>
+    {mode === 'simulation' && <DeveloperConsoleDock open={consoleOpen} onOpenChange={setConsoleOpen} subtitle="Simulation, vehicle & diagnostics"><div className="navigation-console-grid"><SimulationControls state={state} controls={controls}/><div className="navigation-console-map-tools" ref={setDeveloperDock}/></div></DeveloperConsoleDock>}
   </div>;
 }

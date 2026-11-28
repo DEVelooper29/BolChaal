@@ -71,10 +71,11 @@ export type RouteResult = {
 };
 
 export type AgentEvent = {
-  event: 'text' | 'choice' | 'location' | 'retry' | 'restore';
+  event: 'text' | 'choice' | 'location' | 'retry' | 'restore' | 'navigation_start' | 'navigation_update' | 'navigation_stop';
   text?: string;
   candidateId?: string;
   choiceSetId?: string;
+  accuracy?: number;
 };
 
 export type AgentTurn = AgentEvent & {

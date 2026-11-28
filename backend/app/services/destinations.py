@@ -1,15 +1,13 @@
 import re
 import unicodedata
+import math
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
-import httpx
-
 from ..errors import ApiError
 from ..logging import api_error
 from ..models import Destination
-from ..settings import get_settings
 
 
 COMMAND_PATTERN = re.compile(
@@ -27,11 +25,34 @@ AUTO_SELECT_SCORE = 0.84
 AUTO_SELECT_MARGIN = 0.12
 MAX_AMBIGUOUS_RESULTS = 3
 
+# User-facing generic place types mapped to the normalized OSM categories stored
+# in the imported landmarks catalog.  Exact terms are category searches; a
+# longer phrase such as "Phoenix mall" remains a destination-name search.
+CATEGORY_TERMS = {
+    "mall": "mall", "malls": "mall", "shopping mall": "mall",
+    "museum": "museum", "museums": "museum", "meuseum": "museum",
+    "temple": "temple", "temples": "temple",
+    "hospital": "hospital", "hospitals": "hospital",
+    "clinic": "clinic", "clinics": "clinic",
+    "school": "school", "schools": "school",
+    "park": "park", "parks": "park",
+    "restaurant": "restaurant", "restaurants": "restaurant",
+    "cafe": "cafe", "cafes": "cafe", "coffee shop": "cafe",
+    "bank": "bank", "banks": "bank",
+    "pharmacy": "pharmacy", "pharmacies": "pharmacy", "medical store": "pharmacy",
+    "supermarket": "supermarket", "supermarkets": "supermarket",
+    "hotel": "hotel", "hotels": "hotel",
+    "bus stop": "bus_stop", "busstop": "bus_stop", "bus stops": "bus_stop",
+    "fuel station": "fuel", "petrol pump": "fuel", "gas station": "fuel",
+}
+
 
 @dataclass(frozen=True)
 class DestinationSearchResult:
     results: list[Destination]
     source: str
+    scores: tuple[float, ...] = ()
+    match_types: tuple[str, ...] = ()
 
 
 LANDMARK_FIELDS = (
@@ -91,6 +112,19 @@ def _execute(query: Any) -> Any:
     return query.execute()
 
 
+def destination_category(query: str) -> str | None:
+    """Return an OSM category only when the whole request is a generic type."""
+    return CATEGORY_TERMS.get(normalize_destination_query(query))
+
+
+def _distance(origin: tuple[float, float], row: dict[str, Any]) -> float:
+    lat1, lon1 = map(math.radians, origin)
+    lat2 = math.radians(float(row["latitude"]))
+    lon2 = math.radians(float(row["longitude"]))
+    value = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 12_742_000 * math.asin(math.sqrt(value))
+
+
 def _text_score(query: str, candidate: str) -> float:
     normalized = normalize_destination_query(candidate)
     if not normalized:
@@ -101,6 +135,15 @@ def _text_score(query: str, candidate: str) -> float:
     candidate_tokens = normalized.split()
     if not query_tokens or not candidate_tokens:
         return 0.0
+    # Speech recognition often splits one proper noun into multiple words
+    # ("brookesd field" for "Brookfield"). Compare the compact forms before
+    # applying token coverage, but require a strong whole-name resemblance so
+    # short fragments such as "broke mall" are not silently auto-selected.
+    compact_score = SequenceMatcher(
+        None, "".join(query_tokens), "".join(candidate_tokens)
+    ).ratio()
+    if compact_score >= 0.86:
+        return compact_score
     token_scores = [
         max(SequenceMatcher(None, token, other).ratio() for other in candidate_tokens)
         for token in query_tokens
@@ -148,43 +191,66 @@ def _deduplicate_landmarks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(unique_names.values())
 
 
-async def score_landmark_destinations(
+async def search_destinations(
     query: str,
     *,
     landmark_supabase: Any | None = None,
-) -> list[dict[str, Any]]:
+    origin: tuple[float, float] | None = None,
+    excluded_ids: set[str] | None = None,
+) -> DestinationSearchResult:
     if landmark_supabase is None:
         raise ApiError(503, "Landmark search is unavailable.")
+    category = destination_category(query)
     tokens = re.findall(r"[\w-]+", query, flags=re.UNICODE)
     if not tokens:
-        return []
+        return DestinationSearchResult(results=[], source="landmarks")
     try:
-        name_response = _execute(
-            landmark_supabase.table("landmarks")
-            .select(LANDMARK_FIELDS)
-            .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
-            .limit(100)
-        )
+        if category:
+            category_response = _execute(
+                landmark_supabase.table("landmarks")
+                .select(LANDMARK_FIELDS)
+                .eq("category", category)
+                .limit(500)
+            )
+            name_response = category_response
+        else:
+            name_response = _execute(
+                landmark_supabase.table("landmarks")
+                .select(LANDMARK_FIELDS)
+                .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+                .limit(100)
+            )
         alias_response = _execute(
             landmark_supabase.table("landmarks")
             .select(LANDMARK_FIELDS)
             .neq("aliases", "{}")
             .limit(500)
-        )
+        ) if not category else None
     except Exception as exc:
         api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
         raise ApiError(500, "Landmark search failed.") from exc
 
     rows = _deduplicate_landmarks(
-        list(name_response.data or []) + list(alias_response.data or [])
+        list(name_response.data or []) + list(alias_response.data or []) if alias_response else list(name_response.data or [])
     )
-    return [_score_landmark(query, row) for row in rows]
-
-
-async def search_destinations(
-    query: str, *, landmark_supabase: Any | None = None,
-) -> DestinationSearchResult:
-    selected = _rank_matches(await score_landmark_destinations(query, landmark_supabase=landmark_supabase))
+    if excluded_ids:
+        rows = [
+            row for row in rows
+            if f"{row.get('osm_type')}:{row.get('osm_id')}" not in excluded_ids
+        ]
+    if category:
+        # A category is intentionally ambiguous. Never let fuzzy name length
+        # silently turn "mall" into one particular mall.
+        if origin:
+            rows.sort(key=lambda row: (_distance(origin, row), str(row.get("name") or "")))
+        else:
+            rows.sort(key=lambda row: (str(row.get("name") or "").casefold(), str(row.get("osm_id") or "")))
+        selected = [
+            _score_landmark(query, row) | {"match_score": 1.0, "match_type": "category"}
+            for row in rows[:MAX_AMBIGUOUS_RESULTS]
+        ]
+    else:
+        selected = _rank_matches([_score_landmark(query, row) for row in rows])
     results = [
         Destination(
             id=str(row["id"]),
@@ -196,48 +262,9 @@ async def search_destinations(
         )
         for row in selected
     ]
-    return DestinationSearchResult(results=results, source="landmarks")
-
-
-async def search_external_destinations(query: str, locality: str, *, http: httpx.AsyncClient) -> DestinationSearchResult:
-    settings = get_settings()
-    try:
-        response = await http.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": f"{query}, {locality}, India",
-                "format": "jsonv2",
-                "addressdetails": "1",
-                "limit": "5",
-                "countrycodes": "in",
-            },
-            headers={
-                "User-Agent": settings.nominatim_user_agent,
-                "Accept-Language": "en",
-            },
-            timeout=20.0,
-        )
-    except httpx.HTTPError as exc:
-        raise ApiError(502, "External place search is temporarily unavailable.") from exc
-    if not response.is_success:
-        raise ApiError(502, "External place search is temporarily unavailable.")
-    try:
-        rows = response.json()
-    except ValueError as exc:
-        raise ApiError(502, "External place search returned an invalid response.") from exc
-    if not isinstance(rows, list):
-        raise ApiError(502, "External place search returned an invalid response.")
-
-    results = [
-        Destination(
-            id=f"osm-{row['place_id']}",
-            name=row.get("name") or str(row.get("display_name", "")).split(",")[0] or query,
-            latitude=float(row["lat"]),
-            longitude=float(row["lon"]),
-            source="openstreetmap",
-            category=row.get("type"),
-            address=row.get("display_name"),
-        )
-        for row in rows
-    ]
-    return DestinationSearchResult(results=results, source="openstreetmap")
+    return DestinationSearchResult(
+        results=results,
+        source="landmarks",
+        scores=tuple(float(row["match_score"]) for row in selected),
+        match_types=tuple(str(row["match_type"]) for row in selected),
+    )

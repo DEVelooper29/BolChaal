@@ -9,12 +9,14 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from .graph import build_graph
 from .language import LanguageModel, Settings
+from .logging_config import configure_file_logging
 from .models import Turn
 from .tools import NavigationTools, logger, trace_id
 
 
 def create_app(settings=None, navigation=None, language_model=None):
     settings = settings or Settings()
+    configure_file_logging(settings.log_file, settings.log_level)
 
     @asynccontextmanager
     async def lifespan(app):

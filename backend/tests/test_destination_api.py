@@ -19,6 +19,9 @@ class FakeLandmarkQuery:
     def or_(self, expression):
         self.calls.append(("or", expression)); return self
 
+    def eq(self, column, value):
+        self.calls.append(("eq", column, value)); return self
+
     def neq(self, column, value):
         self.calls.append(("neq", column, value)); return self
 
@@ -139,12 +142,12 @@ def test_destination_name_is_not_logged(caplog):
     assert private_query.lower() not in caplog.text
 
 
-def test_lifespan_configures_separate_catalog_and_landmark_clients(monkeypatch):
-    catalog, landmark, calls = object(), object(), []
+def test_lifespan_configures_only_the_privileged_landmark_client(monkeypatch):
+    landmark, calls = object(), []
 
     def create_client(url, key):
         calls.append((url, key))
-        return catalog if key == "anon-test-key" else landmark
+        return landmark
 
     monkeypatch.setitem(sys.modules, "supabase", SimpleNamespace(create_client=create_client))
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
@@ -156,5 +159,97 @@ def test_lifespan_configures_separate_catalog_and_landmark_clients(monkeypatch):
     application = create_app()
     with TestClient(application):
         assert application.state.landmark_supabase is landmark
-        assert application.state.supabase is catalog
-    assert calls == [("https://example.supabase.co", key) for key in ("anon-test-key", "secret-test-key")]
+        assert not hasattr(application.state, "supabase")
+    assert calls == [("https://example.supabase.co", "secret-test-key")]
+
+
+def test_agent_search_uses_same_ranked_candidates_as_destination():
+    supabase = FakeLandmarkSupabase([
+        landmark(1, name="Pine Park North", aliases=["Pine Park"]),
+        landmark(2, name="Pine Park South", aliases=["Pine Park"]),
+        landmark(3, name="Pine Park West", aliases=["Pine Park"]),
+        landmark(4, name="Pine Park East", aliases=["Pine Park"]),
+        landmark(5, name="Unrelated Shopping Centre"),
+    ])
+    client = client_with(supabase)
+    for query, count in [("take me to Pine Park", 3), ("Pine Park East", 2), ("Unrelated Shopping Centre", 1), ("Zzz Unknown Destination", 0)]:
+        old = client.get("/api/destination", params={"q": query})
+        agent = client.get("/api/places/search", params={"q": query})
+        assert old.status_code == agent.status_code == 200
+        matches = agent.json()["results"]
+        assert agent.json()["count"] == len(matches) == count
+        assert [row["id"] for row in matches] == [row["id"] for row in old.json()["results"]]
+        assert all(row["matchScore"] >= 0.62 for row in matches)
+    assert set(supabase.table_names) == {"landmarks"}
+
+
+def test_generic_category_returns_choices_instead_of_shortest_name_winner():
+    supabase = FakeLandmarkSupabase([
+        landmark(1, name="CSK Mall", category="mall", latitude=12.95),
+        landmark(2, name="Phoenix Marketcity", category="mall", latitude=12.901),
+        landmark(3, name="Brookfield Mall", category="mall", latitude=12.91),
+        landmark(4, name="Nexus Whitefield", category="mall", latitude=13.1),
+    ])
+    response = client_with(supabase).get("/api/places/search", params={
+        "q": "take me to a mall", "latitude": 12.9, "longitude": 77.737,
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert [row["name"] for row in payload["results"]] == [
+        "Phoenix Marketcity", "Brookfield Mall", "CSK Mall",
+    ]
+    assert all(row["matchScore"] == 1 for row in payload["results"])
+    assert ("eq", "category", "mall") in supabase.calls
+
+
+def test_named_place_containing_category_still_uses_name_matching():
+    supabase = FakeLandmarkSupabase([
+        landmark(1, name="CSK Mall", category="mall"),
+        landmark(2, name="Brookfield Mall", category="mall"),
+    ])
+    response = client_with(supabase).get("/api/places/search", params={"q": "CSK Mall"})
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json()["results"]] == ["CSK Mall"]
+    assert not any(call[:2] == ("eq", "category") for call in supabase.calls)
+
+
+def test_speech_split_misspelling_matches_compound_destination_name():
+    supabase = FakeLandmarkSupabase([
+        landmark(1, name="Brookfield Mall", category="mall"),
+        landmark(2, name="Unrelated Mall", category="mall"),
+    ])
+    response = client_with(supabase).get(
+        "/api/places/search", params={"q": "brookesd field mall"}
+    )
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json()["results"]] == ["Brookfield Mall"]
+    assert response.json()["results"][0]["matchScore"] > 0.84
+
+
+def test_category_continuation_excludes_previously_shown_osm_ids():
+    supabase = FakeLandmarkSupabase([
+        landmark(1, name="First Mall", category="mall", latitude=12.901),
+        landmark(2, name="Second Mall", category="mall", latitude=12.902),
+        landmark(3, name="Third Mall", category="mall", latitude=12.903),
+        landmark(4, name="Fourth Mall", category="mall", latitude=12.904),
+    ])
+    response = client_with(supabase).get("/api/places/search", params=[
+        ("q", "mall"), ("latitude", "12.9"), ("longitude", "77.737"),
+        ("exclude", "node:1"), ("exclude", "node:2"), ("exclude", "node:3"),
+    ])
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["results"]] == ["node:4"]
+    assert response.json()["results"][0]["matchType"] == "category"
+
+
+def test_agent_endpoints_report_missing_privileged_client():
+    client = client_with()
+    position = {"latitude": 12.9, "longitude": 77.6}
+    assert client.get("/api/places/search", params={"q": "park"}).status_code == 503
+    assert client.post("/api/places/discover", json=position).status_code == 503
+    assert client.post("/api/places/nearby-landmarks", json={"candidateIds": ["node:1"]}).status_code == 503
+    assert client.post("/api/routes/landmarks", json={
+        "geometry": [position, {"latitude": 12.91, "longitude": 77.6}],
+        "distanceMeters": 1100, "steps": [],
+    }).json() == {"landmarks": [], "landmarkStatus": "unavailable"}
+    assert client.get("/api/places/search", params={"q": "park", "source": "external"}).status_code == 400

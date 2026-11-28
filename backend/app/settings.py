@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     max_route_landmarks: int = Field(default=2000, ge=1, le=10000)
     landmark_rpc_page_size: int = Field(default=1000, ge=1, le=1000)
     osrm_base_url: str = "https://router.project-osrm.org"
-    nominatim_user_agent: str = (
-        "BolChaalPrototype/0.1 (developer contact: replace-contact@example.com)"
-    )
     nearby_landmark_radius_meters: float = Field(default=250, gt=0, le=5000)
     landmark_turn_tolerance_meters: float = Field(default=20, gt=0, le=80)
+    agent_landmark_cluster_meters: float = Field(default=120, gt=0, le=1000)
+    log_file: str = "logs/backend.txt"
+    log_level: str = "DEBUG"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     @field_validator("cors_origins", mode="before")

@@ -9,12 +9,11 @@ from ..errors import ApiError
 from ..logging import api_error, api_log
 from ..models import Coordinates, RouteRequest
 from ..services.destinations import (
-    normalize_destination_query, score_landmark_destinations, search_destinations,
-    search_external_destinations,
+    normalize_destination_query, search_destinations,
 )
-from ..services.landmarks import fetch_route_landmarks
+from ..services.landmarks import cluster_route_landmarks, fetch_route_landmarks
 from ..services.routing import calculate_route, cumulative_geometry_distances, haversine, route_projections
-from ..settings import get_settings
+from ..services.navigation_progress import evaluate_navigation_progress
 
 
 router = APIRouter(prefix="/api", tags=["navigation"])
@@ -110,44 +109,26 @@ async def rows(build_query):
 @router.get("/places/search")
 async def scored_search(
     request: Request, q: str = Query(min_length=1, max_length=250),
-    locality: str = "", source: Literal["local", "external"] = "local",
+    locality: str = "", source: Literal["local"] = "local",
+    latitude: float | None = Query(default=None, ge=-90, le=90),
+    longitude: float | None = Query(default=None, ge=-180, le=180),
+    exclude: list[str] = Query(default=[]),
 ):
     query = normalize_destination_query(q.strip())
     if not query:
         raise ApiError(400, "Destination query is required.")
-    if source == "external":
-        result = await search_external_destinations(
-            query, locality.strip() or "Siddapura, Bengaluru", http=request.app.state.http,
+    result = await search_destinations(
+        query, landmark_supabase=getattr(request.app.state, "landmark_supabase", None),
+        origin=(latitude, longitude) if latitude is not None and longitude is not None else None,
+        excluded_ids=set(exclude),
+    )
+    matches = [
+        place.model_dump() | {"matchScore": score, "matchType": match_type}
+        for place, score, match_type in zip(
+            result.results, result.scores, result.match_types, strict=True
         )
-        matches = [item.model_dump() | {"matchScore": None} for item in result.results]
-    else:
-        catalog = getattr(request.app.state, "supabase", None)
-        imported = getattr(request.app.state, "landmark_supabase", None)
-        if catalog is None and imported is None:
-            raise ApiError(503, "Place database is unavailable.")
-        scored = []
-        if catalog is not None:
-            try:
-                scored = await rows(lambda: catalog.rpc("search_agent_places", {
-                    "search_text": query, "min_score": 0, "search_locality": locality,
-                }).order("match_score", desc=True).order("id"))
-            except ApiError:
-                if imported is None:
-                    raise
-                api_error("places/search", "curated_search_unavailable_trying_imported")
-        if imported is not None and not any(row["match_score"] >= 0.40 for row in scored):
-            scored += await score_landmark_destinations(query, landmark_supabase=imported)
-        matches = [
-            {
-                "id": str(row["id"]), "name": row["name"], "latitude": row["latitude"],
-                "longitude": row["longitude"], "address": row.get("description"),
-                "category": row.get("category"), "locality": row.get("locality"),
-                "source": "bolchaal", "matchScore": row["match_score"],
-            }
-            for row in sorted(scored, key=lambda row: (-row["match_score"], str(row["id"])))
-            if row["match_score"] > 0
-        ]
-    api_log("places/search", "search_completed", source=source, count=len(matches))
+    ]
+    api_log("places/search", "search_completed", source=result.source, count=len(matches))
     return {"results": matches, "count": len(matches)}
 
 
@@ -159,7 +140,7 @@ def point(row):
     return Coordinates(latitude=row["latitude"], longitude=row["longitude"])
 
 
-async def reference_places(client, geometry, radius, minimum_relevance=0.65, *, imported=False):
+async def reference_places(client, geometry, radius):
     pad = radius / 110_000
     longitude_scale = math.cos(math.radians(max(abs(p.latitude) for p in geometry)))
     longitude_pad = pad / max(longitude_scale, 0.000001)
@@ -169,33 +150,26 @@ async def reference_places(client, geometry, radius, minimum_relevance=0.65, *, 
     east = max(p.longitude for p in geometry) + longitude_pad
 
     def query():
-        if imported:
-            result = client.table("landmarks").select("osm_type,osm_id,name,category,latitude,longitude")
-        else:
-            result = (client.table("places")
-                      .select("id,name,category,latitude,longitude,landmark_relevance")
-                      .eq("is_active", True).gte("landmark_relevance", minimum_relevance))
-        result = result.gte("latitude", south).lte("latitude", north)
+        result = (client.table("landmarks").select("osm_type,osm_id,name,category,latitude,longitude")
+                  .gte("latitude", south).lte("latitude", north))
         if west >= -180 and east <= 180:
             result = result.gte("longitude", west).lte("longitude", east)
-        return result.order("osm_type").order("osm_id") if imported else result.order("id")
+        return result.order("osm_type").order("osm_id")
 
-    results = await rows(query)
-    if imported:
-        return [row | {"id": f"{row['osm_type']}:{row['osm_id']}", "landmark_relevance": 1.0} for row in results]
-    return results
+    return [row | {"id": f"{row['osm_type']}:{row['osm_id']}"} for row in await rows(query)]
+
+
+def landmark_client(request: Request):
+    client = getattr(request.app.state, "landmark_supabase", None)
+    if client is None:
+        raise ApiError(503, "Landmark search is unavailable.")
+    return client
 
 
 @router.post("/places/discover")
 async def discover_places(request: Request, start: Coordinates):
     radius = 3000
-    catalog = getattr(request.app.state, "supabase", None)
-    imported = getattr(request.app.state, "landmark_supabase", None)
-    if catalog is None and imported is None:
-        raise ApiError(503, "Place database is unavailable.")
-    references = await reference_places(catalog, [start], radius, minimum_relevance=0) if catalog else []
-    if not references and imported is not None:
-        references = await reference_places(imported, [start], radius, imported=True)
+    references = await reference_places(landmark_client(request), [start], radius)
     nearby = []
     for row in references:
         distance = haversine(start, point(row))
@@ -212,36 +186,23 @@ async def discover_places(request: Request, start: Coordinates):
 
 @router.post("/places/nearby-landmarks")
 async def nearby_landmarks(request: Request, body: NearbyRequest):
-    catalog = getattr(request.app.state, "supabase", None)
-    imported = getattr(request.app.state, "landmark_supabase", None)
-    if catalog is None and imported is None:
-        raise ApiError(503, "Place database is unavailable.")
+    client = landmark_client(request)
     matches = {}
-    radius = get_settings().nearby_landmark_radius_meters
+    radius = request.app.state.settings.nearby_landmark_radius_meters
     for offset in range(0, len(body.candidateIds), 100):
-        ids = body.candidateIds[offset:offset + 100]
-        local_ids = [key for key in ids if ":" not in key]
-        imported_ids = [key.split(":", 1)[1] for key in ids
-                        if key.partition(":")[0] in {"node", "way", "relation"}
-                        and key.partition(":")[2].isascii() and key.partition(":")[2].isdigit()]
-        candidates = []
-        if catalog is not None and local_ids:
-            candidates.extend(await rows(
-                lambda: catalog.table("places").select("id,latitude,longitude").eq("is_active", True)
-                .in_("id", local_ids).order("id")
-            ))
-        if imported is not None and imported_ids:
-            found = await rows(lambda: imported.table("landmarks")
-                               .select("osm_type,osm_id,latitude,longitude").in_("osm_id", imported_ids)
-                               .order("osm_type").order("osm_id"))
-            candidates.extend(row | {"id": key} for row in found
-                              if (key := f"{row['osm_type']}:{row['osm_id']}") in ids)
+        ids = set(body.candidateIds[offset:offset + 100])
+        osm_ids = {number for key in ids for kind, _, number in [key.partition(":")]
+                   if kind in {"node", "way", "relation"} and number.isascii() and number.isdigit()}
+        if not osm_ids:
+            continue
+        found = await rows(lambda: client.table("landmarks")
+                           .select("osm_type,osm_id,latitude,longitude").in_("osm_id", sorted(osm_ids))
+                           .order("osm_type").order("osm_id"))
+        candidates = [row | {"id": key} for row in found
+                      if (key := f"{row['osm_type']}:{row['osm_id']}") in ids]
         if not candidates:
             continue
-        geometry = [point(row) for row in candidates]
-        references = await reference_places(catalog, geometry, radius) if catalog is not None else []
-        if imported is not None and (imported_ids or not references):
-            references += await reference_places(imported, geometry, radius, imported=True)
+        references = await reference_places(client, [point(row) for row in candidates], radius)
         for candidate in candidates:
             nearby = []
             for row in references:
@@ -251,12 +212,9 @@ async def nearby_landmarks(request: Request, body: NearbyRequest):
                 if distance <= radius:
                     nearby.append({
                         "id": str(row["id"]), "name": row["name"],
-                        "relevance": row["landmark_relevance"], "distanceMeters": distance,
+                        "relevance": 1.0, "distanceMeters": distance,
                     })
-            nearby.sort(key=lambda item: (
-                -(0.7 * item["relevance"] + 0.3 * (1 - item["distanceMeters"] / radius)),
-                item["distanceMeters"], item["id"],
-            ))
+            nearby.sort(key=lambda item: (item["distanceMeters"], item["id"]))
             matches[str(candidate["id"])] = nearby[:3]
     return {"landmarks": matches}
 
@@ -283,46 +241,57 @@ class EnrichmentRequest(BaseModel):
     steps: list[EnrichmentStep]
 
 
+class NavigationProgressRequest(BaseModel):
+    geometry: list[Coordinates] = Field(min_length=1)
+    distanceMeters: float = Field(ge=0)
+    destination: Coordinates
+    current: Coordinates
+    accuracy: float | None = Field(default=None, ge=0)
+    previousDistance: float = Field(default=0, ge=0)
+    passedIds: list[str] = Field(default_factory=list)
+    announcedIds: list[str] = Field(default_factory=list)
+    steps: list[dict] = Field(default_factory=list)
+    landmarks: list[dict] = Field(default_factory=list)
+
+
+@router.post("/navigation/progress")
+async def navigation_progress(body: NavigationProgressRequest):
+    result = evaluate_navigation_progress(
+        geometry=body.geometry, route_distance=body.distanceMeters,
+        current=body.current, destination=body.destination,
+        steps=body.steps, landmarks=body.landmarks,
+        previous_distance=body.previousDistance,
+        passed_ids=set(body.passedIds), announced_ids=set(body.announcedIds),
+        accuracy=body.accuracy,
+    )
+    api_log("navigation/progress", "evaluated", navigation_event=result["event"],
+            should_speak=result["shouldSpeak"], passed_count=len(result["passedIds"]))
+    return result
+
+
 @router.post("/routes/landmarks")
 async def route_landmarks(request: Request, body: EnrichmentRequest):
+    client = getattr(request.app.state, "landmark_supabase", None)
     if len(body.geometry) < 2:
-        return {"landmarks": [], "landmarkStatus": "available"}
+        return {"landmarks": [], "landmarkStatus": "available" if client is not None else "unavailable"}
     settings = request.app.state.settings
     cumulative = cumulative_geometry_distances(body.geometry)
     length = cumulative[-1]
     scale = body.distanceMeters / length if length else 1
     imported = await fetch_route_landmarks(
-        client=getattr(request.app.state, "landmark_supabase", None),
+        client=client,
         route_geojson={"type": "LineString", "coordinates": [[p.longitude, p.latitude] for p in body.geometry]},
         geometry=body.geometry, cumulative_distances=cumulative,
         corridor_meters=settings.landmark_corridor_meters,
         max_landmarks=settings.max_route_landmarks, page_size=settings.landmark_rpc_page_size,
     )
-    catalog = getattr(request.app.state, "supabase", None)
-    curated = []
-    if catalog is not None:
-        try:
-            curated = await reference_places(catalog, body.geometry, 80)
-        except ApiError:
-            if imported.status == "unavailable":
-                raise
-            api_error("routes/landmarks", "curated_lookup_failed")
-    if catalog is None and imported.status == "unavailable":
-        raise ApiError(503, "Route landmarks are unavailable.")
     tolerance = settings.landmark_turn_tolerance_meters
     landmarks = []
-    seen = set()
-    candidates = [*curated, *(item.model_dump(by_alias=True) for item in imported.landmarks)]
-    for row in candidates:
+    for landmark in imported.landmarks:
+        row = landmark.model_dump(by_alias=True)
         coordinate = point(row)
         projections = list(route_projections(body.geometry, coordinate, cumulative))
         distance, progress = min(projections)
-        if distance > (settings.landmark_corridor_meters if "osmId" in row else 80):
-            continue
-        key = (row["name"].strip().casefold(), round(progress / 20))
-        if key in seen:
-            continue
-        seen.add(key)
         nearby_steps = [
             step for step in body.steps if haversine(step.location, coordinate) <= tolerance
         ]
@@ -332,14 +301,19 @@ async def route_landmarks(request: Request, body: EnrichmentRequest):
         )
         step = nearby_steps[0] if len(nearby_steps) == 1 and not ambiguous else None
         landmarks.append(row | {
-            "id": str(row["id"]), "distanceFromRoute": distance, "distanceAlongRoute": progress,
-            "routeProgress": progress / length if length else 0, "side": row.get("side", "near route"),
-            "source": row.get("source", "bolchaal"), "aliases": row.get("aliases", []),
-            "relevance": row.get("landmark_relevance", 1.0),
+            "relevance": 1.0,
             "maneuverIndex": step.index if step and step.type not in {"arrive", "depart"}
             and abs(step.distanceAlongRoute - progress * scale) <= tolerance else None,
         })
+    clustered = cluster_route_landmarks(
+        landmarks, settings.agent_landmark_cluster_meters,
+    )
+    api_log(
+        "routes/landmarks", "clustered",
+        input_count=len(landmarks), output_count=len(clustered),
+        cluster_meters=settings.agent_landmark_cluster_meters,
+    )
     return {
-        "landmarks": sorted(landmarks, key=lambda item: (item["distanceAlongRoute"], item["id"])),
-        "landmarkStatus": "truncated" if imported.status == "truncated" else "available",
+        "landmarks": clustered,
+        "landmarkStatus": imported.status,
     }

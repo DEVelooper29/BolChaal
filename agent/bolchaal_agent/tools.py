@@ -6,7 +6,7 @@ from typing import TypeVar
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from .models import Enrichment, Landmark, Place, Route
+from .models import Enrichment, Landmark, NavigationProgress, Place, Route
 
 T = TypeVar("T")
 logger = logging.getLogger("uvicorn.error").getChild("bolchaal.agent")
@@ -44,9 +44,15 @@ class NavigationTools:
                            exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None)
             raise ToolError(path) from exc
 
-    async def search_destination(self, query: str, locality: str, source: str):
+    async def search_destination(self, query: str, locality: str, start: dict | None = None,
+                                 exclude: list[str] | None = None):
+        params = {"q": query, "locality": locality}
+        if start:
+            params |= {"latitude": start["latitude"], "longitude": start["longitude"]}
+        if exclude:
+            params["exclude"] = exclude
         return await self.request(list[Place], "GET", "/api/places/search", "results",
-                                  params={"q": query, "locality": locality, "source": source})
+                                  params=params)
 
     async def discover_places(self, start: dict):
         return await self.request(list[Place], "POST", "/api/places/discover", "results", json=start)
@@ -63,3 +69,14 @@ class NavigationTools:
 
     async def get_route_landmarks(self, route: Route):
         return await self.request(Enrichment, "POST", "/api/routes/landmarks", json=route.model_dump())
+
+    async def navigation_progress(self, route: dict, current: dict, *, accuracy=None,
+                                  previous_distance=0, passed_ids=None, announced_ids=None):
+        destination = route.get("destination") or route.get("snappedDestination")
+        return await self.request(NavigationProgress, "POST", "/api/navigation/progress", json={
+            "geometry": route["geometry"], "distanceMeters": route["distanceMeters"],
+            "destination": destination, "current": current, "accuracy": accuracy,
+            "previousDistance": previous_distance, "passedIds": passed_ids or [],
+            "announcedIds": announced_ids or [], "steps": route.get("steps", []),
+            "landmarks": route.get("landmarks", []),
+        })

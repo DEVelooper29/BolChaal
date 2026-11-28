@@ -16,7 +16,9 @@ class Turn(BaseModel):
     language: Literal["English", "Hindi", "Kannada"] = "English"
     coordinates: Coordinates | None = None
     text: str = Field(default="", max_length=1000)
-    event: Literal["text", "choice", "location", "confirm", "retry", "restore"] = "text"
+    event: Literal["text", "choice", "location", "confirm", "retry", "restore",
+                   "navigation_start", "navigation_update", "navigation_stop"] = "text"
+    accuracy: float | None = Field(default=None, ge=0)
     candidateId: str | None = None
     choiceSetId: str | None = None
     accepted: bool | None = None
@@ -31,6 +33,7 @@ class Place(Coordinates):
     category: str | None = None
     distanceMeters: float | None = None
     matchScore: float | None = Field(default=None, ge=0, le=1)
+    matchType: str | None = None
 
 
 class Landmark(BaseModel):
@@ -79,8 +82,27 @@ class Enrichment(BaseModel):
     landmarkStatus: Literal["available", "unavailable", "truncated"]
 
 
+class NavigationProgress(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    distanceAlongRoute: float
+    remainingDistance: float
+    distanceFromRoute: float
+    passedIds: list[str]
+    newlyPassed: list[dict] = Field(default_factory=list)
+    nextLandmark: dict | None = None
+    distanceToNextLandmark: float | None = None
+    nextManeuver: dict | None = None
+    distanceToNextManeuver: float | None = None
+    checkpointManeuver: dict | None = None
+    event: str
+    eventId: str | None = None
+    shouldSpeak: bool = False
+    arrived: bool = False
+    offRoute: bool = False
+
+
 class Intent(BaseModel):
-    action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover"]
+    action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover", "start_navigation"]
     destination: str = Field(default="", max_length=250)
     locality: str = Field(default="", max_length=250)
     candidateId: str = ""

@@ -1,6 +1,6 @@
 # BolChaal MVP
 
-BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into an Next.js frontend, Python FastAPI backend, and LangGraph agent.
+BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into a Next.js frontend, Python FastAPI backend, and LangGraph agent.
 
 ## Repository structure
 
@@ -21,10 +21,7 @@ Next.js proxies `/api/*` to FastAPI using `BACKEND_URL` and `/agent/*` to LangGr
 
 ## Data model
 
-BolChaal deliberately has two data paths:
-
-- `public.places` supports destination-name search. It remains available through the restricted anonymous Supabase client.
-- `public.landmarks` is the authoritative source for navigation landmarks. Runtime routing calls the protected PostGIS `get_route_landmarks` RPC with the actual OSRM LineString; it never scans `places` or calls Overpass.
+Navigation uses the imported `public.landmarks` catalog for destination search, nearby discovery, clarification, and route checkpoints. Every landmark is identified by its OSM type and ID, such as `node:12345`. The protected PostGIS `get_route_landmarks` RPC finds checkpoints along the OSRM route. The older `places` table and its SQL files are retained for existing installations.
 
 Overpass is an offline administrative ingestion source only. Local ingestion/testing utilities under `backend/scripts/` and generated landmark JSON are ignored by Git and are not required to run the application.
 
@@ -33,9 +30,8 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 | `name` | Searchable place name |
 | `aliases` | Curated local-name, spelling, and speech-recognition variants |
 | `category` | Type of place, such as `bus_stop`, `temple`, `shop`, or `pharmacy` |
-| `description` | Optional human-readable description |
 | `latitude`, `longitude` | Destination coordinates |
-| `landmark_relevance` | Legacy destination metadata; not used for route landmark retrieval |
+| `osm_type`, `osm_id` | Stable identity for a node, way, or relation |
 
 ## Features
 
@@ -45,8 +41,9 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 - One-table Supabase destination lookup with typo-tolerant matching
 - Curated aliases for local spellings and speech-recognition variants
 - PostGIS corridor-based landmarks in route travel order
-- OpenStreetMap Nominatim search fallback
 - OSRM route calculation
+- Shared live-GPS and simulated navigation progress with landmark checkpoint cues
+- Natural, event-driven voice updates for approaching/passed landmarks, maneuvers, off-route warnings, and arrival
 - MapLibre GL JS map with OpenFreeMap vector tiles
 - Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
 - Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
@@ -62,34 +59,13 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 
 ## 1. Configure Supabase
 
-### New Supabase project
-
-Run these files in the Supabase SQL Editor, in order:
-
-1. `supabase-schema.sql`
-2. `supabase-robust-search.sql`
-3. `supabase-agent-search.sql`
-4. `supabase-seed-siddapura.sql` (optional demo records)
-
-An existing curated catalog only needs `supabase-agent-search.sql` if the scored RPC has not already been installed.
-
 ### Navigation landmark schema
 
 Run `supabase/migrations/202611280001_navigation_landmarks.sql` manually in the Supabase SQL Editor. It is non-destructive, preserves existing compatible records, enables PostGIS, validates the expected schema, creates the generated geography column and GiST index, enables RLS, and restricts the route RPC to `service_role`.
 
 The migration is safe to re-run against a compatible schema. If an existing `landmarks` table is incompatible, it raises a clear error rather than dropping or rewriting data. Do not run `supabase-single-places-migration.sql`; it is retained only as historical context and now fails immediately because its old behavior would drop the authoritative table. Back up the database before any manual schema work.
 
-The Siddapura seed records are illustrative placeholders with clustered coordinates, not a verified map survey. Replace them with GPS-verified local data before relying on them for real navigation. The public client remains read-only; place data and relevance weights should be edited through a protected administrative workflow.
-
-Example of maintaining aliases and relevance in an administrative SQL session:
-
-```sql
-UPDATE public.places
-SET
-  aliases = ARRAY['Siddharpura Bus Stop', 'Siddapura Bus Stand'],
-  landmark_relevance = 1.0
-WHERE name = 'Siddapura Bus Stop';
-```
+Populate `public.landmarks` with the imported OpenStreetMap catalog used by main. The migration sets up the schema and RPC. Imported data determines which places are available for search and discovery.
 
 ## 2. Set up the FastAPI backend
 
@@ -110,17 +86,15 @@ GROQ_STT_MODEL=whisper-large-v3-turbo
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen3:4b
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 SUPABASE_SECRET_KEY=YOUR_SUPABASE_SECRET_KEY
 SUPABASE_SERVICE_ROLE_KEY=
 LANDMARK_CORRIDOR_METERS=50
 MAX_ROUTE_LANDMARKS=2000
 OSRM_BASE_URL=https://router.project-osrm.org
-NOMINATIM_USER_AGENT=BolChaalPrototype/0.1 (developer contact: your-email@example.com)
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
 
-`SUPABASE_SECRET_KEY` is preferred for the protected landmark RPC. `SUPABASE_SERVICE_ROLE_KEY` is supported as a legacy fallback. Both are backend-only secrets and must never use a `NEXT_PUBLIC_` prefix or be committed. The anonymous client remains separate and is used for the agent’s curated place search, discovery, and landmark lookup. The privileged client reads the imported landmark table and runs the PostGIS corridor RPC.
+`SUPABASE_SECRET_KEY` is preferred for the protected landmark RPC. `SUPABASE_SERVICE_ROLE_KEY` is supported as a legacy fallback. Both are backend-only secrets and must never use a `NEXT_PUBLIC_` prefix or be committed. The backend uses this client to read the imported table and run the PostGIS corridor RPC. When the client is missing, search and discovery return HTTP 503, and routing can still return OSRM geometry with landmark status `unavailable`.
 
 Start the API:
 
@@ -160,6 +134,8 @@ The default `frontend/.env.local` is:
 ```env
 BACKEND_URL=http://127.0.0.1:8000
 AGENT_URL=http://127.0.0.1:8001
+NEXT_PUBLIC_ENABLE_SIMULATION=false
+NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS=10000
 ```
 
 Open `http://localhost:3000`. `BACKEND_URL` is read only by the Next.js server and must not be renamed to a `NEXT_PUBLIC_*` variable.
@@ -187,11 +163,12 @@ If the machine cannot comfortably run the 4B model, select a smaller Qwen model 
 - `POST /api/transcribe` — multipart form with `audio` and optional `language`
 - `POST /api/understand` — JSON `{ "text": "...", "previousDestination": "..." }`
 - `GET /api/destination?q=...` searches the imported Supabase landmark catalog.
-- `GET /api/places/search` returns scored candidates for the agent. It checks the curated catalog, tries imported landmarks for weak or empty local matches when configured, and supports explicit Nominatim lookup.
+- `GET /api/places/search` returns scored candidates for the agent. It shares normalization, fuzzy matching and selection rules with `/api/destination`. It returns the same ranked candidates and their scores. The agent asks the user to choose when the backend returns multiple candidates.
 - `POST /api/places/discover` lists nearby catalogued destinations.
 - `POST /api/places/nearby-landmarks` adds references to destination choices.
-- `POST /api/routes` computes the agent's route. `POST /api/routes/landmarks` enriches that geometry using curated places and available PostGIS landmarks.
+- `POST /api/routes` computes the agent's route. `POST /api/routes/landmarks` enriches that geometry using the same PostGIS service as `/api/route`, associates eligible landmarks with route maneuvers, and keeps one stable checkpoint per configurable route-distance cluster (`AGENT_LANDMARK_CLUSTER_METERS`, default 120 m). The richer `/api/route` map response remains unclustered.
 - `POST /agent/turn` is the browser's conversation and navigation endpoint.
+- `POST /api/navigation/progress` projects a live or simulated location onto the route and returns the next meaningful navigation event. The agent owns session progress and spoken narration.
 - `POST /api/route` — navigation-ready OSRM route plus maneuvers, cumulative geometry distances, snapped endpoints, and PostGIS landmarks
 - `POST /api/narrate` — route data and language for concise spoken directions
 
@@ -233,10 +210,10 @@ Open the frontend using the computer's LAN address, for example `http://192.168.
 
 ## Prototype limitations
 
-1. This is not production turn-by-turn navigation. Continuous GPS progress, off-route detection, rerouting, and turn timing are intentionally deferred to Phase 2.
+1. Live GPS progress and off-route detection are prototype-grade. The app does not recalculate a route after deviation, operate in the background, or replace a safety-certified navigation product.
 2. Browser speech synthesis depends on installed device voices; Kannada or Hindi may not be available.
 3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
-4. Public Nominatim and OSRM endpoints have usage limits and are not production infrastructure.
+4. The public OSRM endpoint has usage limits. Configure a routing service with the required capacity for deployment.
 5. Destination ambiguity asks the user to clarify rather than choosing silently.
 6. Automatic voice activity detection and always-on listening are intentionally deferred.
 7. Landmark coverage depends on the completed offline ingestion area and may be incomplete.

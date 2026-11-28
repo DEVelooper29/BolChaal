@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from bolchaal_agent.language import Settings
 from bolchaal_agent.main import create_app
-from bolchaal_agent.models import Enrichment, Intent, Landmark, Place, Route
+from bolchaal_agent.models import Enrichment, Intent, Landmark, NavigationProgress, Place, Route
 
 
 class Model:
@@ -29,12 +29,11 @@ class Tools:
         self.scores = scores
         self.calls = []
 
-    async def search_destination(self, query, locality, source):
-        self.calls.append(source)
-        scores = self.scores if source == "local" else [None]
-        return [Place(id=str(i), name=f"Stop {i}", latitude=12.9, longitude=77.6,
-                      matchScore=score, source="bolchaal" if source == "local" else "openstreetmap")
-                for i, score in enumerate(scores)]
+    async def search_destination(self, query, locality, start=None, exclude=None):
+        self.calls.append("local")
+        return [Place(id=f"node:{i}", name=f"Stop {i}", latitude=12.9, longitude=77.6,
+                      matchScore=score, source="bolchaal")
+                for i, score in enumerate(self.scores)]
 
     async def get_nearby_landmarks(self, ids):
         self.calls.append(("nearby", ids))
@@ -60,12 +59,11 @@ START = {"latitude": 12.9, "longitude": 77.6}
 
 
 @pytest.mark.parametrize(("scores", "expected", "nearby"), [
-    ([0.3999], "awaiting_selection", False), ([0.40], "awaiting_selection", True),
-    ([0.70], "awaiting_selection", True), ([0.7001], "route_ready", False),
-    ([0.8, 0.8], "awaiting_selection", True), ([], "awaiting_selection", False),
-    ([0.65] * 23, "awaiting_selection", True),
+    ([0.84], "route_ready", False),
+    ([0.92, 0.91], "awaiting_selection", True),
+    ([], "reply", False),
 ])
-def test_score_branches(tmp_path, scores, expected, nearby):
+def test_backend_ranked_result_branches(tmp_path, scores, expected, nearby):
     tools, model = Tools(scores), Model()
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, model)
     with TestClient(app) as client:
@@ -76,7 +74,7 @@ def test_score_branches(tmp_path, scores, expected, nearby):
         assert len(reply["choices"]) == len(scores)
         assert "Reference" in reply["reply"]
     elif expected == "route_ready":
-        assert tools.calls == ["local", ("route", "0"), "enrich"]
+        assert tools.calls == ["local", ("route", "node:0"), "enrich"]
 
 
 def test_resume_idempotency_stale_choices_and_followup(tmp_path):
@@ -89,10 +87,10 @@ def test_resume_idempotency_stale_choices_and_followup(tmp_path):
         assert not tools.calls and model.calls == 0
         offered, _ = turn(client, session, event="location", coordinates=START)
     with TestClient(create_app(settings, tools, model)) as client:
-        turn(client, session, event="choice", choiceSetId="old", candidateId="0")
-        assert tools.calls == ["local", ("nearby", ["0", "1"])]
+        turn(client, session, event="choice", choiceSetId="old", candidateId="node:0")
+        assert tools.calls == ["local", ("nearby", ["node:0", "node:1"])]
         ready, payload = turn(client, session, text="the second one")
-        assert ready["destination"]["id"] == "1"
+        assert ready["destination"]["id"] == "node:1"
         assert client.post("/agent/turn", json=payload).json() == ready
         repeated, _ = turn(client, session, text="repeat")
         distance, _ = turn(client, session, text="distance")
@@ -100,20 +98,16 @@ def test_resume_idempotency_stale_choices_and_followup(tmp_path):
         assert repeated["reply"] == ready["reply"]
         assert "100 metres" in distance["reply"]
         assert other["route"] is None
-    assert tools.calls == ["local", ("nearby", ["0", "1"]), ("route", "1"), "enrich"]
+    assert tools.calls == ["local", ("nearby", ["node:0", "node:1"]), ("route", "node:1"), "enrich"]
 
 
-def test_rejected_weak_match_uses_external_once(tmp_path):
-    tools, model = Tools([0.3]), Model()
-    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, model)
+def test_no_match_does_not_call_an_external_tool(tmp_path):
+    tools = Tools([])
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, Model())
     with TestClient(app) as client:
-        session = str(uuid4())
-        turn(client, session, text="Bus stop", coordinates=START)
-        offered, _ = turn(client, session, text="no")
-        assert offered["choices"][0]["source"] == "openstreetmap"
-        assert tools.calls == ["local", "external"]
-        ready, _ = turn(client, session, text="yes")
-        assert ready["status"] == "route_ready"
+        reply, _ = turn(client, str(uuid4()), text="Bus stop", coordinates=START)
+        assert reply["status"] == "reply" and reply["choices"] == []
+    assert tools.calls == ["local"]
 
 
 @pytest.mark.parametrize(("language", "arrival"), [("English", "reach"), ("Hindi", "पहुँच"), ("Kannada", "ತಲುಪುತ್ತೀರಿ")])
@@ -144,7 +138,7 @@ def test_retry_enrichment_reuses_route(tmp_path):
         retried, _ = turn(client, session, event="retry")
         assert retried["route"]["geometry"] == initial["route"]["geometry"]
         assert retried["route"]["landmarkStatus"] == "available" and not retried["retryAvailable"]
-        assert tools.calls.count(("route", "0")) == 1
+        assert tools.calls.count(("route", "node:0")) == 1
 
 
 def test_changed_destination_replaces_route(tmp_path):
@@ -153,19 +147,68 @@ def test_changed_destination_replaces_route(tmp_path):
     with TestClient(app) as client:
         session = str(uuid4())
         turn(client, session, text="Bus stop", coordinates=START)
-        tools.scores = [0.5, 0.95]
+        tools.scores = [0.95]
+        tools.calls.clear()
         ready, _ = turn(client, session, text="Market")
-        assert ready["destination"]["id"] == "1"
-        assert tools.calls.count(("route", "0")) == tools.calls.count(("route", "1")) == 1
+        assert ready["destination"]["id"] == "node:0"
+        assert tools.calls.count(("route", "node:0")) == 1
+
+
+def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp_path):
+    class NavigationModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            if text.casefold() == "yes":
+                return Intent(action="start_navigation")
+            return await super().interpret(text, choices, previous_query, language, context=context)
+
+        async def navigation_cue(self, facts, language):
+            return f"cue:{facts['event']}"
+
+    class NavigationTools(Tools):
+        async def calculate_route(self, start, destination):
+            self.calls.append(("route", destination.id))
+            return Route(
+                geometry=[start, {"latitude": 12.9, "longitude": 77.601}],
+                distanceMeters=108, durationSeconds=90, steps=[], attribution="OSM",
+                snappedDestination={"latitude": 12.9, "longitude": 77.601},
+            )
+
+        async def navigation_progress(self, route, current, **kwargs):
+            self.calls.append(("progress", current["longitude"]))
+            return NavigationProgress(
+                distanceAlongRoute=108, remainingDistance=0, distanceFromRoute=0,
+                passedIds=[], event="arrived", eventId="arrived", shouldSpeak=True,
+                arrived=True, offRoute=False,
+            )
+
+    tools = NavigationTools([0.9])
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, NavigationModel())
+    with TestClient(app) as client:
+        session = str(uuid4())
+        ready, _ = turn(client, session, text="Bus stop", coordinates=START)
+        assert ready["status"] == "route_ready"
+        assert "start navigation" in ready["reply"].casefold()
+
+        started, _ = turn(client, session, text="yes")
+        assert started["status"] == "navigation_active"
+        assert started["reply"] == "cue:navigation_started"
+
+        arrived, _ = turn(
+            client, session, event="navigation_update",
+            coordinates={"latitude": 12.9, "longitude": 77.601}, accuracy=5,
+        )
+        assert arrived["status"] == "arrived"
+        assert arrived["reply"] == "cue:arrived"
+        assert ("progress", 77.601) in tools.calls
 
 
 def test_new_misspelled_destination_takes_priority_over_old_choices(tmp_path):
     class SearchTools(Tools):
-        async def search_destination(self, query, locality, source):
+        async def search_destination(self, query, locality, start=None, exclude=None):
             self.queries.append(query)
-            return await super().search_destination(query, locality, source)
+            return await super().search_destination(query, locality, start, exclude)
 
-    tools = SearchTools([0.6])
+    tools = SearchTools([0.9, 0.87])
     tools.queries = []
     model = Model()
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, model)
@@ -173,7 +216,7 @@ def test_new_misspelled_destination_takes_priority_over_old_choices(tmp_path):
         session = str(uuid4())
         initial, _ = turn(client, session, text="Mall", coordinates=START)
         assert initial["status"] == "awaiting_selection"
-        tools.scores = [0.9, 0.15]
+        tools.scores = [0.9]
         revised, _ = turn(client, session, text="take me to a meuseum")
     assert tools.queries == ["Mall", "meuseum"]
     assert revised["status"] == "route_ready"
@@ -205,7 +248,7 @@ def test_discovery_waits_for_gps_then_returns_choices(tmp_path):
     class DiscoveryTools(Tools):
         async def discover_places(self, start):
             self.calls.append(("discover", start))
-            return [Place(id="1", name="Library", source="bolchaal", **start)]
+            return [Place(id="node:1", name="Library", source="bolchaal", **start)]
 
     tools = DiscoveryTools([])
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, Model())
@@ -235,3 +278,36 @@ def test_destination_isnt_a_landmark_in_spoken_directions():
     assert "When you reach Siddapura Lake" not in spoken
     assert "reach Siddapura Lake" in spoken
     assert "metres" not in spoken
+
+
+def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
+    class ContinuationModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            assert previous_query == "mall"
+            return Intent(action="discover", destination="mall")
+
+    class CategoryTools(Tools):
+        async def search_destination(self, query, locality, start=None, exclude=None):
+            self.calls.append(("search", query, exclude or []))
+            places = [
+                Place(id=f"node:{i}", name=f"Mall {i}", latitude=12.9,
+                      longitude=77.6 + i / 1000, matchScore=1,
+                      matchType="category", category="mall", source="bolchaal")
+                for i in range(1, 5)
+            ]
+            remaining = [place for place in places if place.id not in (exclude or [])]
+            return remaining[:2]
+
+    tools = CategoryTools([])
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, ContinuationModel())
+    with TestClient(app) as client:
+        session = str(uuid4())
+        first, _ = turn(client, session, text="take me to mall", coordinates=START)
+        assert first["choices"] == []
+        assert "Which mall" in first["reply"]
+        nearby, _ = turn(client, session, text="show me ones that are close")
+        assert [choice["id"] for choice in nearby["choices"]] == ["node:1", "node:2"]
+        more, _ = turn(client, session, text="surely there must be different ones")
+        assert [choice["id"] for choice in more["choices"]] == ["node:3", "node:4"]
+    searches = [call for call in tools.calls if isinstance(call, tuple) and call[0] == "search"]
+    assert searches[2] == ("search", "mall", ["node:1", "node:2"])

@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .errors import register_error_handlers
-from .logging import api_error, api_log, request_id
+from .logging import api_error, api_log, configure_file_logging, request_id
 from .routers.language import router as language_router
 from .routers.navigation import router as navigation_router
 from .routers.speech import router as speech_router
@@ -25,10 +25,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from groq import AsyncGroq
 
             app.state.groq = AsyncGroq(api_key=settings.groq_api_key.get_secret_value())
-        if not hasattr(app.state, "supabase") and settings.supabase_url and settings.supabase_anon_key:
-            from supabase import create_client
-
-            app.state.supabase = create_client(settings.supabase_url, settings.supabase_anon_key.get_secret_value())
         privileged_key = (
             settings.supabase_secret_key or settings.supabase_service_role_key
         )
@@ -48,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    configure_file_logging(settings.log_file, settings.log_level)
     application = FastAPI(title="BolChaal API", version="1.0.0", lifespan=lifespan)
     application.state.settings = settings
     application.add_middleware(

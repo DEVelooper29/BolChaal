@@ -9,32 +9,37 @@ from postgrest import SyncPostgrestClient
 from bolchaal_agent.language import Settings
 from bolchaal_agent.main import create_app
 from bolchaal_agent.tools import NavigationTools
+from bolchaal_agent.models import Intent
 from test_agent import Model, START
 
 
 def fixture_backend():
     calls = {"routes": 0, "nearby": 0, "bodies": []}
-    first = dict(id="1", name="Bus stop", latitude=12.9, longitude=77.601, match_score=0.70)
-    second = dict(id="2", name="Bus stop", latitude=12.9, longitude=77.604, match_score=0.63)
+    first = dict(osm_id="1", osm_type="node", name="Bus Stop East", latitude=12.9, longitude=77.601)
+    second = dict(osm_id="2", osm_type="node", name="Bus Stop West", latitude=12.9, longitude=77.604)
     refs = [
-        dict(id="a", name="Market", category="shop", latitude=12.9, longitude=77.60105, landmark_relevance=0.9),
-        dict(id="b", name="Library", category="library", latitude=12.9, longitude=77.603, landmark_relevance=0.9),
-        *[dict(id=f"extra-{i}", name=f"Reference {i}", category="shop", latitude=12.9,
-               longitude=77.6012 + i * 0.00013, landmark_relevance=0.7) for i in range(9)],
+        dict(osm_id="10", osm_type="node", name="Market", category="shop", latitude=12.9, longitude=77.60105),
+        dict(osm_id="11", osm_type="node", name="Library", category="library", latitude=12.9, longitude=77.603),
+        *[dict(osm_id=str(i + 20), osm_type="node", name=f"Reference {i}", category="shop",
+               latitude=12.9, longitude=77.6012 + i * 0.00013) for i in range(9)],
     ]
 
     def supabase(request):
-        if request.url.path.endswith("/search_agent_places"):
-            assert json.loads(request.content)["min_score"] == 0
-            results = [first, second]
-        elif "id" in request.url.params:
-            results = [first, second]
-        else:
-            assert request.url.params["is_active"] == "eq.true"
-            assert len(request.url.params.get_list("latitude")) == 2
+        if request.url.path.endswith("/rpc/get_route_landmarks"):
+            assert json.loads(request.content)["route_geojson"]["coordinates"][0] == [77.6, 12.9]
+            calls["postgis"] = calls.get("postgis", 0) + 1
             results = refs
+        else:
+            assert request.url.path == "/landmarks"
+            if ("osm_id" in request.url.params or "or" in request.url.params
+                    or "aliases" in request.url.params or "category" in request.url.params):
+                results = [first, second]
+            else:
+                assert len(request.url.params.get_list("latitude")) == 2
+                results = refs
         offset = int(request.url.params.get("offset", "0"))
-        return httpx.Response(200, json=results[offset:])
+        limit = int(request.url.params.get("limit", str(len(results))))
+        return httpx.Response(200, json=results[offset:offset + limit])
 
     def osrm(request):
         calls["routes"] += 1
@@ -53,7 +58,7 @@ def fixture_backend():
     app = backend_app()
     postgrest = SyncPostgrestClient("http://supabase.test")
     postgrest.session = httpx.Client(base_url="http://supabase.test", transport=httpx.MockTransport(supabase))
-    app.state.supabase = postgrest
+    app.state.landmark_supabase = postgrest
     app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(osrm))
 
     async def record(request):
@@ -70,7 +75,18 @@ def fixture_backend():
 @pytest.mark.asyncio
 async def test_four_tools_and_geometry_end_to_end(tmp_path):
     backend, client, calls = fixture_backend()
-    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), NavigationTools(client), Model())
+    class IntegrationModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            if text == "show nearby options":
+                return Intent(action="discover", destination=previous_query or "bus stop")
+            return await super().interpret(
+                text, choices, previous_query, language, context=context,
+            )
+
+    app = create_app(
+        Settings(checkpoint_path=str(tmp_path / "state.db")),
+        NavigationTools(client), IntegrationModel(),
+    )
     async with client, backend.state.http, app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent") as agent:
             session = str(uuid4())
@@ -82,14 +98,18 @@ async def test_four_tools_and_geometry_end_to_end(tmp_path):
                 response.raise_for_status()
                 return response.json()
 
-            choices = await send(text="Bus stop", coordinates=START)
-            assert [c["matchScore"] for c in choices["choices"]] == [0.70, 0.63]
+            clarification = await send(text="Bus stop", coordinates=START)
+            assert clarification["choices"] == []
+            choices = await send(text="show nearby options")
+            assert [c["id"] for c in choices["choices"]] == ["node:1", "node:2"]
             assert len(choices["choices"][0]["nearby"]) == 3
-            assert "Library" in choices["reply"]
-            ready = await send(event="choice", choiceSetId=choices["choiceSetId"], candidateId="2")
-            assert calls["nearby"] == calls["routes"] == 1
+            assert "Market" in choices["reply"]
+            ready = await send(event="choice", choiceSetId=choices["choiceSetId"], candidateId="node:2")
+            assert calls["nearby"] == calls["routes"] == calls["postgis"] == 1
             assert calls["bodies"][0]["geometry"] == ready["route"]["geometry"]
-            assert len(ready["route"]["landmarks"]) == 11
+            assert [item["name"] for item in ready["route"]["landmarks"]] == [
+                "Market", "Library",
+            ]
             assert ready["route"]["steps"][2]["distance"] == 0.5
             assert "at library, turn right" in ready["reply"].lower()
             assert "turn left" in ready["reply"].lower()
@@ -143,7 +163,7 @@ async def test_agent_route_preserves_map_metadata_and_adds_postgis_landmarks():
         backend.state.landmark_supabase = SyncPostgrestClient("http://landmarks.test", http_client=http)
         tools = NavigationTools(client)
         from bolchaal_agent.models import Place
-        target = Place(id="2", name="Bus stop", source="bolchaal", latitude=12.9, longitude=77.604)
+        target = Place(id="node:2", name="Bus stop", source="bolchaal", latitude=12.9, longitude=77.604)
         async with client, backend.state.http:
             route = await tools.calculate_route(START, target)
             enriched = await tools.get_route_landmarks(route)

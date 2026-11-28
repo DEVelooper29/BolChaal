@@ -17,6 +17,43 @@ class LandmarkResult:
     pages_fetched: int = 0
 
 
+def cluster_route_landmarks(
+    landmarks: list[dict[str, Any]], cluster_meters: float,
+) -> list[dict[str, Any]]:
+    """Keep one stable, useful checkpoint from each bounded route-distance cluster.
+
+    Clusters are anchored at their first landmark, so a chain of close points
+    cannot accidentally grow into one enormous cluster. Maneuver-associated
+    landmarks win; otherwise the point closest to the route is preferred.
+    """
+    if not landmarks:
+        return []
+    ordered = sorted(
+        landmarks,
+        key=lambda item: (float(item["distanceAlongRoute"]), str(item["id"])),
+    )
+    clusters: list[list[dict[str, Any]]] = []
+    for landmark in ordered:
+        distance = float(landmark["distanceAlongRoute"])
+        if not clusters or distance - float(clusters[-1][0]["distanceAlongRoute"]) >= cluster_meters:
+            clusters.append([landmark])
+        else:
+            clusters[-1].append(landmark)
+
+    def checkpoint_key(item: dict[str, Any]) -> tuple[object, ...]:
+        return (
+            item.get("maneuverIndex") is None,
+            float(item.get("distanceFromRoute") or 0),
+            -float(item.get("relevance") or 0),
+            str(item["id"]),
+        )
+
+    return sorted(
+        (min(cluster, key=checkpoint_key) for cluster in clusters),
+        key=lambda item: float(item["distanceAlongRoute"]),
+    )
+
+
 def _project_onto_route(
     point: Coordinates,
     geometry: list[Coordinates],

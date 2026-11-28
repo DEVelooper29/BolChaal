@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.services.landmarks import cluster_route_landmarks
 
 
 class FakeResponse:
@@ -155,6 +156,26 @@ def landmark(osm_id, *, progress, name=None, distance=5.0, osm_type="node"):
         "distance_from_route": distance,
         "route_progress": progress,
     }
+
+
+def test_route_landmark_clusters_have_bounded_span_and_stable_selection():
+    landmarks = [
+        {"id": "far", "distanceAlongRoute": 0, "distanceFromRoute": 20,
+         "relevance": 1, "maneuverIndex": None},
+        {"id": "close", "distanceAlongRoute": 40, "distanceFromRoute": 3,
+         "relevance": 1, "maneuverIndex": None},
+        {"id": "turn", "distanceAlongRoute": 90, "distanceFromRoute": 15,
+         "relevance": 1, "maneuverIndex": 2},
+        {"id": "later", "distanceAlongRoute": 130, "distanceFromRoute": 8,
+         "relevance": 1, "maneuverIndex": None},
+        {"id": "last", "distanceAlongRoute": 260, "distanceFromRoute": 5,
+         "relevance": 1, "maneuverIndex": None},
+    ]
+    # The first cluster is anchored at 0 and cannot extend past 120 m. The
+    # maneuver landmark is preferred inside it, then later clusters follow.
+    assert [item["id"] for item in cluster_route_landmarks(landmarks, 120)] == [
+        "turn", "later", "last",
+    ]
 
 
 def test_missing_and_non_finite_coordinates_do_not_call_osrm() -> None:

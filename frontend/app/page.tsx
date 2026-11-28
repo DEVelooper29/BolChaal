@@ -3,17 +3,14 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Settings2, Volume2 } from 'lucide-react';
-import type { NavigationState } from '@/lib/navigation/types';
-import type { Coordinates, Destination, RouteResult } from '@/types';
+import type { LocationProviderMode, NavigationEvent, NavigationState } from '@/lib/navigation/types';
+import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import HomeSidebar from '@/components/home/HomeSidebar';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 const NavigationView = dynamic(() => import('@/components/navigation/NavigationView'), { ssr: false });
-type Intent = { intent: string; destination?: string; locality?: string; language?: string; clarification?: string };
-
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
-const routeApiUrl = process.env.NODE_ENV === 'production' ? '/api/route' : '/api/route?debugLandmarks=true';
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 // Browser logs exclude transcript text, destination names, and precise location.
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
@@ -30,10 +27,20 @@ export default function Home() {
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [spoken, setSpoken] = useState(false);
   const [error, setError] = useState('');
-  const [simulationNavigation, setSimulationNavigation] = useState(false);
+  const [choices, setChoices] = useState<AgentResponse['choices']>([]);
+  const [choiceSetId, setChoiceSetId] = useState<string | null>(null);
+  const [needsLocation, setNeedsLocation] = useState(false);
+  const [retryAvailable, setRetryAvailable] = useState(false);
+  const [retryTurn, setRetryTurn] = useState<AgentTurn | null>(null);
+  const sending = useRef(false);
+  const requestSequence = useRef(0);
+  const [navigationMode, setNavigationMode] = useState<LocationProviderMode | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [homeDeveloperDock, setHomeDeveloperDock] = useState<HTMLDivElement | null>(null);
   const navigationState = useRef<NavigationState | null>(null);
+  const lastNavigationUpdate = useRef(0);
+  const pendingNavigationLocation = useRef<NonNullable<NavigationEvent['location']> | null>(null);
+  const navigationPumpRunning = useRef(false);
   const onNavigationState = useCallback((state: NavigationState | null) => { navigationState.current = state; }, []);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -42,11 +49,11 @@ export default function Home() {
 
   useEffect(() => () => { streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
 
-  const speak = useCallback((text: string) => {
+  const speak = useCallback((text: string, replyLanguage = language) => {
     if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    const lang = language === 'Kannada' ? 'kn-IN' : language === 'Hindi' ? 'hi-IN' : 'en-IN';
+    const lang = replyLanguage === 'Kannada' ? 'kn-IN' : replyLanguage === 'Hindi' ? 'hi-IN' : 'en-IN';
     utterance.lang = lang;
     utterance.rate = 0.92;
     const voices = window.speechSynthesis.getVoices();
@@ -68,42 +75,52 @@ export default function Home() {
     );
   }), []);
 
-  const startNavigation = useCallback(async (intent: Intent) => {
-    clientLog('navigation_intent_received', { intent: intent.intent, hasDestination: Boolean(intent.destination) });
-    if (!intent.destination) { const message = intent.clarification || 'Which place would you like to go to?'; setStatus(message); speak(message); return; }
-    setStatus(`Finding ${intent.destination}…`);
-    const search = await fetch(`/api/destination?q=${encodeURIComponent(intent.destination)}&locality=${encodeURIComponent(intent.locality || 'Siddapura, Bengaluru')}`);
-    const searchData = await search.json();
-    clientLog('destination_response', { status: search.status, ok: search.ok, resultCount: Array.isArray(searchData.results) ? searchData.results.length : 0 });
-    if (!search.ok) throw new Error(searchData.error || 'Could not search for that destination.');
-    const results: Destination[] = searchData.results || [];
-    if (!results.length) { const msg = `I couldn't find ${intent.destination}. Please try another name or describe a nearby landmark.`; setStatus(msg); speak(msg); return; }
-    if (results.length > 1) {
-      // Avoid silently choosing between ambiguous places. A future voice turn can refine the search.
-      const top = results.slice(0, 3).map((r, i) => `${i + 1}. ${r.name}`).join('. ');
-      const msg = `I found a few possible places: ${top}. Please say the exact place or add the area.`;
-      setStatus(msg); speak(msg); return;
-    }
-    const selected = results[0];
-    setDestination(selected);
-    const current = await getLocation();
-    setStatus(`Calculating a route to ${selected.name}…`);
-    const routeResponse = await fetch(routeApiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: current, destination: { latitude: selected.latitude, longitude: selected.longitude } }) });
-    const routeData = await routeResponse.json();
-    clientLog('route_response', { status: routeResponse.status, ok: routeResponse.ok, stepCount: Array.isArray(routeData.steps) ? routeData.steps.length : 0 });
-    if (!routeResponse.ok) throw new Error(routeData.error || 'Could not calculate route.');
-    setRoute(routeData);
-    const narrationResponse = await fetch('/api/narrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      language, destination: selected.name, distanceMeters: routeData.distanceMeters,
-      durationSeconds: routeData.durationSeconds, steps: routeData.steps,
-      landmarks: routeData.landmarks
-    }) });
-    const narration = await narrationResponse.json();
-    clientLog('narration_response', { status: narrationResponse.status, ok: narrationResponse.ok, provider: typeof narration.provider === 'string' ? narration.provider : undefined });
-    if (!narrationResponse.ok) throw new Error(narration.error || 'Could not prepare spoken directions.');
-    const message = String(narration.text);
-    setStatus(message); speak(message);
-  }, [getLocation, speak]);
+  const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string) => {
+    if (sending.current) return null;
+    const backgroundUpdate = event.event === 'navigation_update';
+    const sequence = ++requestSequence.current;
+    sending.current = true;
+    if (!backgroundUpdate) { setBusy(true); setError(''); window.speechSynthesis?.cancel(); setSpoken(false); }
+    const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
+    sessionStorage.setItem('bolchaal-session', sessionId);
+    const turn = existing || { ...event, sessionId, turnId: traceId || crypto.randomUUID(), language, coordinates };
+    clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
+    try {
+      const response = await fetch('/agent/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) });
+      if (!response.ok) throw new Error('The navigation assistant is unavailable. Try again.');
+      const result: AgentResponse = await response.json();
+      if (sequence !== requestSequence.current) return null;
+      setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
+      setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
+      // A progress response repeats the saved route. Replacing it would make
+      // useNavigation recreate and stop the simulation provider every tick.
+      if (!backgroundUpdate) {
+        setDestination(result.destination); setRoute(result.route);
+        if (result.start) setStart(result.start);
+      }
+      if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language); }
+      if (result.status === 'navigation_active' && event.event === 'text') setNavigationMode('gps');
+      if (result.status === 'arrived') {
+        setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
+        pendingNavigationLocation.current = null;
+        setNavigationMode(null);
+      }
+      if (event.event === 'text') setTranscript('');
+      return result;
+    } catch (cause) {
+      if (sequence !== requestSequence.current) return null;
+      const message = cause instanceof Error ? cause.message : 'The request failed.';
+      setError(message); setStatus(message); setRetryTurn(turn); clientError('agent_failed', { trace: turn.turnId });
+      return null;
+    } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
+  }, [language, speak]);
+
+  const restore = useRef(submit);
+  useEffect(() => {
+    const preferredLanguage = sessionStorage.getItem('bolchaal-language');
+    if (preferredLanguage && preferredLanguage in languageCodes) setLanguage(preferredLanguage);
+    if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' });
+  }, []);
 
   const processAudio = useCallback(async (blob: Blob) => {
     setBusy(true); setError('');
@@ -118,26 +135,14 @@ export default function Home() {
       const text = String(transcriptionData.text || '').trim();
       if (!text) throw new Error('I could not hear that clearly. Please try again.');
       setTranscript(text);
-      setStatus('Understanding your request…');
-      const understand = await fetch('/api/understand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, previousDestination: destination?.name }) });
-      const intent = await understand.json();
-      clientLog('understand_response', { status: understand.status, ok: understand.ok, provider: typeof intent.provider === 'string' ? intent.provider : undefined, intent: typeof intent.intent === 'string' ? intent.intent : undefined });
-      if (!understand.ok) throw new Error(intent.error || 'Could not understand the request.');
-      if (intent.intent === 'REPEAT_DIRECTIONS' && route) {
-        const current = navigationState.current;
-        const msg = current ? (current.nextManeuver ? `In ${formatDistance(current.distanceToNextManeuver)}, ${current.nextManeuver.instruction}.` : 'Continue on the route.') : route.steps.slice(0, 3).map(s => s.instruction).join('. '); setStatus(msg); speak(msg); return;
-      }
-      if (intent.intent === 'GET_DISTANCE' && route) {
-        const current = navigationState.current;
-        const msg = current ? `${formatDistance(current.remainingDistance)} remaining.` : `The route is ${formatDistance(route.distanceMeters)}.`; setStatus(msg); speak(msg); return;
-      }
-      await startNavigation(intent);
+      setStatus('Sending your request…');
+      await submit({ event: 'text', text }, start ?? undefined, undefined, crypto.randomUUID());
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Something went wrong.';
       clientError('audio_processing_failed', { reason: message });
       setError(message); setStatus(message); speak(message);
     } finally { clientLog('audio_processing_finished'); setBusy(false); }
-  }, [destination, language, route, speak, startNavigation]);
+  }, [language, start, submit]);
 
   const beginRecording = async () => {
     setError('');
@@ -158,10 +163,10 @@ export default function Home() {
     } catch (e) { clientError('recording_start_failed', { reason: e instanceof Error ? e.name : 'unknown' }); setError('Microphone permission is required. Please allow microphone access and try again.'); }
   };
 
-  const stopRecording = () => { clientLog('recording_stop_requested'); recorderRef.current?.stop(); setListening(false); setStatus('Processing your voice…'); };
+  const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus('Processing your voice…'); };
 
   const requestLocation = async () => {
-    try { setStatus('Getting your current location…'); await getLocation(); setStatus('Your location is ready. Tell me your destination.'); }
+    try { setStatus('Getting your current location…'); const coordinates = await getLocation(); if (needsLocation) await submit({ event: 'location' }, coordinates); else setStatus('Your location is ready. Tell me your destination.'); }
     catch (e) { const m = e instanceof Error ? e.message : 'Location unavailable.'; setError(m); setStatus(m); }
   };
 
@@ -173,7 +178,52 @@ export default function Home() {
     setStatus('Actual OSRM route loaded. Start simulation when ready.');
   };
 
-  if (simulationNavigation && route) return <main className="navigation-page"><NavigationView route={route} onNavigationState={onNavigationState} onClose={() => setSimulationNavigation(false)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
+  const beginNavigation = async (mode: LocationProviderMode) => {
+    lastNavigationUpdate.current = 0;
+    pendingNavigationLocation.current = null;
+    const result = await submit({ event: 'navigation_start' }, start ?? undefined);
+    if (result?.status === 'navigation_active') setNavigationMode(mode);
+  };
+
+  const queueNavigationUpdate = useCallback((location: NonNullable<NavigationEvent['location']>) => {
+    pendingNavigationLocation.current = location;
+    if (navigationPumpRunning.current) return;
+    navigationPumpRunning.current = true;
+    void (async () => {
+      try {
+        while (pendingNavigationLocation.current) {
+          if (sending.current) {
+            await new Promise(resolve => window.setTimeout(resolve, 100));
+            continue;
+          }
+          const next = pendingNavigationLocation.current;
+          pendingNavigationLocation.current = null;
+          await submit({ event: 'navigation_update', accuracy: next.accuracy }, {
+            latitude: next.latitude, longitude: next.longitude,
+          });
+        }
+      } finally {
+        navigationPumpRunning.current = false;
+      }
+    })();
+  }, [submit]);
+
+  const onNavigationEvent = useCallback((event: NavigationEvent) => {
+    if (event.type === 'NAVIGATION_STOPPED') {
+      pendingNavigationLocation.current = null;
+      void submit({ event: 'navigation_stop' });
+      return;
+    }
+    if (event.type !== 'LOCATION_UPDATED' && event.type !== 'DESTINATION_REACHED') return;
+    if (!event.location) return;
+    const interval = navigationMode === 'simulation' ? 1000 : Number(process.env.NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS || 10000);
+    const now = Date.now();
+    if (event.type !== 'DESTINATION_REACHED' && now - lastNavigationUpdate.current < interval) return;
+    lastNavigationUpdate.current = now;
+    queueNavigationUpdate(event.location);
+  }, [navigationMode, queueNavigationUpdate, submit]);
+
+  if (navigationMode && route) return <main className="navigation-page"><NavigationView route={route} mode={navigationMode} onNavigationEvent={onNavigationEvent} onNavigationState={onNavigationState} onClose={() => setNavigationMode(null)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
 
   return <main className="home-layout min-h-screen">
     <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
@@ -188,7 +238,7 @@ export default function Home() {
         <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="mb-4 flex items-center justify-between"><div><p className="text-sm font-semibold text-emerald-700">VOICE NAVIGATION</p><h1 className="mt-1 text-2xl font-bold">Where to?</h1></div><div className="rounded-2xl bg-mint p-3 text-emerald-800"><Navigation size={24}/></div></div>
           <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="language">Conversation language</label>
-          <select id="language" value={language} onChange={e => setLanguage(e.target.value)} className="mb-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-600">
+          <select id="language" value={language} onChange={e => { setLanguage(e.target.value); sessionStorage.setItem('bolchaal-language', e.target.value); }} className="mb-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-600">
             <option>Kannada</option><option>Hindi</option><option>English</option>
           </select>
           <div className="rounded-2xl bg-emerald-50 p-4 text-center">
@@ -199,22 +249,31 @@ export default function Home() {
             <p className="mt-1 text-xs text-emerald-800">Example: “Take me to XYZ Medical Store”</p>
           </div>
           <div className="mt-4 flex gap-2">
-            <button onClick={requestLocation} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><LocateFixed size={17}/> Set my location</button>
+            <button onClick={requestLocation} disabled={busy || listening} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><LocateFixed size={17}/> {needsLocation ? 'Share location to continue' : 'Set my location'}</button>
             <button onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }} className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Volume2 size={17}/> Stop audio</button>
           </div>
-          {transcript && <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Heard</p><p className="mt-1 text-sm">{transcript}</p></div>}
+          <form className="mt-4 rounded-xl bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text) void submit({ event: 'text', text }, start ?? undefined); }}>
+            <label htmlFor="heard-input" className="text-xs font-semibold uppercase tracking-wide text-slate-500">Heard</label>
+            <div className="mt-2 flex gap-2">
+              <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} placeholder="Type what you want to say…" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"/>
+              <button type="submit" disabled={busy || listening || !transcript.trim()} className="rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Send</button>
+            </div>
+          </form>
           {error && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         </div>
         <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><AudioLines size={18} className="text-emerald-700"/> Assistant</div>
           <p aria-live="polite" className="mt-3 text-sm leading-6 text-slate-700">{status}</p>
+          {choices.length > 0 && <ol className="mt-3 space-y-2">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)} className="w-full rounded-xl border border-slate-200 p-3 text-left text-sm hover:bg-slate-50 disabled:opacity-50"><span className="font-semibold">{index + 1}. {choice.name}</span>{choice.nearby?.length ? <span className="mt-1 block text-xs text-slate-600">Near {choice.nearby.map(item => item.name).join(', ')}</span> : null}</button></li>)}</ol>}
+          {(retryTurn || retryAvailable) && <button disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })} className="mt-3 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold disabled:opacity-50">Retry</button>}
           {spoken && <p className="mt-2 flex items-center gap-2 text-xs font-medium text-emerald-700"><Volume2 size={14}/> Speaking…</p>}
         </div>
         {destination && route && <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Your destination</p><h2 className="mt-1 text-lg font-bold">{destination.name}</h2>
           <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Distance</p><p className="mt-1 text-lg font-bold">{formatDistance(route.distanceMeters)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Estimated time</p><p className="mt-1 text-lg font-bold">{Math.round(route.durationSeconds / 60)} min</p></div></div>
           {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Helpful reference points along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
-          {simulationEnabled && <button onClick={() => setSimulationNavigation(true)} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start simulated navigation</button>}
+          <button onClick={() => { void beginNavigation('gps'); }} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start navigation</button>
+          {simulationEnabled && <button onClick={() => { void beginNavigation('simulation'); }} className="mt-2 w-full rounded-xl border border-emerald-800 px-4 py-3 font-bold text-emerald-900">Start simulated navigation</button>}
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>

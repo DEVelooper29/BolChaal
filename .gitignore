@@ -18,6 +18,8 @@ backend/scripts/
 backend/osm_landmarks.json
 backend/route_landmarks.json
 backend/*landmarks*.json
+backend/logs/*.txt*
+agent/logs/*.txt*
 
 /agent/*.sqlite3*
 /agent/*.egg-info/
