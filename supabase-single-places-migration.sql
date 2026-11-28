@@ -4,6 +4,11 @@
 
 BEGIN;
 
+-- Old RPC signatures reference the legacy split-table columns. Drop them before
+-- altering the return shape or removing those columns.
+DROP FUNCTION IF EXISTS public.search_landmarks(TEXT, REAL, INTEGER);
+DROP FUNCTION IF EXISTS public.search_places(TEXT, REAL, INTEGER);
+
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
@@ -11,7 +16,7 @@ CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
 ALTER TABLE public.places
   ADD COLUMN IF NOT EXISTS aliases TEXT[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS category TEXT,
-  ADD COLUMN IF NOT EXISTS landmark_relevance REAL NOT NULL DEFAULT 0.0;
+  ADD COLUMN IF NOT EXISTS landmark_relevance REAL NOT NULL DEFAULT 0.10;
 
 -- Existing business rows are destinations, but are not automatically considered
 -- prominent reference points.
@@ -20,6 +25,12 @@ SET
   aliases = COALESCE(aliases, ARRAY[]::TEXT[]),
   category = COALESCE(NULLIF(category, ''), 'business'),
   landmark_relevance = COALESCE(landmark_relevance, 0.10);
+
+ALTER TABLE public.places
+  ALTER COLUMN aliases SET DEFAULT ARRAY[]::TEXT[],
+  ALTER COLUMN aliases SET NOT NULL,
+  ALTER COLUMN category SET DEFAULT 'other',
+  ALTER COLUMN category SET NOT NULL;
 
 DO $constraint$
 BEGIN
@@ -106,7 +117,6 @@ CREATE POLICY "Public can read active places" ON public.places
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON TABLE public.places TO anon, authenticated;
 
-DROP FUNCTION IF EXISTS public.search_landmarks(TEXT, REAL, INTEGER);
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;
