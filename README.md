@@ -6,24 +6,42 @@ BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengal
 
 ```text
 BolChaal/
-├── frontend/                  # Next.js UI, microphone, map, and speech playback
-├── backend/                   # FastAPI routes, integrations, and tests
-├── docs/                      # Architecture and implementation documents
-├── supabase-schema.sql        # Landmarks and places schema
-├── supabase-fuzzy-search.sql  # Initial fuzzy-search functions
-└── supabase-robust-search.sql # Token-aware fuzzy search improvements
+├── frontend/                            # Next.js UI, microphone, map, and speech playback
+├── backend/                             # FastAPI routes, integrations, and tests
+├── docs/                                # Architecture and implementation documents
+├── supabase-schema.sql                  # Fresh-install single places table
+├── supabase-single-places-migration.sql # Existing two-table database migration
+├── supabase-robust-search.sql           # Token-aware fuzzy search for unified places
+└── supabase-seed-siddapura.sql          # Illustrative Siddapura demo data
 ```
 
-The browser continues to call relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
+The browser calls relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
+
+## Data model
+
+BolChaal uses one table: `public.places`. Businesses, public facilities, transit stops, and navigation reference points are all place records. The old `landmarks` table and the owner-entered `landmark_id` / `landmark_relation` association have been removed.
+
+| Column | Purpose |
+|---|---|
+| `name` | Searchable place name |
+| `aliases` | Curated local-name, spelling, and speech-recognition variants |
+| `category` | Type of place, such as `bus_stop`, `temple`, `shop`, or `pharmacy` |
+| `description` | Optional human-readable description |
+| `latitude`, `longitude` | Destination coordinates |
+| `landmark_relevance` | Curated weight from 0.0 to 1.0 indicating usefulness as a spoken navigation reference |
+
+A high `landmark_relevance` does not make a place a better destination-name match. It means the place is more useful for orienting someone during a journey. These weights are managed by the BolChaal data/administration workflow, not supplied by shop owners. Ordinary businesses can have a low weight; prominent bus stops, junctions, schools, parks, or public facilities can have a high weight.
 
 ## Features
 
 - Browser microphone capture with `MediaRecorder`
 - Groq Whisper speech-to-text
 - Groq-first intent extraction and narration with Ollama/Qwen fallback
-- Supabase-first business and landmark lookup
+- One-table Supabase destination lookup with typo-tolerant matching
+- Curated aliases for local spellings and speech-recognition variants
+- Landmark-relevance-based reference points along a route
 - OpenStreetMap Nominatim search fallback
-- OSRM route calculation and nearby-landmark enrichment
+- OSRM route calculation
 - Leaflet map with OpenStreetMap tiles
 - Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
 
@@ -38,28 +56,35 @@ The browser continues to call relative `/api/*` URLs. Next.js rewrites those req
 
 ## 1. Configure Supabase
 
-Create a Supabase project and run these files in its SQL Editor, in order:
+### New Supabase project
+
+Run these files in the Supabase SQL Editor, in order:
 
 1. `supabase-schema.sql`
-2. `supabase-fuzzy-search.sql`
-3. `supabase-robust-search.sql` (the latest search improvement; also safe to run again)
+2. `supabase-robust-search.sql`
+3. `supabase-seed-siddapura.sql` (optional demo records)
 
-The prototype keeps only the existing `landmarks` and `places` tables, with no additional columns added by the robust-search migration. Landmark aliases use the existing `landmarks.aliases` field. Business/place search uses the existing `places.name` field with typo-tolerant matching. Add common local spellings and speech-to-text variants to landmark aliases where appropriate; token edit-distance matching also helps with small spelling errors. The public client remains read-only.
+### Existing BolChaal project with both old tables
 
-Example alias maintenance:
+Back up the database first. Then run:
+
+1. `supabase-single-places-migration.sql` to copy old landmark records into `places`, remove the owner-entered relationship fields, and drop the old `landmarks` table.
+2. `supabase-robust-search.sql` to install the unified search RPC.
+3. `supabase-seed-siddapura.sql` only if you want the additional demo rows.
+
+Do not run the fresh-install schema over an existing database as a substitute for the migration. The migration preserves existing place records and copies old landmark aliases into the shared `places.aliases` field. It does not geocode or validate existing coordinates.
+
+The Siddapura seed records are illustrative placeholders with clustered coordinates, not a verified map survey. Replace them with GPS-verified local data before relying on them for real navigation. The public client remains read-only; place data and relevance weights should be edited through a protected administrative workflow.
+
+Example of maintaining aliases and relevance in an administrative SQL session:
 
 ```sql
-UPDATE public.landmarks
-SET aliases = ARRAY[
-  'Siddharpura Bus Stop',
-  'Siddapura Bus Stand',
-  'Siddapura Bus Station'
-]
+UPDATE public.places
+SET
+  aliases = ARRAY['Siddharpura Bus Stop', 'Siddapura Bus Stand'],
+  landmark_relevance = 1.0
 WHERE name = 'Siddapura Bus Stop';
-
 ```
-
-Use real variants heard in testing; do not add speculative aliases that could route a user to the wrong place.
 
 ## 2. Set up the FastAPI backend
 
@@ -128,7 +153,7 @@ If the machine cannot comfortably run the 4B model, select a smaller Qwen model 
 - `GET /health` — dependency-free backend health check
 - `POST /api/transcribe` — multipart form with `audio` and optional `language`
 - `POST /api/understand` — JSON `{ "text": "...", "previousDestination": "..." }`
-- `GET /api/destination?q=...&locality=...` — Supabase search with Nominatim fallback
+- `GET /api/destination?q=...&locality=...` — unified Supabase place search with Nominatim fallback
 - `POST /api/route` — JSON start and destination coordinates
 - `POST /api/narrate` — route data and language for concise spoken directions
 

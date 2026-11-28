@@ -18,7 +18,6 @@ class Destination(Coordinates):
     source: Literal["bolchaal", "openstreetmap"]
     category: str | None = None
     address: str | None = None
-    landmark_reference: str | None = Field(default=None, alias="landmarkReference")
 
 
 class RouteStep(ApiModel):
@@ -53,7 +52,6 @@ class NarrateRequest(ApiModel):
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
     steps: list[RouteStep] = Field(default_factory=list)
     landmarks: list[RouteLandmark] = Field(default_factory=list)
-    landmark_reference: str | None = Field(default=None, alias="landmarkReference")
 
     @field_validator("language", mode="before")
     @classmethod
@@ -70,4 +68,3 @@ class RouteResult(ApiModel):
     steps: list[RouteStep]
     landmarks: list[RouteLandmark]
     attribution: str
-
