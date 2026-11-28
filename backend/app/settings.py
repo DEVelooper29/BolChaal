@@ -1,0 +1,38 @@
+from functools import lru_cache
+
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    groq_api_key: SecretStr | None = None
+    groq_llm_model: str = "openai/gpt-oss-20b"
+    groq_stt_model: str = "whisper-large-v3-turbo"
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    supabase_url: str | None = None
+    supabase_anon_key: SecretStr | None = None
+    nominatim_user_agent: str = (
+        "BolChaalPrototype/0.1 (developer contact: replace-contact@example.com)"
+    )
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str) and not value.lstrip().startswith("["):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+

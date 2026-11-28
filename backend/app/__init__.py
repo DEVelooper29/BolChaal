@@ -1,0 +1,2 @@
+"""BolChaal FastAPI backend."""
+

@@ -4,6 +4,11 @@ out/
 .env
 .env.local
 .env.*.local
+.superpowers/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
 .vercel/
 .DS_Store
 npm-debug.log*
