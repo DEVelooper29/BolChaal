@@ -41,5 +41,9 @@ drop policy if exists "Public can read active places" on public.places;
 create policy "Public can read active places" on public.places
   for select to anon, authenticated using (is_active = true);
 
+-- RLS policies filter rows, but the API roles also need table-level SELECT grants.
+grant usage on schema public to anon, authenticated;
+grant select on table public.landmarks, public.places to anon, authenticated;
+
 -- No public INSERT/UPDATE/DELETE policies are created. Add a protected admin mechanism
 -- before implementing voice-based public business registration.

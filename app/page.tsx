@@ -11,6 +11,9 @@ type RouteResult = { distanceMeters: number; durationSeconds: number; geometry: 
 
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+// Browser logs exclude transcript text, destination names, and precise location.
+const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
+const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 
 export default function Home() {
   const [language, setLanguage] = useState('Kannada');
@@ -45,19 +48,22 @@ export default function Home() {
   }, [language]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('Geolocation is not supported by this browser.'));
+    if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
+    clientLog('geolocation_started');
     navigator.geolocation.getCurrentPosition(
-      p => { const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude }; setStart(coords); resolve(coords); },
-      e => reject(new Error(e.code === 1 ? 'Please allow location access to start navigation.' : 'Could not get your location. Try again in an open area.')),
+      p => { const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude }; clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) }); setStart(coords); resolve(coords); },
+      e => { clientError('geolocation_failed', { code: e.code }); reject(new Error(e.code === 1 ? 'Please allow location access to start navigation.' : 'Could not get your location. Try again in an open area.')); },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
     );
   }), []);
 
   const startNavigation = useCallback(async (intent: Intent) => {
+    clientLog('navigation_intent_received', { intent: intent.intent, hasDestination: Boolean(intent.destination) });
     if (!intent.destination) { const message = intent.clarification || 'Which place would you like to go to?'; setStatus(message); speak(message); return; }
     setStatus(`Finding ${intent.destination}…`);
     const search = await fetch(`/api/destination?q=${encodeURIComponent(intent.destination)}&locality=${encodeURIComponent(intent.locality || 'Siddapura, Bengaluru')}`);
     const searchData = await search.json();
+    clientLog('destination_response', { status: search.status, ok: search.ok, resultCount: Array.isArray(searchData.results) ? searchData.results.length : 0 });
     if (!search.ok) throw new Error(searchData.error || 'Could not search for that destination.');
     const results: Destination[] = searchData.results || [];
     if (!results.length) { const msg = `I couldn't find ${intent.destination}. Please try another name or describe a nearby landmark.`; setStatus(msg); speak(msg); return; }
@@ -73,6 +79,7 @@ export default function Home() {
     setStatus(`Calculating a route to ${selected.name}…`);
     const routeResponse = await fetch('/api/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: current, destination: { latitude: selected.latitude, longitude: selected.longitude } }) });
     const routeData = await routeResponse.json();
+    clientLog('route_response', { status: routeResponse.status, ok: routeResponse.ok, stepCount: Array.isArray(routeData.steps) ? routeData.steps.length : 0 });
     if (!routeResponse.ok) throw new Error(routeData.error || 'Could not calculate route.');
     setRoute(routeData);
     const narrationResponse = await fetch('/api/narrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -81,6 +88,7 @@ export default function Home() {
       landmarks: routeData.landmarks, landmarkReference: selected.landmarkReference
     }) });
     const narration = await narrationResponse.json();
+    clientLog('narration_response', { status: narrationResponse.status, ok: narrationResponse.ok, provider: typeof narration.provider === 'string' ? narration.provider : undefined });
     if (!narrationResponse.ok) throw new Error(narration.error || 'Could not prepare spoken directions.');
     const message = String(narration.text);
     setStatus(message); speak(message);
@@ -88,11 +96,13 @@ export default function Home() {
 
   const processAudio = useCallback(async (blob: Blob) => {
     setBusy(true); setError('');
+    clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
       const form = new FormData(); form.append('audio', blob, 'bolchaal-recording.webm'); form.append('language', languageCodes[language] || '');
       setStatus('Understanding your voice…');
       const transcription = await fetch('/api/transcribe', { method: 'POST', body: form });
       const transcriptionData = await transcription.json();
+      clientLog('transcription_response', { status: transcription.status, ok: transcription.ok, transcriptCharacters: String(transcriptionData.text || '').length });
       if (!transcription.ok) throw new Error(transcriptionData.error || 'Speech recognition failed.');
       const text = String(transcriptionData.text || '').trim();
       if (!text) throw new Error('I could not hear that clearly. Please try again.');
@@ -100,6 +110,7 @@ export default function Home() {
       setStatus('Understanding your request…');
       const understand = await fetch('/api/understand', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, previousDestination: destination?.name }) });
       const intent = await understand.json();
+      clientLog('understand_response', { status: understand.status, ok: understand.ok, provider: typeof intent.provider === 'string' ? intent.provider : undefined, intent: typeof intent.intent === 'string' ? intent.intent : undefined });
       if (!understand.ok) throw new Error(intent.error || 'Could not understand the request.');
       if (intent.intent === 'REPEAT_DIRECTIONS' && route) {
         const msg = route.steps.slice(0, 3).map(s => s.instruction).join('. '); setStatus(msg); speak(msg); return;
@@ -110,12 +121,14 @@ export default function Home() {
       await startNavigation(intent);
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Something went wrong.';
+      clientError('audio_processing_failed', { reason: message });
       setError(message); setStatus(message); speak(message);
-    } finally { setBusy(false); }
+    } finally { clientLog('audio_processing_finished'); setBusy(false); }
   }, [destination, language, route, speak, startNavigation]);
 
   const beginRecording = async () => {
     setError('');
+    clientLog('recording_permission_requested');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -128,11 +141,11 @@ export default function Home() {
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         void processAudio(blob);
       };
-      recorder.start(); setListening(true); setStatus('Listening… Tap stop when you are done speaking.');
-    } catch { setError('Microphone permission is required. Please allow microphone access and try again.'); }
+      recorder.start(); clientLog('recording_started', { mimeType: recorder.mimeType || 'unknown' }); setListening(true); setStatus('Listening… Tap stop when you are done speaking.');
+    } catch (e) { clientError('recording_start_failed', { reason: e instanceof Error ? e.name : 'unknown' }); setError('Microphone permission is required. Please allow microphone access and try again.'); }
   };
 
-  const stopRecording = () => { recorderRef.current?.stop(); setListening(false); setStatus('Processing your voice…'); };
+  const stopRecording = () => { clientLog('recording_stop_requested'); recorderRef.current?.stop(); setListening(false); setStatus('Processing your voice…'); };
 
   const requestLocation = async () => {
     try { setStatus('Getting your current location…'); await getLocation(); setStatus('Your location is ready. Tell me your destination.'); }
