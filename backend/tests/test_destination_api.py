@@ -141,6 +141,50 @@ def test_rank_matches_auto_selects_a_high_confidence_single_match() -> None:
     assert [item["id"] for item in ranked] == ["exact"]
 
 
+def test_rank_matches_allows_a_medium_confidence_landmark_as_relationship_context() -> None:
+    ranked = _rank_matches(
+        [{"id": "bus-stop", "match_score": 0.75}],
+        single_min_score=0.72,
+    )
+
+    assert [item["id"] for item in ranked] == ["bus-stop"]
+
+
+def test_relationship_query_can_match_a_shop_using_a_fuzzy_landmark() -> None:
+    supabase = FakeSupabase(
+        places=[
+            {
+                "id": "shop",
+                "name": "Medical Shop",
+                "description": None,
+                "latitude": 12.9,
+                "longitude": 77.6,
+                "landmark_id": "bus-stop",
+                "landmark_relation": "opposite",
+                "match_score": 0.80,
+            }
+        ],
+        landmarks=[
+            {
+                "id": "bus-stop",
+                "name": "Siddapura Bus Stop",
+                "category": "bus_stop",
+                "latitude": 12.9,
+                "longitude": 77.6,
+                "match_score": 0.76,
+            }
+        ],
+    )
+
+    response = client_with(supabase=supabase).get(
+        "/api/destination",
+        params={"q": "Medical Shop opposite to Siddharpura bus stop"},
+    )
+
+    assert response.status_code == 200
+    assert [item["name"] for item in response.json()["results"]] == ["Medical Shop"]
+
+
 def test_places_and_landmarks_are_compared_by_score() -> None:
     supabase = FakeSupabase(
         places=[
