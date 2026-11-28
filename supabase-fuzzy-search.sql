@@ -57,7 +57,7 @@ AS $$
         WHEN LOWER(TRIM(c.candidate_text)) = q.query THEN 1.0::REAL
         ELSE GREATEST(
           similarity(LOWER(c.candidate_text), q.query),
-          word_similarity(q.query, LOWER(c.candidate_text))
+          word_similarity(LOWER(c.candidate_text), q.query)
         )
       END AS score
     FROM candidates AS c
