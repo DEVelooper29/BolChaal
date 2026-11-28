@@ -81,7 +81,6 @@ async def narrate(body: NarrateRequest) -> dict[str, str]:
                 landmark.model_dump(by_alias=True, exclude_none=True)
                 for landmark in body.landmarks
             ],
-            "landmarkReference": body.landmark_reference,
         },
         ensure_ascii=False,
     )
