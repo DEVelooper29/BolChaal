@@ -49,7 +49,11 @@ def normalize_destination_query(value: str) -> str:
     return re.sub(r"\s+", " ", normalized).strip()
 
 
-def _rank_matches(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+def _rank_matches(
+    rows: list[dict[str, Any]] | None,
+    *,
+    single_min_score: float = AUTO_SELECT_SCORE,
+) -> list[dict[str, Any]]:
     """Drop weak matches and avoid auto-selecting a mediocre single match."""
     candidates = [
         row
@@ -65,7 +69,7 @@ def _rank_matches(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
 
     top_score = float(candidates[0].get("match_score", 0.0))
     if len(candidates) == 1:
-        return candidates if top_score >= AUTO_SELECT_SCORE else []
+        return candidates if top_score >= single_min_score else []
 
     second_score = float(candidates[1].get("match_score", 0.0))
     score_gap = top_score - second_score
@@ -84,7 +88,7 @@ def _rank_matches(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
         return close_candidates[:MAX_AMBIGUOUS_RESULTS]
 
     # A weak or medium-confidence single candidate must not trigger navigation.
-    return candidates[:1] if top_score >= AUTO_SELECT_SCORE else []
+    return candidates[:1] if top_score >= single_min_score else []
 
 
 def _execute(query: Any) -> Any:
@@ -135,7 +139,7 @@ async def search_destinations(
 
         raw_places = places_result.data or []
         raw_landmarks = landmarks_result.data or []
-        ranked_landmarks = _rank_matches(raw_landmarks)
+        ranked_landmarks = _rank_matches(raw_landmarks, single_min_score=0.72)
         selected: list[tuple[str, dict[str, Any]]] = []
 
         if has_relationship:
@@ -149,7 +153,7 @@ async def search_destinations(
             ]
             selected = [
                 ("place", place)
-                for place in _rank_matches(related_places)
+                for place in _rank_matches(related_places, single_min_score=0.76)
             ]
         else:
             combined = [
