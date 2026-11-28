@@ -11,7 +11,7 @@ BolChaal/
 ├── docs/                      # Architecture and implementation documents
 ├── supabase-schema.sql        # Landmarks and places schema
 ├── supabase-fuzzy-search.sql  # Initial fuzzy-search functions
-└── supabase-robust-search.sql # Token-aware fuzzy search and business aliases
+└── supabase-robust-search.sql # Token-aware fuzzy search improvements
 ```
 
 The browser continues to call relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
@@ -44,7 +44,7 @@ Create a Supabase project and run these files in its SQL Editor, in order:
 2. `supabase-fuzzy-search.sql`
 3. `supabase-robust-search.sql` (the latest search improvement; also safe to run again)
 
-The prototype keeps only the `landmarks` and `places` tables. The robust-search migration adds an optional `aliases TEXT[]` column to `places`, while landmarks already have aliases. Add common local spellings and speech-to-text variants as aliases; token edit-distance matching is a fallback, not a substitute for curated aliases. The public client remains read-only.
+The prototype keeps only the existing `landmarks` and `places` tables, with no additional columns added by the robust-search migration. Landmark aliases use the existing `landmarks.aliases` field. Business/place search uses the existing `places.name` field with typo-tolerant matching. Add common local spellings and speech-to-text variants to landmark aliases where appropriate; token edit-distance matching also helps with small spelling errors. The public client remains read-only.
 
 Example alias maintenance:
 
@@ -57,13 +57,6 @@ SET aliases = ARRAY[
 ]
 WHERE name = 'Siddapura Bus Stop';
 
-UPDATE public.places
-SET aliases = ARRAY[
-  'XYZ Medical Shop',
-  'XYZ Medical Store',
-  'XYZ Medikal'
-]
-WHERE name = 'XYZ Medical Store';
 ```
 
 Use real variants heard in testing; do not add speculative aliases that could route a user to the wrong place.
