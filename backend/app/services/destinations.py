@@ -11,8 +11,9 @@ from ..settings import get_settings
 
 
 COMMAND_PATTERN = re.compile(
-    r"\b(?:please|take me to|take us to|navigate me to|navigate to|directions to|"
-    r"route to|how do i get to|find|search for|go to|i want to go to)\b",
+    r"\b(?:can you|could you|please|show me|find me|take me to|take us to|"
+    r"navigate me to|navigate to|directions to|route to|how do i get to|"
+    r"i need directions to|get me to|i want to go to|find|search for|go to)\b",
     re.IGNORECASE,
 )
 RELATION_PATTERN = re.compile(
@@ -20,6 +21,16 @@ RELATION_PATTERN = re.compile(
     r"in\s+front\s+of|adjacent\s+to)\b",
     re.IGNORECASE,
 )
+
+# Canonicalize common ASR and spoken-name variants before lookup.
+BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]+(?:stop|stand|station)\b", re.IGNORECASE)
+SHRI_PATTERN = re.compile(r"\b(?:shri|shree)\b", re.IGNORECASE)
+FILLER_PATTERN = re.compile(r"\b(?:the|a|an)\b", re.IGNORECASE)
+
+MIN_MATCH_SCORE = 0.62
+AUTO_SELECT_SCORE = 0.84
+AUTO_SELECT_MARGIN = 0.12
+MAX_AMBIGUOUS_RESULTS = 3
 
 
 @dataclass(frozen=True)
@@ -30,9 +41,54 @@ class DestinationSearchResult:
 
 def normalize_destination_query(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value).lower()
-    normalized = re.sub(r"[.,!?;:()\[\]{}\"'’]", " ", normalized)
+    normalized = re.sub(r"""[.,!?;:()\[\]{}"'’]""", " ", normalized)
     normalized = COMMAND_PATTERN.sub(" ", normalized)
+    normalized = SHRI_PATTERN.sub("sri", normalized)
+    normalized = BUS_STOP_PATTERN.sub("busstop", normalized)
+    normalized = FILLER_PATTERN.sub(" ", normalized)
     return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _rank_matches(
+    rows: list[dict[str, Any]] | None,
+    *,
+    single_min_score: float = AUTO_SELECT_SCORE,
+) -> list[dict[str, Any]]:
+    """Drop weak matches and avoid auto-selecting a mediocre single match."""
+    candidates = [
+        row
+        for row in (rows or [])
+        if float(row.get("match_score", 0.0)) >= MIN_MATCH_SCORE
+    ]
+    candidates.sort(
+        key=lambda row: float(row.get("match_score", 0.0)),
+        reverse=True,
+    )
+    if not candidates:
+        return []
+
+    top_score = float(candidates[0].get("match_score", 0.0))
+    if len(candidates) == 1:
+        return candidates if top_score >= single_min_score else []
+
+    second_score = float(candidates[1].get("match_score", 0.0))
+    score_gap = top_score - second_score
+
+    # A strong, clearly separated result can be selected automatically.
+    if top_score >= AUTO_SELECT_SCORE and score_gap >= AUTO_SELECT_MARGIN:
+        return candidates[:1]
+
+    # Close candidates must be presented together so the user can clarify.
+    close_candidates = [
+        row
+        for row in candidates
+        if top_score - float(row.get("match_score", 0.0)) < AUTO_SELECT_MARGIN
+    ]
+    if len(close_candidates) >= 2:
+        return close_candidates[:MAX_AMBIGUOUS_RESULTS]
+
+    # A weak or medium-confidence single candidate must not trigger navigation.
+    return candidates[:1] if top_score >= single_min_score else []
 
 
 def _execute(query: Any) -> Any:
@@ -50,15 +106,16 @@ async def search_destinations(
     has_relationship = relation is not None
     place_query = query[: relation.start()].strip() if relation else query
     landmark_query = query[relation.end() :].strip() if relation else query
-    local_results: list[Destination] = []
 
     if supabase is not None:
+        # The RPCs use a lower retrieval threshold; confidence and ambiguity
+        # are handled here using their returned match_score values.
         places_result = _execute(
             supabase.rpc(
                 "search_places",
                 {
                     "search_text": place_query or query,
-                    "min_score": 0.55,
+                    "min_score": 0.50,
                     "result_limit": 8,
                 },
             )
@@ -68,7 +125,7 @@ async def search_destinations(
                 "search_landmarks",
                 {
                     "search_text": landmark_query or query,
-                    "min_score": 0.55,
+                    "min_score": 0.50,
                     "result_limit": 8,
                 },
             )
@@ -80,61 +137,94 @@ async def search_destinations(
                 "functions have been applied.",
             )
 
-        places = places_result.data or []
-        landmarks = landmarks_result.data or []
-        landmark_ids = {landmark["id"] for landmark in landmarks}
-        matched_places = (
-            [
+        raw_places = places_result.data or []
+        raw_landmarks = landmarks_result.data or []
+        ranked_landmarks = _rank_matches(raw_landmarks, single_min_score=0.72)
+        selected: list[tuple[str, dict[str, Any]]] = []
+
+        if has_relationship:
+            # Do not choose an unrelated shop just because its name is similar.
+            # A relationship query needs a matched landmark and a stored FK to it.
+            landmark_ids = {landmark["id"] for landmark in ranked_landmarks}
+            related_places = [
                 place
-                for place in places
-                if not place.get("landmark_id")
-                or place.get("landmark_id") in landmark_ids
+                for place in raw_places
+                if place.get("landmark_id") and place.get("landmark_id") in landmark_ids
             ]
-            if has_relationship and landmarks
-            else places
-        )
-
-        for place in matched_places:
-            landmark_reference = None
-            if place.get("landmark_id"):
-                reference = _execute(
-                    supabase.table("landmarks")
-                    .select("name")
-                    .eq("id", place["landmark_id"])
-                    .maybe_single()
-                )
-                if not reference.error and reference.data and reference.data.get("name"):
-                    landmark_reference = (
-                        f"{place.get('landmark_relation') or 'near'} "
-                        f"{reference.data['name']}"
-                    )
-            local_results.append(
-                Destination(
-                    id=str(place["id"]),
-                    name=str(place["name"]),
-                    latitude=float(place["latitude"]),
-                    longitude=float(place["longitude"]),
-                    source="bolchaal",
-                    address=place.get("description"),
-                    landmarkReference=landmark_reference,
-                )
+            selected = [
+                ("place", place)
+                for place in _rank_matches(related_places, single_min_score=0.76)
+            ]
+        else:
+            combined = [
+                ("place", place) for place in raw_places
+            ] + [
+                ("landmark", landmark) for landmark in raw_landmarks
+            ]
+            ranked = _rank_matches(
+                [
+                    {**row, "_search_kind": kind}
+                    for kind, row in combined
+                ]
             )
+            selected = [
+                (str(row.pop("_search_kind")), row)
+                for row in ranked
+            ]
 
-        if not matched_places and not has_relationship:
-            for landmark in landmarks:
+        if selected:
+            landmark_names = {
+                str(landmark["id"]): str(landmark["name"])
+                for landmark in raw_landmarks
+                if landmark.get("id") and landmark.get("name")
+            }
+            local_results: list[Destination] = []
+
+            for kind, item in selected:
+                if kind == "landmark":
+                    local_results.append(
+                        Destination(
+                            id=str(item["id"]),
+                            name=str(item["name"]),
+                            latitude=float(item["latitude"]),
+                            longitude=float(item["longitude"]),
+                            source="bolchaal",
+                            category=item.get("category"),
+                        )
+                    )
+                    continue
+
+                landmark_reference = None
+                landmark_id = item.get("landmark_id")
+                if landmark_id:
+                    reference_name = landmark_names.get(str(landmark_id))
+                    if not reference_name:
+                        reference = _execute(
+                            supabase.table("landmarks")
+                            .select("name")
+                            .eq("id", landmark_id)
+                            .maybe_single()
+                        )
+                        if not reference.error and reference.data:
+                            reference_name = reference.data.get("name")
+                    if reference_name:
+                        landmark_reference = (
+                            f"{item.get('landmark_relation') or 'near'} {reference_name}"
+                        )
+
                 local_results.append(
                     Destination(
-                        id=str(landmark["id"]),
-                        name=str(landmark["name"]),
-                        latitude=float(landmark["latitude"]),
-                        longitude=float(landmark["longitude"]),
+                        id=str(item["id"]),
+                        name=str(item["name"]),
+                        latitude=float(item["latitude"]),
+                        longitude=float(item["longitude"]),
                         source="bolchaal",
-                        category=landmark.get("category"),
+                        address=item.get("description"),
+                        landmarkReference=landmark_reference,
                     )
                 )
 
-    if local_results:
-        return DestinationSearchResult(results=local_results, source="bolchaal")
+            return DestinationSearchResult(results=local_results, source="bolchaal")
 
     settings = get_settings()
     try:
@@ -177,4 +267,3 @@ async def search_destinations(
         for row in rows
     ]
     return DestinationSearchResult(results=results, source="openstreetmap")
-

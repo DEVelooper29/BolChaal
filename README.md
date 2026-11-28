@@ -10,7 +10,8 @@ BolChaal/
 ├── backend/                   # FastAPI routes, integrations, and tests
 ├── docs/                      # Architecture and implementation documents
 ├── supabase-schema.sql        # Landmarks and places schema
-└── supabase-fuzzy-search.sql  # Search functions used by FastAPI
+├── supabase-fuzzy-search.sql  # Initial fuzzy-search functions
+└── supabase-robust-search.sql # Token-aware fuzzy search improvements
 ```
 
 The browser continues to call relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
@@ -41,8 +42,24 @@ Create a Supabase project and run these files in its SQL Editor, in order:
 
 1. `supabase-schema.sql`
 2. `supabase-fuzzy-search.sql`
+3. `supabase-robust-search.sql` (the latest search improvement; also safe to run again)
 
-The prototype uses only the `landmarks` and `places` tables. Its public client is read-only; do not add public write policies without validation and abuse protection.
+The prototype keeps only the existing `landmarks` and `places` tables, with no additional columns added by the robust-search migration. Landmark aliases use the existing `landmarks.aliases` field. Business/place search uses the existing `places.name` field with typo-tolerant matching. Add common local spellings and speech-to-text variants to landmark aliases where appropriate; token edit-distance matching also helps with small spelling errors. The public client remains read-only.
+
+Example alias maintenance:
+
+```sql
+UPDATE public.landmarks
+SET aliases = ARRAY[
+  'Siddharpura Bus Stop',
+  'Siddapura Bus Stand',
+  'Siddapura Bus Station'
+]
+WHERE name = 'Siddapura Bus Stop';
+
+```
+
+Use real variants heard in testing; do not add speculative aliases that could route a user to the wrong place.
 
 ## 2. Set up the FastAPI backend
 
