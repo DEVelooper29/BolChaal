@@ -36,6 +36,9 @@ def normalize_destination_query(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value).lower()
     normalized = re.sub(r"""[.,!?;:()\[\]{}"'’]""", " ", normalized)
     normalized = COMMAND_PATTERN.sub(" ", normalized)
+    # Speech recognition may omit the verb from commands like "take me to".
+    # Remove those leftover leading command words before querying place tokens.
+    normalized = re.sub(r"^\s*(?:me\s+to|to)\s+", "", normalized)
     normalized = SHRI_PATTERN.sub("sri", normalized)
     normalized = BUS_STOP_PATTERN.sub("busstop", normalized)
     normalized = FILLER_PATTERN.sub(" ", normalized)
