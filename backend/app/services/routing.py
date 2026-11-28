@@ -10,6 +10,9 @@ from ..models import Coordinates, RouteLandmark, RouteRequest, RouteResult, Rout
 
 EARTH_RADIUS_METERS = 6_371_000
 ATTRIBUTION = "Routing by OSRM; map data © OpenStreetMap contributors."
+MAX_REFERENCE_DISTANCE_METERS = 80
+MIN_LANDMARK_RELEVANCE = 0.65
+MAX_ROUTE_LANDMARKS = 8
 
 
 def instruction(step: dict[str, Any]) -> str:
@@ -137,18 +140,24 @@ async def calculate_route(
         if float(step.get("distance", 0)) > 1
     ]
 
-    landmarks: list[tuple[float, RouteLandmark]] = []
+    route_landmarks: list[tuple[float, RouteLandmark]] = []
     if supabase is not None:
         result = (
-            supabase.table("landmarks")
-            .select("id,name,category,latitude,longitude,is_active")
+            supabase.table("places")
+            .select(
+                "id,name,category,latitude,longitude,landmark_relevance,is_active"
+            )
             .eq("is_active", True)
+            .gte("landmark_relevance", MIN_LANDMARK_RELEVANCE)
             .limit(500)
             .execute()
         )
         if result.error:
-            api_error("route", "supabase_landmarks_failed")
+            api_error("route", "supabase_reference_places_failed")
         for row in result.data or []:
+            relevance = float(row.get("landmark_relevance") or 0.0)
+            if relevance < MIN_LANDMARK_RELEVANCE:
+                continue
             distance_from, distance_along = point_along_route(
                 coordinates,
                 Coordinates(
@@ -156,8 +165,8 @@ async def calculate_route(
                     longitude=float(row["longitude"]),
                 ),
             )
-            if distance_from <= 80:
-                landmarks.append(
+            if distance_from <= MAX_REFERENCE_DISTANCE_METERS:
+                route_landmarks.append(
                     (
                         distance_from,
                         RouteLandmark(
@@ -171,8 +180,8 @@ async def calculate_route(
     ordered_landmarks = [
         landmark
         for _, landmark in sorted(
-            landmarks, key=lambda item: item[1].distance_along_route
-        )
+            route_landmarks, key=lambda item: item[1].distance_along_route
+        )[:MAX_ROUTE_LANDMARKS]
     ]
     return RouteResult(
         distanceMeters=float(route["distance"]),
@@ -182,4 +191,3 @@ async def calculate_route(
         landmarks=ordered_landmarks,
         attribution=ATTRIBUTION,
     )
-
