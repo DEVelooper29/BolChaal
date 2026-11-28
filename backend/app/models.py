@@ -21,12 +21,38 @@ class Destination(Coordinates):
 
 
 class RouteStep(ApiModel):
-    index: int | None = None
-    exit: int | None = None
+    index: int
+    instruction: str
+    distance: float
+    duration: float
+    name: str | None = None
+    type: str | None = None
     modifier: str | None = None
-    location: Coordinates | None = None
-    distance_along_route: float | None = Field(default=None, alias="distanceAlongRoute")
+    maneuver_location: Coordinates = Field(alias="maneuverLocation")
+    bearing_before: int | None = Field(default=None, alias="bearingBefore")
+    bearing_after: int | None = Field(default=None, alias="bearingAfter")
+    distance_along_route: float = Field(alias="distanceAlongRoute")
+    duration_along_route: float = Field(alias="durationAlongRoute")
+    exit: int | None = None
 
+
+class RouteLandmark(ApiModel):
+    id: str
+    osm_id: str = Field(alias="osmId")
+    osm_type: Literal["node", "way", "relation"] = Field(alias="osmType")
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    category: str | None = None
+    latitude: float
+    longitude: float
+    source: str = "openstreetmap"
+    distance_from_route: float = Field(alias="distanceFromRoute")
+    distance_along_route: float = Field(alias="distanceAlongRoute")
+    route_progress: float = Field(alias="routeProgress")
+    side: Literal["left", "right", "near route"] = "near route"
+
+
+class NarrationStep(ApiModel):
     instruction: str
     distance: float
     duration: float
@@ -34,7 +60,7 @@ class RouteStep(ApiModel):
     type: str | None = None
 
 
-class RouteLandmark(ApiModel):
+class NarrationLandmark(ApiModel):
     name: str
     category: str | None = None
     distance_along_route: float = Field(alias="distanceAlongRoute")
@@ -56,10 +82,9 @@ class NarrateRequest(ApiModel):
     destination: str | None = None
     distance_meters: float | None = Field(default=None, alias="distanceMeters")
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
-    steps: list[RouteStep] = Field(default_factory=list)
-    landmarks: list[RouteLandmark] = Field(default_factory=list)
-
     landmark_reference: str | None = Field(default=None, alias="landmarkReference")
+    steps: list[NarrationStep] = Field(default_factory=list)
+    landmarks: list[NarrationLandmark] = Field(default_factory=list)
 
     @field_validator("language", mode="before")
     @classmethod
@@ -70,9 +95,27 @@ class NarrateRequest(ApiModel):
 
 
 class RouteResult(ApiModel):
+    route_id: str = Field(alias="routeId")
     distance_meters: float = Field(alias="distanceMeters")
     duration_seconds: float = Field(alias="durationSeconds")
     geometry: list[Coordinates]
+    cumulative_distances: list[float] = Field(alias="cumulativeDistances")
+    geometry_length_meters: float = Field(alias="geometryLengthMeters")
+    snapped_start: Coordinates = Field(alias="snappedStart")
+    snapped_destination: Coordinates = Field(alias="snappedDestination")
     steps: list[RouteStep]
     landmarks: list[RouteLandmark]
+    landmark_status: Literal["available", "unavailable", "truncated"] = Field(
+        alias="landmarkStatus"
+    )
+    landmark_diagnostics: "LandmarkDiagnostics | None" = Field(
+        default=None, alias="landmarkDiagnostics"
+    )
     attribution: str
+
+
+class LandmarkDiagnostics(ApiModel):
+    supabase_fetched: int = Field(alias="supabaseFetched")
+    backend_returned: int = Field(alias="backendReturned")
+    pages_fetched: int = Field(alias="pagesFetched")
+    progress_segments: list[int] = Field(alias="progressSegments")

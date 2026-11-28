@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen3:4b"
     supabase_url: str | None = None
     supabase_anon_key: SecretStr | None = None
+    supabase_secret_key: SecretStr | None = None
+    supabase_service_role_key: SecretStr | None = None
+    landmark_corridor_meters: float = Field(default=50.0, gt=0, le=1000)
+    max_route_landmarks: int = Field(default=2000, ge=1, le=10000)
+    landmark_rpc_page_size: int = Field(default=1000, ge=1, le=1000)
+    osrm_base_url: str = "https://router.project-osrm.org"
     nominatim_user_agent: str = (
         "BolChaalPrototype/0.1 (developer contact: replace-contact@example.com)"
     )

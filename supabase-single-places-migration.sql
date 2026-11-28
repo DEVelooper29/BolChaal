@@ -1,3 +1,13 @@
+-- DEPRECATED AND INCOMPATIBLE WITH THE POSTGIS LANDMARK SCHEMA.
+-- DO NOT RUN: public.landmarks is the authoritative navigation landmark table.
+-- Use supabase/migrations/202611280001_navigation_landmarks.sql instead.
+DO $deprecated$
+BEGIN
+  RAISE EXCEPTION 'Deprecated migration blocked: it would destroy public.landmarks. Apply the versioned navigation-landmarks migration instead.';
+END;
+$deprecated$;
+
+-- Historical migration retained for audit context only. Execution stops above.
 -- Consolidate the legacy landmarks and places tables into public.places.
 -- Run ONCE on an existing BolChaal database that still has both tables.
 -- Back up the Supabase database before applying this destructive schema migration.

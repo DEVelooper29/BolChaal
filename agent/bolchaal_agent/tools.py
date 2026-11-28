@@ -6,7 +6,7 @@ from typing import TypeVar
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from .models import Landmark, Place, Route, RouteLandmark
+from .models import Enrichment, Landmark, Place, Route
 
 T = TypeVar("T")
 logger = logging.getLogger("uvicorn.error").getChild("bolchaal.agent")
@@ -62,5 +62,4 @@ class NavigationTools:
         })
 
     async def get_route_landmarks(self, route: Route):
-        return await self.request(list[RouteLandmark], "POST", "/api/routes/landmarks",
-                                  "landmarks", json=route.model_dump())
+        return await self.request(Enrichment, "POST", "/api/routes/landmarks", json=route.model_dump())

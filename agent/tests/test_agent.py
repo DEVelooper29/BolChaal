@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from bolchaal_agent.language import Settings
 from bolchaal_agent.main import create_app
-from bolchaal_agent.models import Intent, Landmark, Place, Route
+from bolchaal_agent.models import Enrichment, Intent, Landmark, Place, Route
 
 
 class Model:
@@ -46,7 +46,7 @@ class Tools:
 
     async def get_route_landmarks(self, route):
         self.calls.append("enrich")
-        return []
+        return Enrichment(landmarks=[], landmarkStatus="available")
 
 
 def turn(client, session, **kwargs):
@@ -142,7 +142,8 @@ def test_retry_enrichment_reuses_route(tmp_path):
         initial, _ = turn(client, session, text="Bus stop", coordinates=START)
         assert initial["status"] == "route_ready" and initial["retryAvailable"]
         retried, _ = turn(client, session, event="retry")
-        assert retried["route"] == initial["route"] and not retried["retryAvailable"]
+        assert retried["route"]["geometry"] == initial["route"]["geometry"]
+        assert retried["route"]["landmarkStatus"] == "available" and not retried["retryAvailable"]
         assert tools.calls.count(("route", "0")) == 1
 
 

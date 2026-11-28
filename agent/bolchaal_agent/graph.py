@@ -286,7 +286,8 @@ def build_graph(tools, model, saver):
     async def enrich(state):
         result = Route.model_validate(state["route"])
         try:
-            result.landmarks = await tools.get_route_landmarks(result)
+            enriched = await tools.get_route_landmarks(result)
+            result.landmarks = enriched.landmarks
         except ToolError:
             return {"next": "narrate", "retry": "enrich"}
         destination = state["destination"]
@@ -295,7 +296,7 @@ def build_graph(tools, model, saver):
             if landmark.id != destination["id"]
             and landmark.name.casefold().strip() != destination["name"].casefold().strip()
         ]
-        return {"next": "narrate", "route": result.model_dump(), "retry": ""}
+        return {"next": "narrate", "route": result.model_dump() | {"landmarkStatus": enriched.landmarkStatus}, "retry": ""}
 
     async def narrate(state):
         language = state["turn"]["language"]

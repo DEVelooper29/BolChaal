@@ -124,3 +124,34 @@ async def test_discovery_returns_places_near_the_supplied_coordinates():
         assert points[0].name == "Market"
         assert [p.distanceMeters for p in points] == sorted(p.distanceMeters for p in points)
 
+
+
+@pytest.mark.asyncio
+async def test_agent_route_preserves_map_metadata_and_adds_postgis_landmarks():
+    backend, client, calls = fixture_backend()
+
+    def landmark_rpc(request):
+        assert request.url.path.endswith("/rpc/get_route_landmarks")
+        assert json.loads(request.content)["route_geojson"]["coordinates"][0] == [77.6, 12.9]
+        return httpx.Response(200, json=[{
+            "osm_id": "678", "osm_type": "node", "name": "Imported Junction",
+            "latitude": 12.9, "longitude": 77.603, "route_progress": 0.75,
+        }])
+
+    http = httpx.Client(base_url="http://landmarks.test", transport=httpx.MockTransport(landmark_rpc))
+    with http:
+        backend.state.landmark_supabase = SyncPostgrestClient("http://landmarks.test", http_client=http)
+        tools = NavigationTools(client)
+        from bolchaal_agent.models import Place
+        target = Place(id="2", name="Bus stop", source="bolchaal", latitude=12.9, longitude=77.604)
+        async with client, backend.state.http:
+            route = await tools.calculate_route(START, target)
+            enriched = await tools.get_route_landmarks(route)
+        data = route.model_dump()
+        assert data["routeId"]
+        assert len(data["cumulativeDistances"]) == len(data["geometry"])
+        assert data["steps"][1]["maneuverLocation"]["longitude"] == 77.603
+        imported = next(item.model_dump() for item in enriched.landmarks if item.id == "node:678")
+        assert imported["maneuverIndex"] == 1
+        assert imported["osmId"] == "678" and 0 < imported["routeProgress"] < 1
+        assert calls["routes"] == 1

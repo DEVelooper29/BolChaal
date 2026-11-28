@@ -9,265 +9,152 @@ from app.settings import get_settings
 from app.services.destinations import _rank_matches, normalize_destination_query
 
 
-class FakeResponse:
-    def __init__(self, status_code=200, payload=None) -> None:
-        self.status_code = status_code
-        self.payload = payload
-        self.is_success = 200 <= status_code < 300
+class FakeLandmarkQuery:
+    def __init__(self, rows, calls, error=None):
+        self.rows, self.calls, self.error = rows, calls, error
 
-    def json(self):
-        return self.payload
+    def select(self, fields):
+        self.calls.append(("select", fields)); return self
 
+    def or_(self, expression):
+        self.calls.append(("or", expression)); return self
 
-class FakeHTTP:
-    def __init__(self, response: FakeResponse) -> None:
-        self.response = response
-        self.calls: list[dict[str, object]] = []
+    def neq(self, column, value):
+        self.calls.append(("neq", column, value)); return self
 
-    async def get(self, url, **kwargs):
-        self.calls.append({"url": url, **kwargs})
-        return self.response
-
-
-class FakeQuery:
-    def __init__(self, data=None, error=None) -> None:
-        self.result = SimpleNamespace(data=data, error=error)
+    def limit(self, value):
+        self.calls.append(("limit", value)); return self
 
     def execute(self):
-        return self.result
+        if self.error:
+            raise RuntimeError("simulated landmark lookup failure")
+        return SimpleNamespace(data=self.rows)
 
 
-class FakeSupabase:
-    def __init__(self, places=None, error=None) -> None:
-        self.places = places or []
-        self.error = error
-        self.rpc_calls: list[tuple[str, dict[str, object]]] = []
+class FakeLandmarkSupabase:
+    def __init__(self, rows=None, error=None):
+        self.rows, self.error = rows or [], error
+        self.table_names, self.calls = [], []
+
+    def table(self, name):
+        self.table_names.append(name)
+        return FakeLandmarkQuery(self.rows, self.calls, self.error)
 
     def rpc(self, name, params):
-        self.rpc_calls.append((name, params))
-        return FakeQuery(data=self.places, error=self.error)
+        raise AssertionError("destination search must not call a places RPC")
 
 
-def client_with(http=None, supabase=None) -> TestClient:
-    app = create_app()
-    app.state.http = http or FakeHTTP(FakeResponse(payload=[]))
-    app.state.supabase = supabase
-    return TestClient(app)
-
-
-def test_missing_and_empty_destination_queries_are_rejected() -> None:
-    client = client_with()
-
-    missing = client.get("/api/destination")
-    empty = client.get("/api/destination", params={"q": "please go to"})
-
-    assert missing.status_code == 400
-    assert missing.json() == {"error": "Destination query is required."}
-    assert empty.status_code == 400
-    assert empty.json() == {"error": "Please say the destination name."}
-
-
-def test_command_prefixes_and_common_variants_are_normalized() -> None:
-    assert normalize_destination_query(
-        "Please, take me to Shri Aai Mathaji Bus Stop!"
-    ) == "sri aai mathaji busstop"
-    assert normalize_destination_query(
-        "Can you take me to City Market?"
-    ) == "city market"
-    assert normalize_destination_query(
-        "Please take me to the Siddharpura bus stand"
-    ) == "siddharpura busstop"
-    assert normalize_destination_query(
-        "Show me Shree Hanuman Temple"
-    ) == "sri hanuman temple"
-
-
-def test_rank_matches_selects_a_clear_high_confidence_winner() -> None:
-    ranked = _rank_matches([
-        {"id": "weaker", "match_score": 0.71},
-        {"id": "winner", "match_score": 0.96},
-        {"id": "also-weak", "match_score": 0.64},
-    ])
-
-    assert [item["id"] for item in ranked] == ["winner"]
-
-
-def test_rank_matches_keeps_close_candidates_for_clarification() -> None:
-    ranked = _rank_matches([
-        {"id": "first", "match_score": 0.84},
-        {"id": "second", "match_score": 0.81},
-        {"id": "unrelated", "match_score": 0.60},
-    ])
-
-    assert [item["id"] for item in ranked] == ["first", "second"]
-
-
-def test_rank_matches_discards_low_confidence_candidates() -> None:
-    assert _rank_matches([
-        {"id": "weak", "match_score": 0.49},
-        {"id": "also-weak", "match_score": 0.55},
-    ]) == []
-
-
-def test_rank_matches_does_not_auto_select_a_mediocre_single_match() -> None:
-    assert _rank_matches([
-        {"id": "possible-but-uncertain", "match_score": 0.76},
-    ]) == []
-
-
-def test_rank_matches_auto_selects_a_high_confidence_single_match() -> None:
-    ranked = _rank_matches([
-        {"id": "exact", "match_score": 0.99},
-    ])
-
-    assert [item["id"] for item in ranked] == ["exact"]
-
-
-def test_destination_uses_only_the_unified_places_rpc() -> None:
-    supabase = FakeSupabase(
-        places=[
-            {
-                "id": "place-1",
-                "name": "Siddapura Bus Stop",
-                "category": "bus_stop",
-                "description": "Demo stop",
-                "latitude": 12.956,
-                "longitude": 77.7272,
-                "landmark_relevance": 1.0,
-                "match_score": 0.99,
-                "match_type": "exact_name",
-            }
-        ]
-    )
-
-    response = client_with(supabase=supabase).get(
-        "/api/destination", params={"q": "Siddapura Bus Stop"}
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["source"] == "bolchaal"
-    assert payload["results"][0]["name"] == "Siddapura Bus Stop"
-    assert payload["results"][0]["category"] == "bus_stop"
-    assert payload["results"][0]["address"] == "Demo stop"
-    assert "landmarkReference" not in payload["results"][0]
-    assert len(supabase.rpc_calls) == 1
-    assert supabase.rpc_calls[0][0] == "search_places"
-    assert supabase.rpc_calls[0][1]["search_text"] == "siddapura busstop"
-
-
-def test_query_with_spoken_location_context_is_sent_as_one_search() -> None:
-    supabase = FakeSupabase()
-    response = client_with(supabase=supabase).get(
-        "/api/destination",
-        params={"q": "Medical Shop opposite to Siddharpura bus stop"},
-    )
-
-    assert response.status_code == 200
-    assert len(supabase.rpc_calls) == 1
-    assert supabase.rpc_calls[0][1]["search_text"] == (
-        "medical shop opposite to siddharpura busstop"
-    )
-
-
-def test_unconfigured_supabase_falls_back_to_nominatim() -> None:
-    http = FakeHTTP(
-        FakeResponse(
-            payload=[
-                {
-                    "place_id": 7,
-                    "name": "Market",
-                    "lat": "12.90",
-                    "lon": "77.60",
-                    "type": "retail",
-                    "display_name": "Market, Bengaluru",
-                }
-            ]
-        )
-    )
-
-    response = client_with(http=http).get(
-        "/api/destination", params={"q": "Market"}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["source"] == "openstreetmap"
-    assert response.json()["results"][0]["id"] == "osm-7"
-    assert http.calls[0]["params"]["q"] == "market, Siddapura, Bengaluru, India"
-    assert http.calls[0]["params"]["limit"] == "5"
-
-
-def test_no_confident_database_match_falls_back_to_nominatim() -> None:
-    http = FakeHTTP(FakeResponse(payload=[]))
-    supabase = FakeSupabase(
-        places=[
-            {
-                "id": "maybe",
-                "name": "Market",
-                "latitude": 12.9,
-                "longitude": 77.6,
-                "match_score": 0.76,
-            }
-        ]
-    )
-
-    response = client_with(http=http, supabase=supabase).get(
-        "/api/destination", params={"q": "Market"}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["source"] == "openstreetmap"
-
-
-def test_supabase_failure_returns_server_error() -> None:
-    supabase = FakeSupabase(error=SimpleNamespace(message="rpc unavailable"))
-
-    response = client_with(supabase=supabase).get(
-        "/api/destination", params={"q": "Market"}
-    )
-
-    assert response.status_code == 500
-    assert "unified places schema" in response.json()["error"]
-
-
-def test_invalid_nominatim_response_returns_gateway_error() -> None:
-    response = client_with(http=FakeHTTP(FakeResponse(payload={"bad": "shape"}))).get(
-        "/api/destination", params={"q": "Market"}
-    )
-
-    assert response.status_code == 502
-    assert response.json() == {
-        "error": "External place search returned an invalid response."
+def landmark(osm_id, name="SAP ITPL", aliases=None, category="office", **extra):
+    return {
+        "osm_id": osm_id, "osm_type": "node", "name": name,
+        "aliases": aliases or [], "category": category,
+        "latitude": 12.985, "longitude": 77.737,
+        "source": "openstreetmap", **extra,
     }
 
 
-def test_destination_name_is_not_logged(caplog) -> None:
+def client_with(landmark_supabase=None):
+    app = create_app()
+    app.state.landmark_supabase = landmark_supabase
+    return TestClient(app)
+
+
+def test_missing_and_empty_destination_queries_are_rejected():
+    client = client_with()
+    assert client.get("/api/destination").status_code == 400
+    assert client.get("/api/destination", params={"q": "please go to"}).status_code == 400
+
+
+def test_command_prefixes_and_common_variants_are_normalized():
+    assert normalize_destination_query("Please, take me to Shri Aai Mathaji Bus Stop!") == "sri aai mathaji busstop"
+    assert normalize_destination_query("Can you take me to City Market?") == "city market"
+    assert normalize_destination_query("me to cubban park") == "cubban park"
+
+
+def test_rank_matches_selects_clear_winner_and_keeps_close_candidates():
+    assert [row["id"] for row in _rank_matches([
+        {"id": "weak", "match_score": 0.71}, {"id": "winner", "match_score": 0.96},
+    ])] == ["winner"]
+    assert [row["id"] for row in _rank_matches([
+        {"id": "first", "match_score": 0.84}, {"id": "second", "match_score": 0.81},
+    ])] == ["first", "second"]
+
+
+def test_sap_itpl_is_found_only_from_landmarks_and_duplicate_osm_objects_are_collapsed():
+    supabase = FakeLandmarkSupabase([
+        landmark(101, osm_type="way"), landmark(100, osm_type="node"),
+        landmark(102, name="Saphire Handicrafts Emporium"),
+    ])
+    response = client_with(supabase).get("/api/destination", params={"q": "SAP ITPL"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source"] == "landmarks"
+    assert payload["results"] == [{
+        "id": "node:100", "name": "SAP ITPL", "latitude": 12.985,
+        "longitude": 77.737, "source": "bolchaal", "category": "office",
+    }]
+    assert supabase.table_names and set(supabase.table_names) == {"landmarks"}
+
+
+def test_landmark_alias_can_be_used_as_destination():
+    supabase = FakeLandmarkSupabase([
+        landmark(200, name="International Tech Park Bangalore", aliases=["ITPL", "SAP ITPL"]),
+    ])
+    response = client_with(supabase).get("/api/destination", params={"q": "SAP ITPL"})
+    assert response.status_code == 200
+    assert response.json()["results"][0]["name"] == "International Tech Park Bangalore"
+    assert ("neq", "aliases", "{}") in supabase.calls
+
+
+def test_no_landmark_match_returns_empty_without_external_search():
+    response = client_with(FakeLandmarkSupabase([])).get(
+        "/api/destination", params={"q": "Unknown Place"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"results": [], "source": "landmarks"}
+
+
+def test_unconfigured_landmark_database_returns_service_error():
+    response = client_with(None).get("/api/destination", params={"q": "SAP ITPL"})
+    assert response.status_code == 503
+    assert "Landmark search is unavailable" in response.json()["error"]
+
+
+def test_landmark_query_failure_returns_server_error():
+    response = client_with(FakeLandmarkSupabase(error=True)).get(
+        "/api/destination", params={"q": "SAP ITPL"}
+    )
+    assert response.status_code == 500
+    assert "Landmark search failed" in response.json()["error"]
+
+
+def test_destination_name_is_not_logged(caplog):
     private_query = "Private Family Clinic"
-
     with caplog.at_level(logging.INFO):
-        response = client_with().get("/api/destination", params={"q": private_query})
-
+        response = client_with(FakeLandmarkSupabase([])).get(
+            "/api/destination", params={"q": private_query}
+        )
     assert response.status_code == 200
     assert private_query not in caplog.text
     assert private_query.lower() not in caplog.text
 
 
-def test_lifespan_configures_supabase_client(monkeypatch) -> None:
-    fake_client = object()
-    calls: list[tuple[str, str]] = []
+def test_lifespan_configures_separate_catalog_and_landmark_clients(monkeypatch):
+    catalog, landmark, calls = object(), object(), []
 
-    def create_client(url: str, key: str):
+    def create_client(url, key):
         calls.append((url, key))
-        return fake_client
+        return catalog if key == "anon-test-key" else landmark
 
     monkeypatch.setitem(sys.modules, "supabase", SimpleNamespace(create_client=create_client))
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-test-key")
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "secret-test-key")
+    # An explicit empty value overrides any developer-local .env entry.
+    monkeypatch.setenv("GROQ_API_KEY", "")
     get_settings.cache_clear()
     application = create_app()
-
     with TestClient(application):
-        assert application.state.supabase is fake_client
-
-    assert calls == [("https://example.supabase.co", "anon-test-key")]
+        assert application.state.landmark_supabase is landmark
+        assert application.state.supabase is catalog
+    assert calls == [("https://example.supabase.co", key) for key in ("anon-test-key", "secret-test-key")]

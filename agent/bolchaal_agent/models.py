@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class Coordinates(BaseModel):
@@ -41,11 +41,12 @@ class Landmark(BaseModel):
 
 
 class Step(BaseModel):
+    model_config = ConfigDict(extra="allow")
     index: int
     instruction: str
-    type: str
+    type: str | None = None
     modifier: str | None = None
-    location: Coordinates
+    maneuverLocation: Coordinates = Field(validation_alias=AliasChoices("maneuverLocation", "location"))
     distanceAlongRoute: float
     distance: float
     duration: float
@@ -54,6 +55,7 @@ class Step(BaseModel):
 
 
 class RouteLandmark(BaseModel):
+    model_config = ConfigDict(extra="allow")
     id: str
     name: str
     distanceAlongRoute: float
@@ -63,12 +65,18 @@ class RouteLandmark(BaseModel):
 
 
 class Route(BaseModel):
+    model_config = ConfigDict(extra="allow")
     geometry: list[Coordinates]
     distanceMeters: float
     durationSeconds: float
     steps: list[Step]
     attribution: str
     landmarks: list[RouteLandmark] = Field(default_factory=list)
+
+
+class Enrichment(BaseModel):
+    landmarks: list[RouteLandmark]
+    landmarkStatus: Literal["available", "unavailable", "truncated"]
 
 
 class Intent(BaseModel):

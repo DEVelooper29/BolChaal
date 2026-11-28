@@ -1,11 +1,13 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
 import httpx
 
 from ..errors import ApiError
+from ..logging import api_error
 from ..models import Destination
 from ..settings import get_settings
 
@@ -32,10 +34,18 @@ class DestinationSearchResult:
     source: str
 
 
+LANDMARK_FIELDS = (
+    "osm_id,osm_type,name,aliases,category,latitude,longitude,source"
+)
+
+
 def normalize_destination_query(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value).lower()
     normalized = re.sub(r"""[.,!?;:()\[\]{}"'’]""", " ", normalized)
     normalized = COMMAND_PATTERN.sub(" ", normalized)
+    # Speech recognition may omit the verb from commands like "take me to".
+    # Remove those leftover leading command words before querying place tokens.
+    normalized = re.sub(r"^\s*(?:me\s+to|to)\s+", "", normalized)
     normalized = SHRI_PATTERN.sub("sri", normalized)
     normalized = BUS_STOP_PATTERN.sub("busstop", normalized)
     normalized = FILLER_PATTERN.sub(" ", normalized)
@@ -81,47 +91,115 @@ def _execute(query: Any) -> Any:
     return query.execute()
 
 
-async def search_destinations(
+def _text_score(query: str, candidate: str) -> float:
+    normalized = normalize_destination_query(candidate)
+    if not normalized:
+        return 0.0
+    if normalized == query:
+        return 1.0
+    query_tokens = query.split()
+    candidate_tokens = normalized.split()
+    if not query_tokens or not candidate_tokens:
+        return 0.0
+    token_scores = [
+        max(SequenceMatcher(None, token, other).ratio() for other in candidate_tokens)
+        for token in query_tokens
+    ]
+    coverage = sum(score >= 0.72 for score in token_scores) / len(token_scores)
+    if coverage < 0.8:
+        return 0.0
+    token_score = sum(token_scores) / len(token_scores)
+    phrase_score = SequenceMatcher(None, query, normalized).ratio()
+    return 0.75 * token_score + 0.15 * phrase_score + 0.10 * coverage
+
+
+def _score_landmark(query: str, row: dict[str, Any]) -> dict[str, Any]:
+    texts = [(str(row.get("name") or ""), "name")]
+    texts.extend((str(alias), "alias") for alias in row.get("aliases") or [])
+    best_text, source = max(texts, key=lambda item: _text_score(query, item[0]))
+    score = _text_score(query, best_text)
+    osm_type = str(row.get("osm_type") or "node")
+    osm_id = str(row.get("osm_id") or "")
+    return {
+        **row,
+        "id": f"{osm_type}:{osm_id}",
+        "match_score": score,
+        "match_type": f"{'exact' if score == 1.0 else 'fuzzy'}_{source}",
+    }
+
+
+def _deduplicate_landmarks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    type_priority = {"node": 0, "way": 1, "relation": 2}
+    unique_osm: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("osm_type")), str(row.get("osm_id")))
+        unique_osm.setdefault(key, row)
+    ordered = sorted(
+        unique_osm.values(),
+        key=lambda row: (
+            type_priority.get(str(row.get("osm_type")), 3),
+            str(row.get("osm_id")),
+        ),
+    )
+    unique_names: dict[str, dict[str, Any]] = {}
+    for row in ordered:
+        key = normalize_destination_query(str(row.get("name") or ""))
+        unique_names.setdefault(key, row)
+    return list(unique_names.values())
+
+
+async def score_landmark_destinations(
     query: str,
-    locality: str,
     *,
-    http: httpx.AsyncClient,
-    supabase: Any | None = None,
-) -> DestinationSearchResult:
-    if supabase is not None:
-        places_result = _execute(
-            supabase.rpc(
-                "search_places",
-                {
-                    "search_text": query,
-                    "min_score": 0.50,
-                    "result_limit": 8,
-                },
-            )
+    landmark_supabase: Any | None = None,
+) -> list[dict[str, Any]]:
+    if landmark_supabase is None:
+        raise ApiError(503, "Landmark search is unavailable.")
+    tokens = re.findall(r"[\w-]+", query, flags=re.UNICODE)
+    if not tokens:
+        return []
+    try:
+        name_response = _execute(
+            landmark_supabase.table("landmarks")
+            .select(LANDMARK_FIELDS)
+            .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+            .limit(100)
         )
-        if getattr(places_result, "error", None):
-            raise ApiError(
-                500,
-                "Supabase place search failed. Check that the unified places schema "
-                "and robust search SQL have been applied.",
-            )
+        alias_response = _execute(
+            landmark_supabase.table("landmarks")
+            .select(LANDMARK_FIELDS)
+            .neq("aliases", "{}")
+            .limit(500)
+        )
+    except Exception as exc:
+        api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
+        raise ApiError(500, "Landmark search failed.") from exc
 
-        selected = _rank_matches(places_result.data or [])
-        if selected:
-            local_results = [
-                Destination(
-                    id=str(item["id"]),
-                    name=str(item["name"]),
-                    latitude=float(item["latitude"]),
-                    longitude=float(item["longitude"]),
-                    source="bolchaal",
-                    category=item.get("category"),
-                    address=item.get("description"),
-                )
-                for item in selected
-            ]
-            return DestinationSearchResult(results=local_results, source="bolchaal")
+    rows = _deduplicate_landmarks(
+        list(name_response.data or []) + list(alias_response.data or [])
+    )
+    return [_score_landmark(query, row) for row in rows]
 
+
+async def search_destinations(
+    query: str, *, landmark_supabase: Any | None = None,
+) -> DestinationSearchResult:
+    selected = _rank_matches(await score_landmark_destinations(query, landmark_supabase=landmark_supabase))
+    results = [
+        Destination(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            latitude=float(row["latitude"]),
+            longitude=float(row["longitude"]),
+            source="bolchaal",
+            category=row.get("category"),
+        )
+        for row in selected
+    ]
+    return DestinationSearchResult(results=results, source="landmarks")
+
+
+async def search_external_destinations(query: str, locality: str, *, http: httpx.AsyncClient) -> DestinationSearchResult:
     settings = get_settings()
     try:
         response = await http.get(
