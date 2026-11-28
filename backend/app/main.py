@@ -22,17 +22,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from groq import AsyncGroq
 
             app.state.groq = AsyncGroq(api_key=settings.groq_api_key.get_secret_value())
-        if (
-            not hasattr(app.state, "supabase")
-            and settings.supabase_url
-            and settings.supabase_anon_key
-        ):
-            from supabase import create_client
-
-            app.state.supabase = create_client(
-                settings.supabase_url,
-                settings.supabase_anon_key.get_secret_value(),
-            )
         privileged_key = (
             settings.supabase_secret_key or settings.supabase_service_role_key
         )

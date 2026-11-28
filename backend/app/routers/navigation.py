@@ -23,19 +23,17 @@ async def destination_search(
     if not query:
         raise ApiError(400, "Please say the destination name.")
     clean_locality = locality.strip() or "Siddapura, Bengaluru"
-    supabase = getattr(request.app.state, "supabase", None)
+    landmark_supabase = getattr(request.app.state, "landmark_supabase", None)
     api_log(
         "destination",
         "request_started",
         query_characters=len(query),
         locality_characters=len(clean_locality),
-        supabase_configured=supabase is not None,
+        supabase_configured=landmark_supabase is not None,
     )
     result = await search_destinations(
         query,
-        clean_locality,
-        http=request.app.state.http,
-        supabase=supabase,
+        landmark_supabase=landmark_supabase,
     )
     api_log(
         "destination",
@@ -52,7 +50,11 @@ async def destination_search(
 
 
 @router.post("/route")
-async def route(request: Request, body: RouteRequest) -> dict[str, object]:
+async def route(
+    request: Request,
+    body: RouteRequest,
+    debug_landmarks: bool = Query(default=False, alias="debugLandmarks"),
+) -> dict[str, object]:
     settings = request.app.state.settings
     result = await calculate_route(
         body,
@@ -61,6 +63,7 @@ async def route(request: Request, body: RouteRequest) -> dict[str, object]:
         landmark_corridor_meters=settings.landmark_corridor_meters,
         max_route_landmarks=settings.max_route_landmarks,
         landmark_rpc_page_size=settings.landmark_rpc_page_size,
+        include_landmark_diagnostics=debug_landmarks,
         osrm_base_url=settings.osrm_base_url,
     )
     api_log(

@@ -5,7 +5,7 @@ from uuid import uuid4
 import httpx
 
 from ..errors import ApiError
-from ..models import Coordinates, RouteRequest, RouteResult, RouteStep
+from ..models import Coordinates, LandmarkDiagnostics, RouteRequest, RouteResult, RouteStep
 from .landmarks import fetch_route_landmarks
 
 
@@ -121,6 +121,7 @@ async def calculate_route(
     landmark_corridor_meters: float = 50.0,
     max_route_landmarks: int = 2000,
     landmark_rpc_page_size: int = 1000,
+    include_landmark_diagnostics: bool = False,
     osrm_base_url: str = "https://router.project-osrm.org",
 ) -> RouteResult:
     start = route_request.start
@@ -172,6 +173,10 @@ async def calculate_route(
         max_landmarks=max_route_landmarks,
         page_size=landmark_rpc_page_size,
     )
+    progress_segments = [0] * 10
+    for landmark in landmark_result.landmarks:
+        segment = min(9, max(0, int(landmark.route_progress * 10)))
+        progress_segments[segment] += 1
     return RouteResult(
         routeId=str(uuid4()),
         distanceMeters=float(route.get("distance") or 0.0),
@@ -184,5 +189,15 @@ async def calculate_route(
         steps=_steps(route, geometry[0]),
         landmarks=landmark_result.landmarks,
         landmarkStatus=landmark_result.status,
+        landmarkDiagnostics=(
+            LandmarkDiagnostics(
+                supabaseFetched=landmark_result.fetched_count,
+                backendReturned=len(landmark_result.landmarks),
+                pagesFetched=landmark_result.pages_fetched,
+                progressSegments=progress_segments,
+            )
+            if include_landmark_diagnostics
+            else None
+        ),
         attribution=ATTRIBUTION,
     )

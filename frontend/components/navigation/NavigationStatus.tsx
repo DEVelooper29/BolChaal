@@ -1,0 +1,6 @@
+import type { NavigationState } from '@/lib/navigation/types';
+
+const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+export default function NavigationStatus({ state, onStop }: { state: NavigationState; onStop: () => void }) {
+  return <div className="absolute bottom-3 left-3 right-3 z-[500] rounded-2xl bg-white/95 p-4 shadow-xl backdrop-blur sm:bottom-6 sm:left-6 sm:right-6"><div className="grid grid-cols-4 gap-2 text-center"><div><p className="text-xs text-slate-500">Remaining</p><b>{distance(state.remainingDistance)}</b></div><div><p className="text-xs text-slate-500">Approx. ETA</p><b>{Math.ceil(state.estimatedRemainingDuration / 60)} min</b></div><div><p className="text-xs text-slate-500">Speed</p><b>{state.currentSpeed === null ? '—' : `${Math.round(state.currentSpeed * 3.6)} km/h`}</b></div><div><p className="text-xs text-slate-500">Progress</p><b>{Math.round(state.routeProgress * 100)}%</b></div></div>{state.nextLandmark && <p className="mt-3 truncate text-sm text-slate-600">Next landmark: <b>{state.nextLandmark.name}</b> in {distance(state.distanceToNextLandmark)}</p>}<button onClick={onStop} className="mt-3 w-full rounded-xl bg-rose-600 px-4 py-2 font-bold text-white">Stop navigation</button></div>;
+}

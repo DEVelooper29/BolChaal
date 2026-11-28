@@ -108,4 +108,14 @@ class RouteResult(ApiModel):
     landmark_status: Literal["available", "unavailable", "truncated"] = Field(
         alias="landmarkStatus"
     )
+    landmark_diagnostics: "LandmarkDiagnostics | None" = Field(
+        default=None, alias="landmarkDiagnostics"
+    )
     attribution: str
+
+
+class LandmarkDiagnostics(ApiModel):
+    supabase_fetched: int = Field(alias="supabaseFetched")
+    backend_returned: int = Field(alias="backendReturned")
+    pages_fetched: int = Field(alias="pagesFetched")
+    progress_segments: list[int] = Field(alias="progressSegments")

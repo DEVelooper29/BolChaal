@@ -4,11 +4,14 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, LocateFixed, Mic, Navigation, Pause, Volume2 } from 'lucide-react';
 import type { Coordinates, Destination, RouteResult } from '@/types';
+import SimulationRouteBuilder from '@/components/navigation/SimulationRouteBuilder';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
+const NavigationView = dynamic(() => import('@/components/navigation/NavigationView'), { ssr: false });
 type Intent = { intent: string; destination?: string; locality?: string; language?: string; clarification?: string };
 
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
+const routeApiUrl = process.env.NODE_ENV === 'production' ? '/api/route' : '/api/route?debugLandmarks=true';
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 // Browser logs exclude transcript text, destination names, and precise location.
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
@@ -25,6 +28,8 @@ export default function Home() {
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [spoken, setSpoken] = useState(false);
   const [error, setError] = useState('');
+  const [simulationNavigation, setSimulationNavigation] = useState(false);
+  const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -76,7 +81,7 @@ export default function Home() {
     setDestination(selected);
     const current = await getLocation();
     setStatus(`Calculating a route to ${selected.name}…`);
-    const routeResponse = await fetch('/api/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: current, destination: { latitude: selected.latitude, longitude: selected.longitude } }) });
+    const routeResponse = await fetch(routeApiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: current, destination: { latitude: selected.latitude, longitude: selected.longitude } }) });
     const routeData = await routeResponse.json();
     clientLog('route_response', { status: routeResponse.status, ok: routeResponse.ok, stepCount: Array.isArray(routeData.steps) ? routeData.steps.length : 0 });
     if (!routeResponse.ok) throw new Error(routeData.error || 'Could not calculate route.');
@@ -151,6 +156,16 @@ export default function Home() {
     catch (e) { const m = e instanceof Error ? e.message : 'Location unavailable.'; setError(m); setStatus(m); }
   };
 
+  const simulationEnabled = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_ENABLE_SIMULATION === 'true';
+  const acceptSimulationRoute = (simulationRoute: RouteResult, source: Coordinates, target: Coordinates) => {
+    setStart(source);
+    setDestination({ id: 'simulation-destination', name: 'Simulation destination', ...target, source: 'bolchaal' });
+    setRoute(simulationRoute);
+    setStatus('Actual OSRM route loaded. Start simulation when ready.');
+  };
+
+  if (simulationNavigation && route) return <main className="min-h-screen"><header className="flex h-[78px] items-center justify-between border-b border-emerald-900 bg-emerald-950 px-5 text-white"><div><div className="text-xl font-black">BolChaal<span className="text-emerald-400">.</span></div><div className="text-xs text-emerald-200">Live navigation · simulation</div></div><span className="rounded-full bg-amber-300 px-3 py-1 text-xs font-black text-amber-950">DEVELOPER MODE</span></header><NavigationView route={route} onClose={() => setSimulationNavigation(false)}/></main>;
+
   return <main className="min-h-screen">
     <header className="border-b border-emerald-100 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
@@ -160,6 +175,13 @@ export default function Home() {
     </header>
     <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
       <section className="order-2 space-y-4 lg:order-1">
+        {simulationEnabled && <SimulationRouteBuilder
+          onRoute={acceptSimulationRoute}
+          registerMapPicker={handler => {
+            mapPickerRef.current = handler;
+            setStatus(handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.');
+          }}
+        />}
         <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="mb-4 flex items-center justify-between"><div><p className="text-sm font-semibold text-emerald-700">VOICE NAVIGATION</p><h1 className="mt-1 text-2xl font-bold">Where to?</h1></div><div className="rounded-2xl bg-mint p-3 text-emerald-800"><Navigation size={24}/></div></div>
           <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="language">Conversation language</label>
@@ -189,10 +211,11 @@ export default function Home() {
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Your destination</p><h2 className="mt-1 text-lg font-bold">{destination.name}</h2>
           <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Distance</p><p className="mt-1 text-lg font-bold">{formatDistance(route.distanceMeters)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Estimated time</p><p className="mt-1 text-lg font-bold">{Math.round(route.durationSeconds / 60)} min</p></div></div>
           {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Helpful reference points along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
+          {simulationEnabled && <button onClick={() => setSimulationNavigation(true)} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start simulated navigation</button>}
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>
-      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div className="h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]"><MapView start={start} destination={destination ? { latitude: destination.latitude, longitude: destination.longitude } : null} geometry={route?.geometry || []}/></div><p className="mt-2 px-1 text-xs text-slate-500">Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
+      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div className="h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]"><MapView start={start} destination={destination ? { latitude: destination.latitude, longitude: destination.longitude } : null} geometry={route?.geometry || []} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics} onMapClick={point => mapPickerRef.current?.(point)}/></div><p className="mt-2 px-1 text-xs text-slate-500">Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
     </div>
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
   </main>;

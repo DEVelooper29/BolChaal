@@ -61,5 +61,11 @@ export type RouteResult = {
   steps: RouteStep[];
   landmarks: RouteLandmark[];
   landmarkStatus: 'available' | 'unavailable' | 'truncated';
+  landmarkDiagnostics?: {
+    supabaseFetched: number;
+    backendReturned: number;
+    pagesFetched: number;
+    progressSegments: number[];
+  };
   attribution: string;
 };

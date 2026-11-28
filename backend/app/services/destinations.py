@@ -1,14 +1,12 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
-
-import httpx
 
 from ..errors import ApiError
 from ..logging import api_error
 from ..models import Destination
-from ..settings import get_settings
 
 
 COMMAND_PATTERN = re.compile(
@@ -31,6 +29,11 @@ MAX_AMBIGUOUS_RESULTS = 3
 class DestinationSearchResult:
     results: list[Destination]
     source: str
+
+
+LANDMARK_FIELDS = (
+    "osm_id,osm_type,name,aliases,category,latitude,longitude,source"
+)
 
 
 def normalize_destination_query(value: str) -> str:
@@ -85,93 +88,103 @@ def _execute(query: Any) -> Any:
     return query.execute()
 
 
+def _text_score(query: str, candidate: str) -> float:
+    normalized = normalize_destination_query(candidate)
+    if not normalized:
+        return 0.0
+    if normalized == query:
+        return 1.0
+    query_tokens = query.split()
+    candidate_tokens = normalized.split()
+    if not query_tokens or not candidate_tokens:
+        return 0.0
+    token_scores = [
+        max(SequenceMatcher(None, token, other).ratio() for other in candidate_tokens)
+        for token in query_tokens
+    ]
+    coverage = sum(score >= 0.72 for score in token_scores) / len(token_scores)
+    if coverage < 0.8:
+        return 0.0
+    token_score = sum(token_scores) / len(token_scores)
+    phrase_score = SequenceMatcher(None, query, normalized).ratio()
+    return 0.75 * token_score + 0.15 * phrase_score + 0.10 * coverage
+
+
+def _score_landmark(query: str, row: dict[str, Any]) -> dict[str, Any]:
+    texts = [(str(row.get("name") or ""), "name")]
+    texts.extend((str(alias), "alias") for alias in row.get("aliases") or [])
+    best_text, source = max(texts, key=lambda item: _text_score(query, item[0]))
+    score = _text_score(query, best_text)
+    osm_type = str(row.get("osm_type") or "node")
+    osm_id = str(row.get("osm_id") or "")
+    return {
+        **row,
+        "id": f"{osm_type}:{osm_id}",
+        "match_score": score,
+        "match_type": f"{'exact' if score == 1.0 else 'fuzzy'}_{source}",
+    }
+
+
+def _deduplicate_landmarks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    type_priority = {"node": 0, "way": 1, "relation": 2}
+    unique_osm: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("osm_type")), str(row.get("osm_id")))
+        unique_osm.setdefault(key, row)
+    ordered = sorted(
+        unique_osm.values(),
+        key=lambda row: (
+            type_priority.get(str(row.get("osm_type")), 3),
+            str(row.get("osm_id")),
+        ),
+    )
+    unique_names: dict[str, dict[str, Any]] = {}
+    for row in ordered:
+        key = normalize_destination_query(str(row.get("name") or ""))
+        unique_names.setdefault(key, row)
+    return list(unique_names.values())
+
+
 async def search_destinations(
     query: str,
-    locality: str,
     *,
-    http: httpx.AsyncClient,
-    supabase: Any | None = None,
+    landmark_supabase: Any | None = None,
 ) -> DestinationSearchResult:
-    if supabase is not None:
-        try:
-            places_result = _execute(
-                supabase.rpc(
-                    "search_places",
-                    {
-                        "search_text": query,
-                        "min_score": 0.50,
-                        "result_limit": 8,
-                    },
-                )
-            )
-        except Exception as exc:
-            # Supabase Python/PostgREST raises APIError from execute(); successful
-            # response objects expose .data and do not have an .error attribute.
-            api_error(
-                "destination",
-                "supabase_place_search_failed",
-                error_type=type(exc).__name__,
-            )
-            raise ApiError(
-                500,
-                "Supabase place search failed. Check the Supabase connection and "
-                "that the unified places schema and robust search SQL have been applied.",
-            ) from exc
-
-        selected = _rank_matches(places_result.data or [])
-        if selected:
-            local_results = [
-                Destination(
-                    id=str(item["id"]),
-                    name=str(item["name"]),
-                    latitude=float(item["latitude"]),
-                    longitude=float(item["longitude"]),
-                    source="bolchaal",
-                    category=item.get("category"),
-                    address=item.get("description"),
-                )
-                for item in selected
-            ]
-            return DestinationSearchResult(results=local_results, source="bolchaal")
-
-    settings = get_settings()
+    if landmark_supabase is None:
+        raise ApiError(503, "Landmark search is unavailable.")
+    tokens = re.findall(r"[\w-]+", query, flags=re.UNICODE)
+    if not tokens:
+        return DestinationSearchResult(results=[], source="landmarks")
     try:
-        response = await http.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": f"{query}, {locality}, India",
-                "format": "jsonv2",
-                "addressdetails": "1",
-                "limit": "5",
-                "countrycodes": "in",
-            },
-            headers={
-                "User-Agent": settings.nominatim_user_agent,
-                "Accept-Language": "en",
-            },
-            timeout=20.0,
+        name_response = _execute(
+            landmark_supabase.table("landmarks")
+            .select(LANDMARK_FIELDS)
+            .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+            .limit(100)
         )
-    except httpx.HTTPError as exc:
-        raise ApiError(502, "External place search is temporarily unavailable.") from exc
-    if not response.is_success:
-        raise ApiError(502, "External place search is temporarily unavailable.")
-    try:
-        rows = response.json()
-    except ValueError as exc:
-        raise ApiError(502, "External place search returned an invalid response.") from exc
-    if not isinstance(rows, list):
-        raise ApiError(502, "External place search returned an invalid response.")
+        alias_response = _execute(
+            landmark_supabase.table("landmarks")
+            .select(LANDMARK_FIELDS)
+            .neq("aliases", "{}")
+            .limit(500)
+        )
+    except Exception as exc:
+        api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
+        raise ApiError(500, "Landmark search failed.") from exc
 
+    rows = _deduplicate_landmarks(
+        list(name_response.data or []) + list(alias_response.data or [])
+    )
+    selected = _rank_matches([_score_landmark(query, row) for row in rows])
     results = [
         Destination(
-            id=f"osm-{row['place_id']}",
-            name=row.get("name") or str(row.get("display_name", "")).split(",")[0] or query,
-            latitude=float(row["lat"]),
-            longitude=float(row["lon"]),
-            source="openstreetmap",
-            category=row.get("type"),
-            address=row.get("display_name"),
+            id=str(row["id"]),
+            name=str(row["name"]),
+            latitude=float(row["latitude"]),
+            longitude=float(row["longitude"]),
+            source="bolchaal",
+            category=row.get("category"),
         )
-        for row in rows
+        for row in selected
     ]
-    return DestinationSearchResult(results=results, source="openstreetmap")
+    return DestinationSearchResult(results=results, source="landmarks")

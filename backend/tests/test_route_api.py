@@ -273,6 +273,31 @@ def test_route_calls_postgis_rpc_with_geojson_and_configured_corridor() -> None:
     assert supabase.calls["tables"] == []
 
 
+def test_debug_landmark_diagnostics_report_all_pages_and_route_segments() -> None:
+    rows = [landmark(index, progress=(index + 0.5) / 10) for index in range(10)]
+    supabase = LandmarkSupabase(rows)
+    client, _ = route_client(
+        FakeResponse(payload=osrm_route()), supabase, max_landmarks=20, page_size=4
+    )
+    response = client.post("/api/route?debugLandmarks=true", json=valid_body())
+    assert response.status_code == 200
+    diagnostics = response.json()["landmarkDiagnostics"]
+    assert diagnostics == {
+        "supabaseFetched": 10,
+        "backendReturned": 10,
+        "pagesFetched": 3,
+        "progressSegments": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    }
+    assert supabase.calls["ranges"] == [(0, 3), (4, 7), (8, 11)]
+
+
+def test_landmark_diagnostics_are_absent_without_development_flag() -> None:
+    supabase = LandmarkSupabase([landmark(1, progress=0.5)])
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+    payload = client.post("/api/route", json=valid_body()).json()
+    assert "landmarkDiagnostics" not in payload
+
+
 def test_landmarks_have_stable_ids_are_deduplicated_and_in_travel_order() -> None:
     supabase = LandmarkSupabase([
         landmark(2, progress=0.8, osm_type="way"),

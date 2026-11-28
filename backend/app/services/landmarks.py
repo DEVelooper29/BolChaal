@@ -13,6 +13,8 @@ LandmarkStatus = Literal["available", "unavailable", "truncated"]
 class LandmarkResult:
     landmarks: list[RouteLandmark]
     status: LandmarkStatus
+    fetched_count: int = 0
+    pages_fetched: int = 0
 
 
 def _project_onto_route(
@@ -73,6 +75,7 @@ async def fetch_route_landmarks(
         return LandmarkResult([], "unavailable")
 
     rows: list[dict[str, Any]] = []
+    pages_fetched = 0
     try:
         while len(rows) <= max_landmarks:
             start = len(rows)
@@ -85,12 +88,13 @@ async def fetch_route_landmarks(
                 start,
                 start + count - 1,
             )
+            pages_fetched += 1
             rows.extend(page)
             if len(page) < count:
                 break
     except Exception as exc:
         api_error("route", "landmark_rpc_failed", reason=type(exc).__name__)
-        return LandmarkResult([], "unavailable")
+        return LandmarkResult([], "unavailable", len(rows), pages_fetched)
 
     truncated = len(rows) > max_landmarks
     unique: dict[tuple[str, str], RouteLandmark] = {}
@@ -123,4 +127,9 @@ async def fetch_route_landmarks(
             side="near route",
         )
     landmarks = sorted(unique.values(), key=lambda item: item.distance_along_route)
-    return LandmarkResult(landmarks, "truncated" if truncated else "available")
+    return LandmarkResult(
+        landmarks,
+        "truncated" if truncated else "available",
+        len(rows),
+        pages_fetched,
+    )
