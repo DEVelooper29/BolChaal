@@ -44,7 +44,29 @@ Create a Supabase project and run these files in its SQL Editor, in order:
 2. `supabase-fuzzy-search.sql`
 3. `supabase-robust-search.sql` (the latest search improvement; also safe to run again)
 
-The prototype uses only the `landmarks` and `places` tables. The latest search migration adds an optional `aliases` array to `places`, so business names can store common local spellings and speech-to-text variants. Its public client is read-only; do not add public write policies without validation and abuse protection.
+The prototype keeps only the `landmarks` and `places` tables. The robust-search migration adds an optional `aliases TEXT[]` column to `places`, while landmarks already have aliases. Add common local spellings and speech-to-text variants as aliases; token edit-distance matching is a fallback, not a substitute for curated aliases. The public client remains read-only.
+
+Example alias maintenance:
+
+```sql
+UPDATE public.landmarks
+SET aliases = ARRAY[
+  'Siddharpura Bus Stop',
+  'Siddapura Bus Stand',
+  'Siddapura Bus Station'
+]
+WHERE name = 'Siddapura Bus Stop';
+
+UPDATE public.places
+SET aliases = ARRAY[
+  'XYZ Medical Shop',
+  'XYZ Medical Store',
+  'XYZ Medikal'
+]
+WHERE name = 'XYZ Medical Store';
+```
+
+Use real variants heard in testing; do not add speculative aliases that could route a user to the wrong place.
 
 ## 2. Set up the FastAPI backend
 
