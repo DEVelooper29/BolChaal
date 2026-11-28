@@ -112,13 +112,13 @@ AS $places$
             WHEN LOWER(candidate_token.token) = LOWER(q.token) THEN 1.0::REAL
             WHEN LEAST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) < 3 THEN 0.0::REAL
             WHEN GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) <= 255
-              AND extensions.levenshtein_less_equal(
+              AND levenshtein_less_equal(
                 LOWER(candidate_token.token),
                 LOWER(q.token),
                 2
               ) <= 2
               THEN 1.0::REAL
-                - extensions.levenshtein_less_equal(
+                - levenshtein_less_equal(
                     LOWER(candidate_token.token),
                     LOWER(q.token),
                     2
@@ -279,13 +279,13 @@ AS $landmarks$
             WHEN LOWER(candidate_token.token) = LOWER(q.token) THEN 1.0::REAL
             WHEN LEAST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) < 3 THEN 0.0::REAL
             WHEN GREATEST(CHAR_LENGTH(candidate_token.token), CHAR_LENGTH(q.token)) <= 255
-              AND extensions.levenshtein_less_equal(
+              AND levenshtein_less_equal(
                 LOWER(candidate_token.token),
                 LOWER(q.token),
                 2
               ) <= 2
               THEN 1.0::REAL
-                - extensions.levenshtein_less_equal(
+                - levenshtein_less_equal(
                     LOWER(candidate_token.token),
                     LOWER(q.token),
                     2
