@@ -26,9 +26,10 @@ class FakeHTTP:
 
 
 class PlaceQuery:
-    def __init__(self, rows, calls) -> None:
+    def __init__(self, rows, calls, error=None) -> None:
         self.rows = rows
         self.calls = calls
+        self.error = error
 
     def select(self, fields):
         self.calls["select"] = fields
@@ -47,17 +48,21 @@ class PlaceQuery:
         return self
 
     def execute(self):
-        return SimpleNamespace(data=self.rows, error=None)
+        if self.error is not None:
+            raise RuntimeError("simulated Supabase table query failure")
+        # Match the Supabase Python client's success response: data only.
+        return SimpleNamespace(data=self.rows)
 
 
 class PlaceSupabase:
-    def __init__(self, rows) -> None:
+    def __init__(self, rows, error=None) -> None:
         self.rows = rows
+        self.error = error
         self.calls = {"tables": []}
 
     def table(self, name):
         self.calls["tables"].append(name)
-        return PlaceQuery(self.rows, self.calls)
+        return PlaceQuery(self.rows, self.calls, self.error)
 
 
 def route_client(response: FakeResponse, supabase=None):
@@ -173,6 +178,16 @@ def test_route_maps_geometry_instructions_and_attribution() -> None:
     )
     assert "77.6,12.9;77.61,12.91" in http.calls[0]["url"]
     assert http.calls[0]["timeout"] == 20.0
+
+
+def test_route_succeeds_when_optional_supabase_reference_query_fails() -> None:
+    supabase = PlaceSupabase([], error=True)
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+
+    response = client.post("/api/route", json=valid_body())
+
+    assert response.status_code == 200
+    assert response.json()["landmarks"] == []
 
 
 def test_route_uses_high_relevance_places_as_reference_points() -> None:
