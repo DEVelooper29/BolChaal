@@ -46,7 +46,8 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 - PostGIS corridor-based landmarks in route travel order
 - OpenStreetMap Nominatim search fallback
 - OSRM route calculation
-- Leaflet map with OpenStreetMap tiles
+- MapLibre GL JS map with OpenFreeMap vector tiles
+- Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
 - Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
 
 ## Requirements
@@ -144,6 +145,12 @@ BACKEND_URL=http://127.0.0.1:8000
 
 Open `http://localhost:3000`. `BACKEND_URL` is read only by the Next.js server and must not be renamed to a `NEXT_PUBLIC_*` variable.
 
+### Third-person navigation development controls
+
+During development, start a simulated navigation route and open **Chase tune**. It adjusts pitch, zoom, vehicle screen position, vehicle scale/yaw, camera and bearing lookahead, heading/camera smoothing, and transition duration without changing GPS simulation or navigation state. The panel reports FPS, heading, route position, distance, and camera state, and can reset all values to defaults. These controls are omitted from production builds.
+
+The vehicle is rendered by a Three.js custom layer inside MapLibre's WebGL canvas; it is not a separate overlay. A single frame controller interpolates the navigation engine's distance snapshots and updates both the vehicle pose and chase camera. Manual drag, rotate, pitch, or zoom suspends camera following until **Recenter** is pressed. Its local model is `frontend/public/models/vehicle/low-poly-city-car.glb`, with provenance and CC0 terms documented beside it in `LICENSE.md`. A procedural vehicle is shown only while the GLB loads. If the model or shared renderer fails, BolChaal restores the existing 2D current-location marker.
+
 ## 4. Configure Ollama fallback
 
 Install Ollama, then run:
@@ -207,3 +214,4 @@ Open the frontend using the computer's LAN address, for example `http://192.168.
 6. Automatic voice activity detection and always-on listening are intentionally deferred.
 7. Landmark coverage depends on the completed offline ingestion area and may be incomplete.
 8. Landmark distance along the route uses a local segment projection over the returned geometry. It is suitable for progress ordering but remains an approximation; left/right classification is intentionally reported as `near route`.
+9. Camera placement uses MapLibre's center, bearing, pitch, zoom, and padding APIs; terrain-aware suspension, collision-aware camera motion, and a fixed screen-space anchor are limited by MapLibre's public camera API and are not implemented.

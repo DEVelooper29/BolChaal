@@ -32,7 +32,7 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   const pause = useCallback(() => { mock()?.pause(); dispatch({ type: 'PAUSE' }); emitEvent('NAVIGATION_PAUSED'); }, [emitEvent]);
   const resume = useCallback(() => { mock()?.resume(); dispatch({ type: 'RESUME' }); emitEvent('NAVIGATION_RESUMED'); }, [emitEvent]);
   const stop = useCallback(() => { providerRef.current?.stop(); dispatch({ type: 'STOP' }); emitEvent('NAVIGATION_STOPPED'); }, [emitEvent]);
-  const reset = useCallback(() => { mock()?.reset(); dispatch({ type: 'SET_ROUTE', route: options.route }); }, [options.route]);
+  const reset = useCallback(() => { dispatch({ type: 'SET_ROUTE', route: options.route }); mock()?.reset(); }, [options.route]);
   const setSpeed = useCallback((speedMps: number) => mock()?.setSpeed(speedMps), []);
   const setMultiplier = useCallback((multiplier: number) => { mock()?.setTimeMultiplier(multiplier); dispatch({ type: 'SET_MULTIPLIER', multiplier }); }, []);
   const seek = useCallback((progress: number) => mock()?.seek(progress), []);

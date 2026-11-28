@@ -1,57 +1,115 @@
 'use client';
 
-import { MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
-import L from 'leaflet';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Coordinates, RouteLandmark, RouteResult } from '@/types';
 import type { LocationUpdate } from '@/lib/location/LocationProvider';
+import type { NavigationStatus } from '@/lib/navigation/types';
 import { splitRouteAtDistance } from '@/lib/navigation/geo';
 import { landmarkProgressSegments, selectLandmarksForMap } from '@/lib/navigation/landmarks';
-import LandmarkMarker from './navigation/LandmarkMarker';
-import UserLocationMarker from './navigation/UserLocationMarker';
+import { accuracyCircle, toLngLat } from '@/lib/map/geojson';
+import MapRouteLayers from './map/MapRouteLayers';
+import { EndpointMarkers, LandmarkMarkers, UserLocationMarker } from './map/MapMarkers';
+import VehicleLayer, { type VehiclePresentationHandle } from './map/VehicleLayer';
+import { DEFAULT_VEHICLE_TUNING } from '@/lib/map/vehicleTransform';
+import type { VehicleLayerStatus } from './map/VehicleCustomLayer';
+import MapBuildings from './map/MapBuildings';
+import VehicleTuningControls from './map/VehicleTuningControls';
+import type { VehicleTuning } from '@/lib/map/vehicleTransform';
+import { DEFAULT_CHASE_TUNING, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
 
-const pin = new L.Icon({
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-  iconSize: [25, 41], iconAnchor: [12, 41]
-});
+const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
+const DEFAULT_CENTER_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
 
-function FitRoute({ points }: { points: Coordinates[] }) {
-  const map = useMap();
+type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number };
+
+export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1 }: MapViewProps) {
+  const container = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const clickHandler = useRef(onMapClick);
+  const vehicleHandle = useRef<VehiclePresentationHandle | null>(null);
+  const presentation = useRef<NavigationPresentationController | null>(null);
+  const vehicleTuningRef = useRef<VehicleTuning>(DEFAULT_VEHICLE_TUNING);
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [ready, setReady] = useState(false);
+  const [cameraState, setCameraState] = useState<ChaseCameraState>('preview');
+  const [error, setError] = useState('');
+  const [vehicleStatus, setVehicleStatus] = useState<VehicleLayerStatus>('loading');
+  const [vehicleTuning, setVehicleTuning] = useState<VehicleTuning>(DEFAULT_VEHICLE_TUNING);
+  const [chaseTuning, setChaseTuning] = useState<ChaseTuning>(DEFAULT_CHASE_TUNING);
+  const [diagnostics, setDiagnostics] = useState<PresentationDiagnostics | null>(null);
+  clickHandler.current = onMapClick;
+  vehicleTuningRef.current = vehicleTuning;
+  const points = useMemo(() => geometry.length ? geometry : [start, destination].filter(Boolean) as Coordinates[], [destination, geometry, start]);
+  const sections = useMemo(() => geometry.length && cumulativeDistances.length === geometry.length ? splitRouteAtDistance(geometry, cumulativeDistances, travelledDistance) : { travelled: [] as Coordinates[], remaining: geometry }, [cumulativeDistances, geometry, travelledDistance]);
+  const visibleLandmarks = useMemo(() => selectLandmarksForMap(landmarks, { navigating, travelledDistance }), [landmarks, navigating, travelledDistance]);
+  const renderedSegments = useMemo(() => landmarkProgressSegments(visibleLandmarks), [visibleLandmarks]);
+
   useEffect(() => {
-    if (points.length) map.fitBounds(points.map(p => [p.latitude, p.longitude] as [number, number]), { padding: [36, 36] });
-  }, [map, points]);
-  return null;
-}
+    if (!container.current || mapRef.current) return;
+    maplibregl.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
+    const instance = new maplibregl.Map({ container: container.current, style: OPENFREEMAP_STYLE, center: start ? toLngLat(start) : DEFAULT_CENTER, zoom: 16, pitch: 45, attributionControl: false, canvasContextAttributes: { antialias: true } });
+    mapRef.current = instance;
+    setMap(instance);
+    instance.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
+    instance.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>' }));
+    let styleLoaded = false;
+    const loaded = () => { styleLoaded = true; setReady(true); setError(''); };
+    const failed = () => {
+      if (!styleLoaded) setError('The map style could not be loaded. Check your connection and try again.');
+    };
+    const clicked = (event: maplibregl.MapMouseEvent) => clickHandler.current?.({ latitude: event.lngLat.lat, longitude: event.lngLat.lng });
+    instance.on('load', loaded);
+    instance.on('error', failed);
+    instance.on('click', clicked);
+    return () => { instance.remove(); mapRef.current = null; };
+  }, []); // MapLibre owns its initial center; subsequent movement is handled below.
 
-function MapBehavior({ location, follow, setFollow, onMapClick }: { location?: LocationUpdate | null; follow: boolean; setFollow: (value: boolean) => void; onMapClick?: (point: Coordinates) => void }) {
-  const map = useMap(); const programmatic = useRef(false);
-  useMapEvents({ dragstart: () => { if (!programmatic.current) setFollow(false); }, zoomstart: () => { if (!programmatic.current) setFollow(false); }, click: event => onMapClick?.({ latitude: event.latlng.lat, longitude: event.latlng.lng }) });
-  useEffect(() => { if (!location || !follow) return; programmatic.current = true; map.panTo([location.latitude, location.longitude], { animate: true, duration: .7 }); map.once('moveend', () => { programmatic.current = false; }); }, [follow, location, map]);
-  return null;
-}
+  useEffect(() => {
+    if (!map || !ready || navigationStatus === 'navigating' || navigationStatus === 'paused' || !points.length) return;
+    if (points.length === 1) { map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration: 500 }); return; }
+    const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
+    map.fitBounds(bounds, { padding: 36, maxZoom: 17, duration: 600 });
+  }, [map, navigationStatus, points, ready]);
 
-type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean };
+  useEffect(() => {
+    if (!map || !ready || !navigating || !geometry.length || cumulativeDistances.length !== geometry.length) return;
+    const controller = new NavigationPresentationController({
+      map,
+      setVehiclePose: pose => vehicleHandle.current?.update({ ...pose.coordinate, heading: pose.heading, speed: currentLocation?.speed ?? 0, accuracy: currentLocation?.accuracy ?? 3, timestamp: Date.now() }, pose.heading, vehicleTuningRef.current),
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onDiagnostics: setDiagnostics,
+      onCameraStateChange: setCameraState,
+    });
+    presentation.current = controller;
+    return () => { controller.destroy(); if (presentation.current === controller) presentation.current = null; };
+  }, [map, ready, navigating, geometry, cumulativeDistances]);
 
-export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false }: MapViewProps) {
-  const center: [number, number] = start ? [start.latitude, start.longitude] : [12.9352, 77.6101];
-  const points = geometry.length ? geometry : [start, destination].filter(Boolean) as Coordinates[];
-  const [follow, setFollow] = useState(true);
-  const sections = geometry.length && cumulativeDistances.length === geometry.length ? splitRouteAtDistance(geometry, cumulativeDistances, travelledDistance) : { travelled: [], remaining: geometry };
-  const visibleLandmarks = selectLandmarksForMap(landmarks, { navigating, travelledDistance });
-  const renderedSegments = landmarkProgressSegments(visibleLandmarks);
-  return <MapContainer center={center} zoom={15} scrollWheelZoom className="h-full min-h-[360px] w-full rounded-2xl">
-    <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-    {start && <Marker position={[start.latitude, start.longitude]} icon={pin} />}
-    {destination && <Marker position={[destination.latitude, destination.longitude]} icon={pin} />}
-    {sections.travelled.length > 1 && <Polyline positions={sections.travelled.map(p => [p.latitude, p.longitude])} pathOptions={{ color: '#94a3b8', weight: 7, opacity: .75 }} />}
-    {sections.remaining.length > 1 && <Polyline positions={sections.remaining.map(p => [p.latitude, p.longitude])} pathOptions={{ color: '#087f5b', weight: 7, opacity: .95 }} />}
-    {visibleLandmarks.map(l => <LandmarkMarker key={l.id} landmark={l} passed={l.distanceAlongRoute < travelledDistance} />)}
-    {currentLocation && <UserLocationMarker location={currentLocation} />}
-    {!navigating && <FitRoute points={points} />}
-    <MapBehavior location={currentLocation} follow={follow} setFollow={setFollow} onMapClick={onMapClick} />
-    {landmarkDiagnostics && <div className="leaflet-top leaflet-right"><div className="leaflet-control m-3 max-w-72 rounded-xl bg-slate-950/90 p-3 font-mono text-[10px] leading-4 text-white shadow-lg"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div></div>}
-    {currentLocation && !follow && <div className="leaflet-bottom leaflet-right"><div className="leaflet-control"><button type="button" className="m-3 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" onClick={() => setFollow(true)}>◎ Recenter</button></div></div>}
-  </MapContainer>;
+  useEffect(() => {
+    if (!navigating || !geometry.length || cumulativeDistances.length !== geometry.length) return;
+    presentation.current?.updateSnapshot({ geometry, cumulativeDistances, routeLength: cumulativeDistances.at(-1) ?? 0, authoritativeDistance: travelledDistance, speedMps: currentLocation?.speed ?? 0, multiplier: simulationMultiplier, status: navigationStatus ?? 'navigating' });
+  }, [cumulativeDistances, currentLocation?.speed, geometry, navigating, navigationStatus, simulationMultiplier, travelledDistance]);
+
+  useEffect(() => { presentation.current?.updateTuning(chaseTuning); }, [chaseTuning, vehicleTuning]);
+
+  useEffect(() => {
+    if (!map || !ready) return;
+    if (!map.getSource('location-accuracy')) {
+      map.addSource('location-accuracy', { type: 'geojson', data: accuracyCircle(DEFAULT_CENTER_COORDINATE, 0) });
+      map.addLayer({ id: 'location-accuracy-fill', type: 'fill', source: 'location-accuracy', paint: { 'fill-color': '#9ce2c5', 'fill-opacity': 0.18 } });
+      map.addLayer({ id: 'location-accuracy-line', type: 'line', source: 'location-accuracy', paint: { 'line-color': '#16825d', 'line-width': 1 } });
+    }
+    (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_CENTER_COORDINATE, currentLocation?.accuracy ?? 0));
+  }, [currentLocation, map, ready]);
+
+  return <div className="relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl">
+    <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label="Navigation map" />
+    {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">Loading map…</div>}
+    {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{error}</div>}
+    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={visibleLandmarks} travelledDistance={travelledDistance}/><VehicleLayer map={map} ready={ready} location={currentLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}<VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning}/></>}
+    {landmarkDiagnostics && <div className="pointer-events-none absolute right-3 top-3 z-10 max-w-72 rounded-xl bg-slate-950/90 p-3 font-mono text-[10px] leading-4 text-white shadow-lg"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>}
+    {currentLocation && cameraState === 'exploring' && <button type="button" className="absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" onClick={() => presentation.current?.recenter()}>◎ Recenter</button>}
+  </div>;
 }

@@ -20,4 +20,14 @@ describe('useNavigation lifecycle', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('keeps the reset pose published so restarting does not recreate presentation state', () => {
+    const { result } = renderHook(() => useNavigation({ route }));
+    act(() => result.current.controls.start());
+    act(() => vi.advanceTimersByTime(400));
+    act(() => result.current.controls.reset());
+    expect(result.current.state.status).toBe('route_ready');
+    expect(result.current.state.currentLocation).toMatchObject(geometry[0]);
+    expect(result.current.state.distanceTravelled).toBe(0);
+  });
 });

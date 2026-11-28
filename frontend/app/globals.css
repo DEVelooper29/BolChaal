@@ -1,4 +1,4 @@
-@import 'leaflet/dist/leaflet.css';
+@import 'maplibre-gl/dist/maplibre-gl.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -7,10 +7,15 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: #f5f7f6; color: #17221d; font-family: Arial, Helvetica, sans-serif; }
 button, input { font: inherit; }
-.leaflet-container { width: 100%; height: 100%; min-height: 360px; z-index: 0; }
+.bolchaal-map { width: 100%; height: 100%; min-height: 360px; z-index: 0; }
+.maplibregl-canvas { outline: none; }
+.maplibregl-ctrl-attrib { font-size: 10px; }
+.bolchaal-endpoint { position:relative; width:24px; height:32px; border:3px solid white; border-radius:50% 50% 50% 0; background:#047857; box-shadow:0 3px 10px #0f172a66; transform:rotate(-45deg); }
+.bolchaal-endpoint::after { content:''; position:absolute; width:8px; height:8px; left:5px; top:5px; border-radius:50%; background:white; }
+.bolchaal-endpoint-destination { background:#e11d48; }
 .bolchaal-user-marker { display:grid; place-items:center; width:38px; height:38px; border:4px solid white; border-radius:50%; background:#087f5b; color:white; box-shadow:0 4px 18px #064e3b66; transition:transform .35s ease; }
 .bolchaal-user-marker span { font-size:19px; transform:translateY(-1px); }
-.bolchaal-landmark { display:grid; place-items:center; width:30px; height:30px; border:2px solid white; border-radius:10px; background:#dcfce7; box-shadow:0 2px 8px #0f172a40; font-size:16px; }
+.bolchaal-landmark { display:grid; place-items:center; width:30px; height:30px; padding:0; border:2px solid white; border-radius:10px; background:#dcfce7; box-shadow:0 2px 8px #0f172a40; font-size:16px; cursor:pointer; }
 .bolchaal-landmark.passed { filter:grayscale(1); }
 .sim-button { display:grid; height:36px; flex:1; place-items:center; border-radius:9px; background:#047857; }
 .sim-label { display:block; margin-top:12px; color:#cbd5e1; font-size:11px; font-weight:700; }

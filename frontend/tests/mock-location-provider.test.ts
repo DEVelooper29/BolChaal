@@ -44,6 +44,21 @@ describe('MockLocationProvider', () => {
     provider.stop();
   });
 
+  it('publishes the exact elapsed-distance pose when paused or speed changes between ticks', () => {
+    const provider = new MockLocationProvider(route, { updateIntervalMs: 1000, speedMps: 10 });
+    const distances: number[] = [];
+    provider.subscribe((_update, telemetry) => distances.push(telemetry.trueDistance));
+    provider.start();
+    vi.advanceTimersByTime(500);
+    provider.pause();
+    expect(distances.at(-1)).toBeCloseTo(5, 5);
+    provider.resume();
+    vi.advanceTimersByTime(250);
+    provider.setSpeed(20);
+    expect(distances.at(-1)).toBeCloseTo(7.5, 5);
+    provider.stop();
+  });
+
   it('replaces routes and automatically arrives without overshooting', () => {
     const provider = new MockLocationProvider(route, { updateIntervalMs: 1000, speedMps: 1000 });
     provider.start(); vi.advanceTimersByTime(1000);

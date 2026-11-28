@@ -12,14 +12,14 @@ export class MockLocationProvider extends BaseLocationProvider {
   constructor(route: RouteResult, options: MockLocationOptions = {}) { super(); this.route = route; this.speedMps = options.speedMps ?? 30 / 3.6; this.timeMultiplier = options.timeMultiplier ?? 1; this.updateIntervalMs = options.updateIntervalMs ?? 1000; this.noiseMeters = options.noiseMeters ?? 0; this.randomState = options.seed ?? 1; this.now = options.now ?? (() => performance.now()); }
   getState() { return { distance: this.distance, status: this.status, speedMps: this.speedMps, timeMultiplier: this.timeMultiplier, deviationMeters: this.deviationMeters }; }
   start() { if (this.status === 'running') return; this.stopTimer(); this.distance = Math.min(this.distance, this.route.geometryLengthMeters); if (this.route.geometryLengthMeters <= 0) { this.status = 'arrived'; this.emitCurrent(); return; } this.status = 'running'; this.lastTime = this.now(); this.emitCurrent(); this.timer = setInterval(() => this.tick(), this.updateIntervalMs); }
-  pause() { if (this.status !== 'running') return; this.advanceToNow(); this.status = 'paused'; this.stopTimer(); }
+  pause() { if (this.status !== 'running') return; this.advanceToNow(); this.status = 'paused'; this.stopTimer(); this.emitCurrent(); }
   resume() { if (this.status !== 'paused') return; this.status = 'running'; this.lastTime = this.now(); this.timer = setInterval(() => this.tick(), this.updateIntervalMs); }
   stop() { this.stopTimer(); if (this.status !== 'arrived') this.status = 'stopped'; }
   reset() { this.stopTimer(); this.distance = 0; this.deviationMeters = 0; this.status = 'stopped'; this.emitCurrent(); }
   seek(progress: number) { this.distance = Math.max(0, Math.min(1, progress)) * this.route.geometryLengthMeters; if (this.distance < this.route.geometryLengthMeters && this.status === 'arrived') this.status = 'stopped'; this.lastTime = this.now(); this.emitCurrent(); }
   replaceRoute(route: RouteResult) { this.stopTimer(); this.route = route; this.distance = 0; this.deviationMeters = 0; this.status = 'stopped'; this.emitCurrent(); }
-  setSpeed(speedMps: number) { this.advanceToNow(); this.speedMps = Math.max(0, speedMps); }
-  setTimeMultiplier(multiplier: number) { this.advanceToNow(); this.timeMultiplier = Math.max(0, multiplier); }
+  setSpeed(speedMps: number) { this.advanceToNow(); this.speedMps = Math.max(0, speedMps); this.emitCurrent(); }
+  setTimeMultiplier(multiplier: number) { this.advanceToNow(); this.timeMultiplier = Math.max(0, multiplier); this.emitCurrent(); }
   setNoise(noiseMeters: number) { this.noiseMeters = Math.max(0, noiseMeters); this.emitCurrent(); }
   startDeviation(meters = 30) { this.deviationMeters = Math.max(0, meters); this.emitCurrent(); }
   returnToRoute() { this.deviationMeters = 0; this.emitCurrent(); }
