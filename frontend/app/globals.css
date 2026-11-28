@@ -98,3 +98,50 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .developer-console-body button:not(.sim-button):not(.sim-small) { background: var(--accent) !important; }
   .home-layout:has(.developer-console[open]) > div { height: calc(100vh - 300px); }
 }
+
+/* Active navigation workspace */
+.navigation-page { height:100vh; height:100dvh; overflow:hidden; }
+.navigation-layout { display:flex; flex-direction:column; height:100%; min-height:0; background:var(--surface); }
+.navigation-header { height:62px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 24px; border-bottom:1px solid var(--line); }
+.navigation-brand,.navigation-header-actions { display:flex; align-items:center; gap:12px; }
+.navigation-brand strong { font-size:20px; letter-spacing:-.035em; }
+.navigation-brand .home-sidebar-mark { display:grid; place-items:center; width:34px; height:34px; border-radius:10px; color:white; background:var(--accent); }
+.navigation-mode { display:flex; align-items:center; gap:6px; border-radius:999px; background:var(--accent-soft); color:var(--accent); padding:7px 12px; font-size:12px; font-weight:600; }
+.navigation-mode i { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+.navigation-start { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:650; background:var(--accent); color:white; padding:8px 12px; border-radius:9px; }
+.navigation-map-shell { position:relative; flex:1; min-height:0; overflow:hidden; isolation:isolate; background:#e6e9df; }
+.navigation-map-inner .bolchaal-map { min-height:0; }
+.navigation-instruction { position:absolute; top:24px; left:24px; z-index:10; width:min(310px,calc(100% - 120px)); padding:18px; color:var(--ink); background:rgba(253,253,250,.97); }
+.navigation-trip { display:grid; grid-template-columns:1fr 1fr; gap:12px; border-top:1px solid var(--line); margin-top:16px; padding-top:14px; }
+.navigation-trip strong { display:block; font-size:21px; letter-spacing:-.045em; font-weight:650; font-variant-numeric:tabular-nums; }
+.navigation-trip small { font-size:14px; font-weight:550; }
+.navigation-trip span,.navigation-speed span { display:block; color:var(--muted); font-size:11px; }
+.navigation-end { width:100%; border-radius:9px; margin-top:14px; padding:8px 10px; font-size:12px; font-weight:600; background:#faf0ed; color:#a94d43; }
+.navigation-end:hover { background:#f5e0da; }
+.navigation-speed { position:absolute; top:24px; right:24px; z-index:10; min-width:80px; padding:12px 16px; text-align:center; background:rgba(253,253,250,.97); }
+.navigation-speed strong { display:block; font-size:29px; font-weight:650; line-height:1.15; font-variant-numeric:tabular-nums; }
+.navigation-voice-container { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); z-index:10; max-width:calc(100% - 100px); }
+.navigation-voice { display:flex; align-items:center; gap:12px; padding:6px 14px 6px 6px; min-width:195px; border-radius:999px; font-size:13px; font-weight:550; background:rgba(253,253,250,.97); }
+.navigation-voice:disabled { cursor:wait; }
+.navigation-mic-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--accent); color:white; flex:none; }
+.navigation-voice > svg { margin-left:auto; flex:none; }
+.navigation-voice-error { font-size:12px; margin-bottom:8px; background:#fff5f2; color:#a94d43; border-radius:10px; padding:8px; }
+.navigation-map-inner .maplibregl-ctrl-top-right { top:113px; right:13px; }
+.bolchaal-landmark-highlighted { display:flex; width:auto; max-width:200px; gap:6px; padding:0 8px; border-radius:999px; background:#fdfdfa; font-size:13px; }
+.bolchaal-landmark-highlighted span { font-size:11px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.navigation-layout > .developer-console { position:relative; inset:auto; z-index:20; display:block; flex:none; color:#f7fbf6; background:var(--console); border-top:1px solid rgba(255,255,255,.12); }
+.navigation-layout .developer-console > summary { display:flex; align-items:center; gap:10px; height:48px; padding:0 20px; cursor:pointer; list-style:none; }
+.navigation-layout .developer-console > summary::-webkit-details-marker { display:none; }
+.navigation-layout .developer-console-icon { display:grid; place-items:center; width:29px; height:29px; border-radius:8px; background:rgba(180,221,161,.14); color:var(--console-accent); }
+.navigation-layout .developer-console b { display:block; font-size:13px; }
+.navigation-layout .developer-console small { display:block; font-size:11px; color:#c9d4cc; }
+.navigation-layout .developer-console-chevron { margin-left:auto; transition:transform .18s; }
+.navigation-layout .developer-console[open] .developer-console-chevron { transform:rotate(180deg); }
+.navigation-layout .developer-console-body { max-height:min(300px,36dvh); overflow:auto; padding:14px 20px; border-top:1px solid rgba(255,255,255,.12); }
+.navigation-console-grid { display:grid; grid-template-columns:minmax(210px,280px) minmax(0,1fr); gap:24px; }
+.navigation-console-map-tools { display:grid; align-items:start; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
+.vehicle-tuning-docked > div { width:100%; }
+.navigation-landmark-diagnostics { padding:10px 0; overflow-wrap:anywhere; }
+.navigation-layout .developer-console select { color:white; background:#263734; }
+@media (max-width:700px) { .navigation-header { height:54px; padding:0 12px; } .navigation-header-actions { gap:6px; } .navigation-instruction { top:12px; left:12px; width:min(290px,calc(100% - 104px)); padding:12px; } .navigation-speed { top:12px; right:12px; min-width:68px; padding:9px 12px; } .navigation-trip { margin-top:10px; padding-top:10px; } .navigation-console-grid,.navigation-console-map-tools { grid-template-columns:minmax(0,1fr); gap:16px; } .navigation-map-inner .maplibregl-ctrl-top-right { top:94px; right:2px; } .navigation-voice-container { bottom:14px; } }
+@media (max-height:540px) { .navigation-instruction { max-height:calc(100% - 16px); overflow:auto; top:8px; } .navigation-header { height:48px; } }

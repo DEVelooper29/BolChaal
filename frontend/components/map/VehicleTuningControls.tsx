@@ -10,7 +10,8 @@ function Slider({ label, value, min, max, step, display, onChange }: SliderProps
   return <label className="block">{label}<b className="float-right">{display ?? value.toFixed(1)}</b><input aria-label={label} className="mt-1 w-full" type="range" min={min} max={max} step={step} value={value} onChange={event => onChange(Number(event.target.value))}/></label>;
 }
 
-export default function VehicleTuningControls({ tuning, chaseTuning, status, diagnostics, onTuningChange, onChaseTuningChange }: {
+export default function VehicleTuningControls({ tuning, chaseTuning, status, diagnostics, onTuningChange, onChaseTuningChange, docked = false }: {
+  docked?: boolean;
   tuning: VehicleTuning;
   chaseTuning: ChaseTuning;
   status: VehicleLayerStatus;
@@ -21,7 +22,7 @@ export default function VehicleTuningControls({ tuning, chaseTuning, status, dia
   if (process.env.NODE_ENV === 'production') return null;
   const chase = <K extends keyof ChaseTuning>(key: K, value: ChaseTuning[K]) => onChaseTuningChange({ ...chaseTuning, [key]: value });
   const reset = () => { onTuningChange(DEFAULT_VEHICLE_TUNING); onChaseTuningChange(DEFAULT_CHASE_TUNING); };
-  return <details className="vehicle-tuning absolute left-3 top-28 z-20 max-h-[calc(100%-8rem)] overflow-auto rounded-xl bg-slate-950/90 text-white shadow-xl backdrop-blur">
+  return <details open={docked || undefined} className={docked ? "vehicle-tuning vehicle-tuning-docked text-white" : "vehicle-tuning absolute left-3 top-28 z-20 max-h-[calc(100%-8rem)] overflow-auto rounded-xl bg-slate-950/90 text-white shadow-xl backdrop-blur"}>
     <summary className="cursor-pointer select-none px-3 py-2 text-xs font-black uppercase tracking-wider text-amber-300">Chase tune · <span data-testid="vehicle-layer-status" className="text-emerald-300">{status}</span></summary>
     <div className="w-56 space-y-3 border-t border-white/15 p-3 text-xs">
       <Slider label="Vehicle scale" value={tuning.modelScale} min={0.4} max={2.5} step={0.05} display={`${tuning.modelScale.toFixed(2)}×`} onChange={modelScale => onTuningChange({ ...tuning, modelScale })}/>

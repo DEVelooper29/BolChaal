@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Settings2, Volume2 } from 'lucide-react';
+import type { NavigationState } from '@/lib/navigation/types';
 import type { Coordinates, Destination, RouteResult } from '@/types';
 import HomeSidebar from '@/components/home/HomeSidebar';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
@@ -31,6 +32,8 @@ export default function Home() {
   const [error, setError] = useState('');
   const [simulationNavigation, setSimulationNavigation] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const navigationState = useRef<NavigationState | null>(null);
+  const onNavigationState = useCallback((state: NavigationState | null) => { navigationState.current = state; }, []);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -50,6 +53,7 @@ export default function Home() {
     if (match) utterance.voice = match;
     utterance.onstart = () => setSpoken(true);
     utterance.onend = () => setSpoken(false);
+    utterance.onerror = () => setSpoken(false);
     window.speechSynthesis.speak(utterance);
   }, [language]);
 
@@ -119,10 +123,12 @@ export default function Home() {
       clientLog('understand_response', { status: understand.status, ok: understand.ok, provider: typeof intent.provider === 'string' ? intent.provider : undefined, intent: typeof intent.intent === 'string' ? intent.intent : undefined });
       if (!understand.ok) throw new Error(intent.error || 'Could not understand the request.');
       if (intent.intent === 'REPEAT_DIRECTIONS' && route) {
-        const msg = route.steps.slice(0, 3).map(s => s.instruction).join('. '); setStatus(msg); speak(msg); return;
+        const current = navigationState.current;
+        const msg = current ? (current.nextManeuver ? `In ${formatDistance(current.distanceToNextManeuver)}, ${current.nextManeuver.instruction}.` : 'Continue on the route.') : route.steps.slice(0, 3).map(s => s.instruction).join('. '); setStatus(msg); speak(msg); return;
       }
       if (intent.intent === 'GET_DISTANCE' && route) {
-        const msg = `The remaining route was initially ${formatDistance(route.distanceMeters)}.`; setStatus(msg); speak(msg); return;
+        const current = navigationState.current;
+        const msg = current ? `${formatDistance(current.remainingDistance)} remaining.` : `The route is ${formatDistance(route.distanceMeters)}.`; setStatus(msg); speak(msg); return;
       }
       await startNavigation(intent);
     } catch (e) {
@@ -166,7 +172,7 @@ export default function Home() {
     setStatus('Actual OSRM route loaded. Start simulation when ready.');
   };
 
-  if (simulationNavigation && route) return <main className="min-h-screen"><header className="flex h-[78px] items-center justify-between border-b border-emerald-900 bg-emerald-950 px-5 text-white"><div><div className="text-xl font-black">BolChaal<span className="text-emerald-400">.</span></div><div className="text-xs text-emerald-200">Live navigation · simulation</div></div><span className="rounded-full bg-amber-300 px-3 py-1 text-xs font-black text-amber-950">DEVELOPER MODE</span></header><NavigationView route={route} onClose={() => setSimulationNavigation(false)}/></main>;
+  if (simulationNavigation && route) return <main className="navigation-page"><NavigationView route={route} onNavigationState={onNavigationState} onClose={() => setSimulationNavigation(false)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
 
   return <main className="home-layout min-h-screen">
     <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
