@@ -12,3 +12,7 @@ __pycache__/
 .vercel/
 .DS_Store
 npm-debug.log*
+backend/scripts/
+backend/osm_landmarks.json
+backend/route_landmarks.json
+backend/*landmarks*.json

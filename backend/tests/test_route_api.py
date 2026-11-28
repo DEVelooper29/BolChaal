@@ -25,46 +25,59 @@ class FakeHTTP:
         return self.response
 
 
-class PlaceQuery:
-    def __init__(self, rows, calls) -> None:
+class RpcQuery:
+    def __init__(self, rows, calls, error=None) -> None:
         self.rows = rows
         self.calls = calls
+        self.error = error
+        self.start = 0
+        self.end = len(rows) - 1
 
-    def select(self, fields):
-        self.calls["select"] = fields
-        return self
-
-    def eq(self, field, value):
-        self.calls.setdefault("filters", []).append((field, "eq", value))
-        return self
-
-    def gte(self, field, value):
-        self.calls.setdefault("filters", []).append((field, "gte", value))
-        return self
-
-    def limit(self, value):
-        self.calls["limit"] = value
+    def range(self, start, end):
+        self.start = start
+        self.end = end
+        self.calls["ranges"].append((start, end))
         return self
 
     def execute(self):
-        return SimpleNamespace(data=self.rows, error=None)
+        if self.error:
+            raise self.error
+        return SimpleNamespace(data=self.rows[self.start : self.end + 1])
 
 
-class PlaceSupabase:
-    def __init__(self, rows) -> None:
-        self.rows = rows
-        self.calls = {"tables": []}
+class LandmarkSupabase:
+    def __init__(self, rows=None, error=None) -> None:
+        self.rows = rows or []
+        self.error = error
+        self.calls = {"rpc": [], "ranges": [], "tables": []}
+
+    def rpc(self, name, params):
+        self.calls["rpc"].append((name, params))
+        return RpcQuery(self.rows, self.calls, self.error)
 
     def table(self, name):
         self.calls["tables"].append(name)
-        return PlaceQuery(self.rows, self.calls)
+        raise AssertionError("route landmark retrieval must not query a table")
 
 
-def route_client(response: FakeResponse, supabase=None):
+def route_client(
+    response: FakeResponse,
+    landmark_supabase=None,
+    *,
+    corridor=50.0,
+    max_landmarks=2000,
+    page_size=1000,
+):
     app = create_app()
     http = FakeHTTP(response)
     app.state.http = http
-    app.state.supabase = supabase
+    app.state.landmark_supabase = landmark_supabase
+    app.state.settings = SimpleNamespace(
+        landmark_corridor_meters=corridor,
+        max_route_landmarks=max_landmarks,
+        landmark_rpc_page_size=page_size,
+        osrm_base_url="https://router.test",
+    )
     return TestClient(app), http
 
 
@@ -75,16 +88,19 @@ def valid_body():
     }
 
 
-def osrm_route():
+def osrm_route(*, coordinates=None, distance=1500.5, duration=420.2):
+    coordinates = coordinates or [[77.6, 12.9], [77.605, 12.905], [77.61, 12.91]]
     return {
         "code": "Ok",
+        "waypoints": [
+            {"location": [77.6001, 12.9001]},
+            {"location": [77.6099, 12.9099]},
+        ],
         "routes": [
             {
-                "distance": 1500.5,
-                "duration": 420.2,
-                "geometry": {
-                    "coordinates": [[77.6, 12.9], [77.61, 12.91]]
-                },
+                "distance": distance,
+                "duration": duration,
+                "geometry": {"type": "LineString", "coordinates": coordinates},
                 "legs": [
                     {
                         "steps": [
@@ -92,19 +108,32 @@ def osrm_route():
                                 "distance": 100,
                                 "duration": 30,
                                 "name": "Main Road",
-                                "maneuver": {"type": "turn", "modifier": "left"},
+                                "maneuver": {
+                                    "type": "depart",
+                                    "modifier": "right",
+                                    "location": coordinates[0],
+                                    "bearing_before": 0,
+                                    "bearing_after": 45,
+                                },
                             },
                             {
-                                "distance": 2,
-                                "duration": 1,
-                                "name": "",
-                                "maneuver": {"type": "arrive"},
+                                "distance": 1400.5,
+                                "duration": 390.2,
+                                "name": "Second Road",
+                                "maneuver": {
+                                    "type": "roundabout",
+                                    "location": coordinates[1],
+                                    "exit": 2,
+                                },
                             },
                             {
                                 "distance": 0,
                                 "duration": 0,
-                                "name": "ignored",
-                                "maneuver": {"type": "continue"},
+                                "name": "",
+                                "maneuver": {
+                                    "type": "arrive",
+                                    "location": coordinates[-1],
+                                },
                             },
                         ]
                     }
@@ -114,9 +143,22 @@ def osrm_route():
     }
 
 
+def landmark(osm_id, *, progress, name=None, distance=5.0, osm_type="node"):
+    return {
+        "osm_id": osm_id,
+        "osm_type": osm_type,
+        "name": name or f"Landmark {osm_id}",
+        "category": "shop",
+        "aliases": [f"Alias {osm_id}"],
+        "latitude": 12.9 + (0.01 * progress),
+        "longitude": 77.6 + (0.01 * progress),
+        "distance_from_route": distance,
+        "route_progress": progress,
+    }
+
+
 def test_missing_and_non_finite_coordinates_do_not_call_osrm() -> None:
     client, http = route_client(FakeResponse(payload=osrm_route()))
-
     missing = client.post("/api/route", json={"start": valid_body()["start"]})
     non_finite = client.post(
         "/api/route",
@@ -126,7 +168,6 @@ def test_missing_and_non_finite_coordinates_do_not_call_osrm() -> None:
         ),
         headers={"Content-Type": "application/json"},
     )
-
     assert missing.status_code == 400
     assert non_finite.status_code == 400
     assert set(missing.json()) == {"error"}
@@ -135,86 +176,151 @@ def test_missing_and_non_finite_coordinates_do_not_call_osrm() -> None:
 
 def test_osrm_failure_returns_gateway_error() -> None:
     client, _ = route_client(FakeResponse(status_code=503, payload={}))
-
     response = client.post("/api/route", json=valid_body())
-
     assert response.status_code == 502
     assert response.json() == {"error": "Routing service is unavailable."}
 
 
 def test_invalid_osrm_response_returns_no_route() -> None:
     client, _ = route_client(FakeResponse(payload={"code": "NoRoute", "routes": []}))
-
     response = client.post("/api/route", json=valid_body())
-
     assert response.status_code == 404
     assert response.json() == {"error": "No route found for this destination."}
 
 
-def test_route_maps_geometry_instructions_and_attribution() -> None:
+def test_route_returns_navigation_geometry_and_all_maneuvers() -> None:
     client, http = route_client(FakeResponse(payload=osrm_route()))
-
     response = client.post("/api/route", json=valid_body())
-
     assert response.status_code == 200
     payload = response.json()
     assert payload["distanceMeters"] == 1500.5
     assert payload["durationSeconds"] == 420.2
     assert payload["geometry"] == [
         {"latitude": 12.9, "longitude": 77.6},
+        {"latitude": 12.905, "longitude": 77.605},
         {"latitude": 12.91, "longitude": 77.61},
     ]
-    assert [step["instruction"] for step in payload["steps"]] == [
-        "Turn left onto Main Road",
-        "You have arrived",
-    ]
-    assert payload["attribution"] == (
-        "Routing by OSRM; map data © OpenStreetMap contributors."
-    )
+    assert len(payload["routeId"]) >= 32
+    assert payload["snappedStart"] == {"latitude": 12.9001, "longitude": 77.6001}
+    assert payload["snappedDestination"] == {"latitude": 12.9099, "longitude": 77.6099}
+    assert len(payload["cumulativeDistances"]) == len(payload["geometry"])
+    assert payload["cumulativeDistances"][0] == 0
+    assert payload["cumulativeDistances"] == sorted(payload["cumulativeDistances"])
+    assert payload["geometryLengthMeters"] == payload["cumulativeDistances"][-1]
+    assert [step["type"] for step in payload["steps"]] == ["depart", "roundabout", "arrive"]
+    assert payload["steps"][0] == {
+        "index": 0,
+        "instruction": "Start",
+        "distance": 100.0,
+        "duration": 30.0,
+        "name": "Main Road",
+        "type": "depart",
+        "modifier": "right",
+        "maneuverLocation": {"latitude": 12.9, "longitude": 77.6},
+        "bearingBefore": 0,
+        "bearingAfter": 45,
+        "distanceAlongRoute": 0.0,
+        "durationAlongRoute": 0.0,
+    }
+    assert payload["steps"][1]["distanceAlongRoute"] == 100.0
+    assert payload["steps"][1]["durationAlongRoute"] == 30.0
+    assert payload["steps"][1]["exit"] == 2
+    assert payload["steps"][2]["distance"] == 0.0
+    assert payload["steps"][2]["distanceAlongRoute"] == 1500.5
+    assert payload["steps"][2]["durationAlongRoute"] == 420.2
+    assert payload["landmarkStatus"] == "unavailable"
+    assert payload["attribution"] == "Routing by OSRM; map data © OpenStreetMap contributors."
+    assert http.calls[0]["url"].startswith("https://router.test/route/v1/driving/")
     assert "77.6,12.9;77.61,12.91" in http.calls[0]["url"]
-    assert http.calls[0]["timeout"] == 20.0
 
 
-def test_route_uses_high_relevance_places_as_reference_points() -> None:
-    supabase = PlaceSupabase(
-        [
-            {
-                "id": "bus-stop",
-                "name": "Siddapura Bus Stop",
-                "category": "bus_stop",
-                "latitude": 12.905,
-                "longitude": 77.605,
-                "landmark_relevance": 1.0,
-                "is_active": True,
-            },
-            {
-                "id": "low-relevance-shop",
-                "name": "Small Shop",
-                "category": "shop",
-                "latitude": 12.905,
-                "longitude": 77.605,
-                "landmark_relevance": 0.20,
-                "is_active": True,
-            },
-            {
-                "id": "far-away",
-                "name": "Far Away",
-                "category": "park",
-                "latitude": 13.5,
-                "longitude": 78.5,
-                "landmark_relevance": 0.95,
-                "is_active": True,
-            },
-        ]
+def test_route_handles_duplicate_geometry_and_zero_length() -> None:
+    payload = osrm_route(
+        coordinates=[[77.6, 12.9], [77.6, 12.9], [77.6, 12.9]],
+        distance=0,
+        duration=0,
     )
-    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+    client, _ = route_client(FakeResponse(payload=payload))
+    result = client.post("/api/route", json=valid_body()).json()
+    assert result["cumulativeDistances"] == [0.0, 0.0, 0.0]
+    assert result["geometryLengthMeters"] == 0.0
 
-    response = client.post("/api/route", json=valid_body())
 
-    assert response.status_code == 200
-    assert [item["name"] for item in response.json()["landmarks"]] == [
-        "Siddapura Bus Stop"
+def test_optional_maneuver_metadata_is_safe() -> None:
+    payload = osrm_route()
+    payload["routes"][0]["legs"][0]["steps"] = [
+        {"distance": 0, "duration": 0, "maneuver": {"type": "arrive"}}
     ]
-    assert supabase.calls["tables"] == ["places"]
-    assert ("landmark_relevance", "gte", 0.65) in supabase.calls["filters"]
-    assert "landmark_id" not in supabase.calls["select"]
+    client, _ = route_client(FakeResponse(payload=payload))
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    step = response.json()["steps"][0]
+    assert step["maneuverLocation"] == {"latitude": 12.9, "longitude": 77.6}
+    assert "bearingBefore" not in step
+    assert "modifier" not in step
+
+
+def test_route_calls_postgis_rpc_with_geojson_and_configured_corridor() -> None:
+    supabase = LandmarkSupabase([landmark(10, progress=0.5)])
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase, corridor=75.0)
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    name, params = supabase.calls["rpc"][0]
+    assert name == "get_route_landmarks"
+    assert params["corridor_meters"] == 75.0
+    assert params["route_geojson"]["type"] == "LineString"
+    assert params["route_geojson"]["coordinates"][0] == [77.6, 12.9]
+    assert supabase.calls["tables"] == []
+
+
+def test_landmarks_have_stable_ids_are_deduplicated_and_in_travel_order() -> None:
+    supabase = LandmarkSupabase([
+        landmark(2, progress=0.8, osm_type="way"),
+        landmark(1, progress=0.2),
+        landmark(1, progress=0.2, name="Duplicate"),
+    ])
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+    payload = client.post("/api/route", json=valid_body()).json()
+    assert payload["landmarkStatus"] == "available"
+    assert [item["id"] for item in payload["landmarks"]] == ["node:1", "way:2"]
+    assert payload["landmarks"][0]["osmId"] == "1"
+    assert payload["landmarks"][0]["aliases"] == ["Alias 1"]
+    assert payload["landmarks"][0]["source"] == "openstreetmap"
+    assert payload["landmarks"][0]["side"] == "near route"
+    assert payload["landmarks"][0]["distanceFromRoute"] == 5.0
+    assert payload["landmarks"][0]["distanceAlongRoute"] < payload["landmarks"][1]["distanceAlongRoute"]
+
+
+def test_landmark_pagination_and_truncation() -> None:
+    supabase = LandmarkSupabase([landmark(index, progress=index / 10) for index in range(1, 6)])
+    client, _ = route_client(
+        FakeResponse(payload=osrm_route()), supabase, max_landmarks=3, page_size=2
+    )
+    payload = client.post("/api/route", json=valid_body()).json()
+    assert payload["landmarkStatus"] == "truncated"
+    assert len(payload["landmarks"]) == 3
+    assert supabase.calls["ranges"] == [(0, 1), (2, 3)]
+
+
+def test_empty_landmark_result_is_available() -> None:
+    supabase = LandmarkSupabase([])
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+    payload = client.post("/api/route", json=valid_body()).json()
+    assert payload["landmarks"] == []
+    assert payload["landmarkStatus"] == "available"
+
+
+def test_rpc_failure_returns_route_with_unavailable_landmarks() -> None:
+    supabase = LandmarkSupabase(error=RuntimeError("database unavailable"))
+    client, _ = route_client(FakeResponse(payload=osrm_route()), supabase)
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    assert response.json()["landmarks"] == []
+    assert response.json()["landmarkStatus"] == "unavailable"
+
+
+def test_missing_privileged_client_returns_route_with_unavailable_landmarks() -> None:
+    client, _ = route_client(FakeResponse(payload=osrm_route()), None)
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    assert response.json()["landmarkStatus"] == "unavailable"

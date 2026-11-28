@@ -15,6 +15,7 @@ from .settings import get_settings
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    app.state.settings = settings
     async with httpx.AsyncClient() as client:
         app.state.http = client
         if not hasattr(app.state, "groq") and settings.groq_api_key:
@@ -32,12 +33,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 settings.supabase_url,
                 settings.supabase_anon_key.get_secret_value(),
             )
+        privileged_key = (
+            settings.supabase_secret_key or settings.supabase_service_role_key
+        )
+        if (
+            not hasattr(app.state, "landmark_supabase")
+            and settings.supabase_url
+            and privileged_key
+        ):
+            from supabase import create_client
+
+            app.state.landmark_supabase = create_client(
+                settings.supabase_url,
+                privileged_key.get_secret_value(),
+            )
         yield
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(title="BolChaal API", version="1.0.0", lifespan=lifespan)
+    application.state.settings = settings
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

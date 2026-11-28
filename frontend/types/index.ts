@@ -20,15 +20,46 @@ export type Destination = {
   address?: string;
 };
 export type RouteStep = {
+  index: number;
   instruction: string;
   distance: number;
   duration: number;
   name?: string;
   type?: string;
+  modifier?: string;
+  maneuverLocation: Coordinates;
+  bearingBefore?: number;
+  bearingAfter?: number;
+  distanceAlongRoute: number;
+  durationAlongRoute: number;
+  exit?: number;
 };
 export type RouteLandmark = {
+  id: string;
+  osmId: string;
+  osmType: 'node' | 'way' | 'relation';
   name: string;
+  aliases: string[];
   category: string | null;
+  latitude: number;
+  longitude: number;
+  source: string;
+  distanceFromRoute: number;
   distanceAlongRoute: number;
-  side: string;
+  routeProgress: number;
+  side: 'left' | 'right' | 'near route';
+};
+export type RouteResult = {
+  routeId: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  geometry: Coordinates[];
+  cumulativeDistances: number[];
+  geometryLengthMeters: number;
+  snappedStart: Coordinates;
+  snappedDestination: Coordinates;
+  steps: RouteStep[];
+  landmarks: RouteLandmark[];
+  landmarkStatus: 'available' | 'unavailable' | 'truncated';
+  attribution: string;
 };

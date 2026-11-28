@@ -48,6 +48,18 @@ class FakeSupabase:
         return FakeQuery(data=self.places, error=self.error)
 
 
+class CurrentSdkSupabase(FakeSupabase):
+    def rpc(self, name, params):
+        self.rpc_calls.append((name, params))
+        rows = self.places
+
+        class CurrentSdkQuery:
+            def execute(self):
+                return SimpleNamespace(data=rows)
+
+        return CurrentSdkQuery()
+
+
 def client_with(http=None, supabase=None) -> TestClient:
     app = create_app()
     app.state.http = http or FakeHTTP(FakeResponse(payload=[]))
@@ -154,6 +166,27 @@ def test_destination_uses_only_the_unified_places_rpc() -> None:
     assert len(supabase.rpc_calls) == 1
     assert supabase.rpc_calls[0][0] == "search_places"
     assert supabase.rpc_calls[0][1]["search_text"] == "siddapura busstop"
+
+
+def test_destination_supports_current_supabase_response_without_error_field() -> None:
+    supabase = CurrentSdkSupabase(
+        places=[{
+            "id": "place-1",
+            "name": "Siddapura Bus Stop",
+            "category": "bus_stop",
+            "description": "Demo stop",
+            "latitude": 12.956,
+            "longitude": 77.7272,
+            "match_score": 0.99,
+        }]
+    )
+
+    response = client_with(supabase=supabase).get(
+        "/api/destination", params={"q": "Siddapura Bus Stop"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["name"] == "Siddapura Bus Stop"
 
 
 def test_query_with_spoken_location_context_is_sent_as_one_search() -> None:
@@ -263,6 +296,8 @@ def test_lifespan_configures_supabase_client(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "supabase", SimpleNamespace(create_client=create_client))
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-test-key")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     get_settings.cache_clear()
     application = create_app()
@@ -271,3 +306,30 @@ def test_lifespan_configures_supabase_client(monkeypatch) -> None:
         assert application.state.supabase is fake_client
 
     assert calls == [("https://example.supabase.co", "anon-test-key")]
+
+
+def test_lifespan_uses_secret_key_for_a_separate_landmark_client(monkeypatch) -> None:
+    clients = [object(), object()]
+    calls: list[tuple[str, str]] = []
+
+    def create_client(url: str, key: str):
+        calls.append((url, key))
+        return clients[len(calls) - 1]
+
+    monkeypatch.setitem(sys.modules, "supabase", SimpleNamespace(create_client=create_client))
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-test-key")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "secret-test-key")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "legacy-test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    get_settings.cache_clear()
+    application = create_app()
+
+    with TestClient(application):
+        assert application.state.supabase is clients[0]
+        assert application.state.landmark_supabase is clients[1]
+
+    assert calls == [
+        ("https://example.supabase.co", "anon-test-key"),
+        ("https://example.supabase.co", "secret-test-key"),
+    ]

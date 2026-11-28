@@ -3,11 +3,10 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, LocateFixed, Mic, Navigation, Pause, Volume2 } from 'lucide-react';
-import type { Coordinates, Destination, RouteLandmark, RouteStep } from '@/types';
+import type { Coordinates, Destination, RouteResult } from '@/types';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 type Intent = { intent: string; destination?: string; locality?: string; language?: string; clarification?: string };
-type RouteResult = { distanceMeters: number; durationSeconds: number; geometry: Coordinates[]; steps: RouteStep[]; landmarks: RouteLandmark[]; attribution: string };
 
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;

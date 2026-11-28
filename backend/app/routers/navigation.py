@@ -53,10 +53,15 @@ async def destination_search(
 
 @router.post("/route")
 async def route(request: Request, body: RouteRequest) -> dict[str, object]:
+    settings = request.app.state.settings
     result = await calculate_route(
         body,
         http=request.app.state.http,
-        supabase=getattr(request.app.state, "supabase", None),
+        landmark_supabase=getattr(request.app.state, "landmark_supabase", None),
+        landmark_corridor_meters=settings.landmark_corridor_meters,
+        max_route_landmarks=settings.max_route_landmarks,
+        landmark_rpc_page_size=settings.landmark_rpc_page_size,
+        osrm_base_url=settings.osrm_base_url,
     )
     api_log(
         "route",
@@ -65,6 +70,7 @@ async def route(request: Request, body: RouteRequest) -> dict[str, object]:
         duration_seconds=round(result.duration_seconds),
         step_count=len(result.steps),
         landmark_count=len(result.landmarks),
+        landmark_status=result.landmark_status,
     )
     return result.model_dump(by_alias=True, exclude_none=True)
 

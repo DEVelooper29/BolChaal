@@ -125,3 +125,26 @@ def test_narration_defaults_to_kannada_and_limits_steps(monkeypatch) -> None:
     prompt = json.loads(captured["prompt"])
     assert len(prompt["steps"]) == 5
     assert prompt["steps"][-1]["instruction"] == "Step 4"
+
+
+def test_narration_accepts_legacy_route_payload_shapes(monkeypatch) -> None:
+    from app.routers import language
+    from app.services.llm import GenerationResult
+
+    async def fake_generate(*_args, **_kwargs):
+        return GenerationResult(text="Continue", provider="ollama")
+
+    monkeypatch.setattr(language, "generate_with_fallback", fake_generate)
+    response = TestClient(create_app()).post(
+        "/api/narrate",
+        json={
+            "steps": [{"instruction": "Turn left", "distance": 10, "duration": 2}],
+            "landmarks": [{
+                "name": "Temple",
+                "category": "place_of_worship",
+                "distanceAlongRoute": 5,
+                "side": "near route",
+            }],
+        },
+    )
+    assert response.status_code == 200

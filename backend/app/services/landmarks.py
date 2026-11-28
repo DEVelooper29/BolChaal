@@ -1,0 +1,126 @@
+import asyncio
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from ..logging import api_error
+from ..models import Coordinates, RouteLandmark
+
+
+LandmarkStatus = Literal["available", "unavailable", "truncated"]
+
+
+@dataclass(frozen=True)
+class LandmarkResult:
+    landmarks: list[RouteLandmark]
+    status: LandmarkStatus
+
+
+def _project_onto_route(
+    point: Coordinates,
+    geometry: list[Coordinates],
+    cumulative_distances: list[float],
+) -> float:
+    from .routing import distance_to_segment_meters
+
+    if len(geometry) < 2:
+        return 0.0
+    best_distance = float("inf")
+    best_along = 0.0
+    for index, (start, end) in enumerate(zip(geometry, geometry[1:])):
+        distance, fraction = distance_to_segment_meters(point, start, end)
+        if distance < best_distance:
+            segment_length = cumulative_distances[index + 1] - cumulative_distances[index]
+            best_distance = distance
+            best_along = cumulative_distances[index] + segment_length * fraction
+    return best_along
+
+
+def _fetch_page(
+    client: Any,
+    route_geojson: dict[str, Any],
+    corridor_meters: float,
+    start: int,
+    end: int,
+) -> list[dict[str, Any]]:
+    response = (
+        client.rpc(
+            "get_route_landmarks",
+            {
+                "route_geojson": route_geojson,
+                "corridor_meters": corridor_meters,
+            },
+        )
+        .range(start, end)
+        .execute()
+    )
+    error = getattr(response, "error", None)
+    if error:
+        raise RuntimeError(str(error))
+    return list(response.data or [])
+
+
+async def fetch_route_landmarks(
+    *,
+    client: Any | None,
+    route_geojson: dict[str, Any],
+    geometry: list[Coordinates],
+    cumulative_distances: list[float],
+    corridor_meters: float,
+    max_landmarks: int,
+    page_size: int,
+) -> LandmarkResult:
+    if client is None:
+        return LandmarkResult([], "unavailable")
+
+    rows: list[dict[str, Any]] = []
+    try:
+        while len(rows) <= max_landmarks:
+            start = len(rows)
+            count = min(page_size, max_landmarks + 1 - start)
+            page = await asyncio.to_thread(
+                _fetch_page,
+                client,
+                route_geojson,
+                corridor_meters,
+                start,
+                start + count - 1,
+            )
+            rows.extend(page)
+            if len(page) < count:
+                break
+    except Exception as exc:
+        api_error("route", "landmark_rpc_failed", reason=type(exc).__name__)
+        return LandmarkResult([], "unavailable")
+
+    truncated = len(rows) > max_landmarks
+    unique: dict[tuple[str, str], RouteLandmark] = {}
+    for row in rows[:max_landmarks]:
+        osm_type = str(row["osm_type"])
+        osm_id = str(row["osm_id"])
+        key = (osm_type, osm_id)
+        if key in unique:
+            continue
+        latitude = float(row["latitude"])
+        longitude = float(row["longitude"])
+        distance_along = _project_onto_route(
+            Coordinates(latitude=latitude, longitude=longitude),
+            geometry,
+            cumulative_distances,
+        )
+        unique[key] = RouteLandmark(
+            id=f"{osm_type}:{osm_id}",
+            osmId=osm_id,
+            osmType=osm_type,
+            name=str(row["name"]),
+            aliases=list(row.get("aliases") or []),
+            category=row.get("category"),
+            latitude=latitude,
+            longitude=longitude,
+            source="openstreetmap",
+            distanceFromRoute=float(row.get("distance_from_route") or 0.0),
+            distanceAlongRoute=distance_along,
+            routeProgress=float(row.get("route_progress") or 0.0),
+            side="near route",
+        )
+    landmarks = sorted(unique.values(), key=lambda item: item.distance_along_route)
+    return LandmarkResult(landmarks, "truncated" if truncated else "available")

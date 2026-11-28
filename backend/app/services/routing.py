@@ -1,18 +1,16 @@
 import math
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
 from ..errors import ApiError
-from ..logging import api_error
-from ..models import Coordinates, RouteLandmark, RouteRequest, RouteResult, RouteStep
+from ..models import Coordinates, RouteRequest, RouteResult, RouteStep
+from .landmarks import fetch_route_landmarks
 
 
 EARTH_RADIUS_METERS = 6_371_000
 ATTRIBUTION = "Routing by OSRM; map data © OpenStreetMap contributors."
-MAX_REFERENCE_DISTANCE_METERS = 80
-MIN_LANDMARK_RELEVANCE = 0.65
-MAX_ROUTE_LANDMARKS = 8
 
 
 def instruction(step: dict[str, Any]) -> str:
@@ -48,7 +46,16 @@ def haversine(a: Coordinates, b: Coordinates) -> float:
         * math.cos(latitude_b)
         * math.sin(longitude_delta / 2) ** 2
     )
-    return 2 * EARTH_RADIUS_METERS * math.asin(math.sqrt(value))
+    return 2 * EARTH_RADIUS_METERS * math.asin(math.sqrt(max(0.0, value)))
+
+
+def cumulative_geometry_distances(route: list[Coordinates]) -> list[float]:
+    if not route:
+        return []
+    distances = [0.0]
+    for start, end in zip(route, route[1:]):
+        distances.append(distances[-1] + haversine(start, end))
+    return distances
 
 
 def distance_to_segment_meters(
@@ -61,45 +68,66 @@ def distance_to_segment_meters(
     end_x = (end.longitude - start.longitude) * longitude_scale
     end_y = (end.latitude - start.latitude) * latitude_scale
     denominator = end_x * end_x + end_y * end_y
-    fraction = (
-        0.0
-        if denominator == 0
-        else max(0.0, min(1.0, (point_x * end_x + point_y * end_y) / denominator))
+    fraction = 0.0 if denominator == 0 else max(
+        0.0, min(1.0, (point_x * end_x + point_y * end_y) / denominator)
     )
     delta_x = point_x - fraction * end_x
     delta_y = point_y - fraction * end_y
     return math.sqrt(delta_x * delta_x + delta_y * delta_y), fraction
 
 
-def point_along_route(
-    route: list[Coordinates], point: Coordinates
-) -> tuple[float, float]:
-    best_distance = math.inf
-    distance_along = 0.0
-    accumulated = 0.0
-    for index in range(len(route) - 1):
-        start, end = route[index], route[index + 1]
-        segment_length = haversine(start, end)
-        distance, fraction = distance_to_segment_meters(point, start, end)
-        if distance < best_distance:
-            best_distance = distance
-            distance_along = accumulated + segment_length * fraction
-        accumulated += segment_length
-    return best_distance, distance_along
+def _coordinates(value: Any, fallback: Coordinates) -> Coordinates:
+    if isinstance(value, (list, tuple)) and len(value) >= 2:
+        return Coordinates(latitude=float(value[1]), longitude=float(value[0]))
+    return fallback
+
+
+def _steps(route: dict[str, Any], fallback: Coordinates) -> list[RouteStep]:
+    result: list[RouteStep] = []
+    cumulative_distance = 0.0
+    cumulative_duration = 0.0
+    for leg in route.get("legs") or []:
+        for step in leg.get("steps") or []:
+            maneuver = step.get("maneuver") or {}
+            distance = float(step.get("distance") or 0.0)
+            duration = float(step.get("duration") or 0.0)
+            result.append(
+                RouteStep(
+                    index=len(result),
+                    instruction=instruction(step),
+                    distance=distance,
+                    duration=duration,
+                    name=step.get("name") or None,
+                    type=maneuver.get("type"),
+                    modifier=maneuver.get("modifier"),
+                    maneuverLocation=_coordinates(maneuver.get("location"), fallback),
+                    bearingBefore=maneuver.get("bearing_before"),
+                    bearingAfter=maneuver.get("bearing_after"),
+                    distanceAlongRoute=cumulative_distance,
+                    durationAlongRoute=cumulative_duration,
+                    exit=maneuver.get("exit"),
+                )
+            )
+            cumulative_distance += distance
+            cumulative_duration += duration
+    return result
 
 
 async def calculate_route(
     route_request: RouteRequest,
     *,
     http: httpx.AsyncClient,
-    supabase: Any | None = None,
+    landmark_supabase: Any | None = None,
+    landmark_corridor_meters: float = 50.0,
+    max_route_landmarks: int = 2000,
+    landmark_rpc_page_size: int = 1000,
+    osrm_base_url: str = "https://router.project-osrm.org",
 ) -> RouteResult:
     start = route_request.start
     destination = route_request.destination
     url = (
-        "https://router.project-osrm.org/route/v1/driving/"
-        f"{start.longitude},{start.latitude};"
-        f"{destination.longitude},{destination.latitude}"
+        f"{osrm_base_url.rstrip('/')}/route/v1/driving/"
+        f"{start.longitude},{start.latitude};{destination.longitude},{destination.latitude}"
     )
     try:
         response = await http.get(
@@ -115,89 +143,46 @@ async def calculate_route(
         data = response.json()
     except ValueError as exc:
         raise ApiError(404, "No route found for this destination.") from exc
-    if (
-        not isinstance(data, dict)
-        or data.get("code") != "Ok"
-        or not data.get("routes")
-    ):
+    if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):
         raise ApiError(404, "No route found for this destination.")
 
     route = data["routes"][0]
-    coordinates = [
+    raw_coordinates = (route.get("geometry") or {}).get("coordinates") or []
+    geometry = [
         Coordinates(latitude=float(latitude), longitude=float(longitude))
-        for longitude, latitude in route["geometry"]["coordinates"]
+        for longitude, latitude in raw_coordinates
     ]
-    steps = [
-        RouteStep(
-            instruction=instruction(step),
-            distance=float(step["distance"]),
-            duration=float(step["duration"]),
-            name=step.get("name"),
-            type=(step.get("maneuver") or {}).get("type"),
-        )
-        for leg in route.get("legs", [])
-        for step in leg.get("steps", [])
-        if float(step.get("distance", 0)) > 1
-    ]
-
-    route_landmarks: list[tuple[float, float, RouteLandmark]] = []
-    if supabase is not None:
-        result = (
-            supabase.table("places")
-            .select(
-                "id,name,category,latitude,longitude,landmark_relevance,is_active"
-            )
-            .eq("is_active", True)
-            .gte("landmark_relevance", MIN_LANDMARK_RELEVANCE)
-            .limit(500)
-            .execute()
-        )
-        if result.error:
-            api_error("route", "supabase_reference_places_failed")
-        for row in result.data or []:
-            relevance = float(row.get("landmark_relevance") or 0.0)
-            if relevance < MIN_LANDMARK_RELEVANCE:
-                continue
-            distance_from, distance_along = point_along_route(
-                coordinates,
-                Coordinates(
-                    latitude=float(row["latitude"]),
-                    longitude=float(row["longitude"]),
-                ),
-            )
-            if distance_from <= MAX_REFERENCE_DISTANCE_METERS:
-                # Relevance is the prominence weight; proximity breaks ties and
-                # favours reference points that are close to the route line.
-                proximity_score = 1.0 - (
-                    distance_from / MAX_REFERENCE_DISTANCE_METERS
-                )
-                priority_score = 0.70 * relevance + 0.30 * proximity_score
-                route_landmarks.append(
-                    (
-                        priority_score,
-                        distance_along,
-                        RouteLandmark(
-                            name=str(row["name"]),
-                            category=row.get("category"),
-                            distanceAlongRoute=distance_along,
-                            side="near route",
-                        ),
-                    )
-                )
-    selected_landmarks = sorted(
-        route_landmarks, key=lambda item: item[0], reverse=True
-    )[:MAX_ROUTE_LANDMARKS]
-    ordered_landmarks = [
-        landmark
-        for _, _, landmark in sorted(
-            selected_landmarks, key=lambda item: item[1]
-        )
-    ]
+    if not geometry:
+        raise ApiError(404, "No route found for this destination.")
+    cumulative_distances = cumulative_geometry_distances(geometry)
+    waypoints = data.get("waypoints") or []
+    snapped_start = _coordinates(
+        waypoints[0].get("location") if len(waypoints) > 0 else None, geometry[0]
+    )
+    snapped_destination = _coordinates(
+        waypoints[-1].get("location") if len(waypoints) > 1 else None, geometry[-1]
+    )
+    route_geojson = {"type": "LineString", "coordinates": raw_coordinates}
+    landmark_result = await fetch_route_landmarks(
+        client=landmark_supabase,
+        route_geojson=route_geojson,
+        geometry=geometry,
+        cumulative_distances=cumulative_distances,
+        corridor_meters=landmark_corridor_meters,
+        max_landmarks=max_route_landmarks,
+        page_size=landmark_rpc_page_size,
+    )
     return RouteResult(
-        distanceMeters=float(route["distance"]),
-        durationSeconds=float(route["duration"]),
-        geometry=coordinates,
-        steps=steps,
-        landmarks=ordered_landmarks,
+        routeId=str(uuid4()),
+        distanceMeters=float(route.get("distance") or 0.0),
+        durationSeconds=float(route.get("duration") or 0.0),
+        geometry=geometry,
+        cumulativeDistances=cumulative_distances,
+        geometryLengthMeters=cumulative_distances[-1],
+        snappedStart=snapped_start,
+        snappedDestination=snapped_destination,
+        steps=_steps(route, geometry[0]),
+        landmarks=landmark_result.landmarks,
+        landmarkStatus=landmark_result.status,
         attribution=ATTRIBUTION,
     )
