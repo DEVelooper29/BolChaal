@@ -28,21 +28,18 @@ AS $normalize$
             ' ',
             'g'
           ),
-          '\mshri\M',
+          '\m(shri|shree)\M',
           'sri',
           'gi'
         ),
-        '\mbus[[:space:]]+(stop|stand)\M',
-        'bus\1',
+        '\mbus[[:space:]]+(stop|stand|station)\M',
+        'busstop',
         'gi'
       ),
-      '[[:space:]]+',
+      '\m(the|a|an)\M',
       ' ',
-      'g'
-    ),
-    '\\m(the|a|an)\\M',
-    ' ',
-    'gi'
+      'gi'
+    )
   );
 $normalize$;
 
@@ -156,14 +153,14 @@ AS $places$
         WHEN c.normalized_text = i.query THEN 1.0::REAL
         ELSE (
           GREATEST(
-            0.65 * tm.token_score
-              + 0.25 * GREATEST(
+            0.65::REAL * tm.token_score
+              + 0.25::REAL * GREATEST(
                   similarity(c.normalized_text, i.query),
                   word_similarity(i.query, c.normalized_text),
                   word_similarity(c.normalized_text, i.query)
                 )
-              + 0.10 * tm.token_coverage,
-            0.85 * tm.token_score + 0.15 * tm.token_coverage
+              + 0.10::REAL * tm.token_coverage,
+            0.85::REAL * tm.token_score + 0.15::REAL * tm.token_coverage
           )
         )::REAL
       END AS score
@@ -323,14 +320,14 @@ AS $landmarks$
         WHEN c.normalized_text = i.query THEN 1.0::REAL
         ELSE (
           GREATEST(
-            0.65 * tm.token_score
-              + 0.25 * GREATEST(
+            0.65::REAL * tm.token_score
+              + 0.25::REAL * GREATEST(
                   similarity(c.normalized_text, i.query),
                   word_similarity(i.query, c.normalized_text),
                   word_similarity(c.normalized_text, i.query)
                 )
-              + 0.10 * tm.token_coverage,
-            0.85 * tm.token_score + 0.15 * tm.token_coverage
+              + 0.10::REAL * tm.token_coverage,
+            0.85::REAL * tm.token_score + 0.15::REAL * tm.token_coverage
           )
         )::REAL
       END AS score
