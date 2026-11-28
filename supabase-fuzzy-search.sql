@@ -46,7 +46,10 @@ AS $places$
         WHEN LOWER(TRIM(p.name)) = q.query THEN 1.0::REAL
         ELSE GREATEST(
           similarity(LOWER(p.name), q.query),
-          word_similarity(LOWER(p.name), q.query)
+          GREATEST(
+            word_similarity(LOWER(p.name), q.query),
+            word_similarity(q.query, LOWER(p.name))
+          )
         )
       END AS score
     FROM public.places AS p
@@ -129,7 +132,10 @@ AS $$
         WHEN LOWER(TRIM(c.candidate_text)) = q.query THEN 1.0::REAL
         ELSE GREATEST(
           similarity(LOWER(c.candidate_text), q.query),
-          word_similarity(LOWER(c.candidate_text), q.query)
+          GREATEST(
+            word_similarity(LOWER(c.candidate_text), q.query),
+            word_similarity(q.query, LOWER(c.candidate_text))
+          )
         )
       END AS score
     FROM candidates AS c
