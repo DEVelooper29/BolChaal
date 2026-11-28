@@ -71,6 +71,7 @@ async def narrate(body: NarrateRequest) -> dict[str, str]:
     prompt = json.dumps(
         {
             "destination": body.destination,
+            "landmarkReference": body.landmark_reference,
             "distanceMeters": body.distance_meters,
             "durationSeconds": body.duration_seconds,
             "steps": [

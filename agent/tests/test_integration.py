@@ -1,0 +1,126 @@
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+from app.main import create_app as backend_app
+from postgrest import SyncPostgrestClient
+
+from bolchaal_agent.language import Settings
+from bolchaal_agent.main import create_app
+from bolchaal_agent.tools import NavigationTools
+from test_agent import Model, START
+
+
+def fixture_backend():
+    calls = {"routes": 0, "nearby": 0, "bodies": []}
+    first = dict(id="1", name="Bus stop", latitude=12.9, longitude=77.601, match_score=0.70)
+    second = dict(id="2", name="Bus stop", latitude=12.9, longitude=77.604, match_score=0.63)
+    refs = [
+        dict(id="a", name="Market", category="shop", latitude=12.9, longitude=77.60105, landmark_relevance=0.9),
+        dict(id="b", name="Library", category="library", latitude=12.9, longitude=77.603, landmark_relevance=0.9),
+        *[dict(id=f"extra-{i}", name=f"Reference {i}", category="shop", latitude=12.9,
+               longitude=77.6012 + i * 0.00013, landmark_relevance=0.7) for i in range(9)],
+    ]
+
+    def supabase(request):
+        if request.url.path.endswith("/search_agent_places"):
+            assert json.loads(request.content)["min_score"] == 0
+            results = [first, second]
+        elif "id" in request.url.params:
+            results = [first, second]
+        else:
+            assert request.url.params["is_active"] == "eq.true"
+            assert len(request.url.params.get_list("latitude")) == 2
+            results = refs
+        offset = int(request.url.params.get("offset", "0"))
+        return httpx.Response(200, json=results[offset:])
+
+    def osrm(request):
+        calls["routes"] += 1
+        assert request.url.path.endswith("77.6,12.9;77.604,12.9")
+        return httpx.Response(200, json={"code": "Ok", "routes": [{
+            "distance": 434, "duration": 40,
+            "geometry": {"coordinates": [[77.6, 12.9], [77.603, 12.9], [77.604, 12.9]]},
+            "legs": [{"steps": [
+                {"distance": 325, "duration": 29, "maneuver": {"type": "depart", "location": [77.6, 12.9]}},
+                {"distance": 108.5, "duration": 10, "maneuver": {"type": "turn", "modifier": "right", "location": [77.603, 12.9]}},
+                {"distance": 0.5, "duration": 1, "maneuver": {"type": "turn", "modifier": "left", "location": [77.603999, 12.9]}},
+                {"distance": 0, "duration": 0, "maneuver": {"type": "arrive", "location": [77.604, 12.9]}},
+            ]}],
+        }]})
+
+    app = backend_app()
+    postgrest = SyncPostgrestClient("http://supabase.test")
+    postgrest.session = httpx.Client(base_url="http://supabase.test", transport=httpx.MockTransport(supabase))
+    app.state.supabase = postgrest
+    app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(osrm))
+
+    async def record(request):
+        if request.url.path == "/api/places/nearby-landmarks":
+            calls["nearby"] += 1
+        if request.url.path == "/api/routes/landmarks":
+            calls["bodies"].append(json.loads(request.content))
+
+    transport = httpx.ASGITransport(app=app)
+    client = httpx.AsyncClient(transport=transport, base_url="http://backend", event_hooks={"request": [record]})
+    return app, client, calls
+
+
+@pytest.mark.asyncio
+async def test_four_tools_and_geometry_end_to_end(tmp_path):
+    backend, client, calls = fixture_backend()
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), NavigationTools(client), Model())
+    async with client, backend.state.http, app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent") as agent:
+            session = str(uuid4())
+
+            async def send(**event):
+                response = await agent.post("/agent/turn", json={
+                    "sessionId": session, "turnId": str(uuid4()), **event,
+                })
+                response.raise_for_status()
+                return response.json()
+
+            choices = await send(text="Bus stop", coordinates=START)
+            assert [c["matchScore"] for c in choices["choices"]] == [0.70, 0.63]
+            assert len(choices["choices"][0]["nearby"]) == 3
+            assert "Library" in choices["reply"]
+            ready = await send(event="choice", choiceSetId=choices["choiceSetId"], candidateId="2")
+            assert calls["nearby"] == calls["routes"] == 1
+            assert calls["bodies"][0]["geometry"] == ready["route"]["geometry"]
+            assert len(ready["route"]["landmarks"]) == 11
+            assert ready["route"]["steps"][2]["distance"] == 0.5
+            assert "at library, turn right" in ready["reply"].lower()
+            assert "turn left" in ready["reply"].lower()
+            assert "metres" not in ready["reply"]
+
+
+@pytest.mark.asyncio
+async def test_landmark_near_two_segments_is_a_passing_cue():
+    backend, client, _ = fixture_backend()
+    async with client, backend.state.http:
+        location = {"latitude": 12.9, "longitude": 77.603}
+        response = await client.post("/api/routes/landmarks", json={
+            "geometry": [START, location, {"latitude": 12.9, "longitude": 77.604}, START],
+            "distanceMeters": 868, "durationSeconds": 120, "landmarks": [],
+            "steps": [{
+                "index": 0, "instruction": "Turn right", "type": "turn", "modifier": "right",
+                "location": location, "distanceAlongRoute": 325, "duration": 10, "distance": 109,
+            }],
+            "attribution": "OSM",
+        })
+        response.raise_for_status()
+        library = next(row for row in response.json()["landmarks"] if row["name"] == "Library")
+        assert library["maneuverIndex"] is None
+
+
+@pytest.mark.asyncio
+async def test_discovery_returns_places_near_the_supplied_coordinates():
+    backend, client, _ = fixture_backend()
+    async with client, backend.state.http:
+        points = await NavigationTools(client).discover_places(START)
+        assert len(points) == 5
+        assert points[0].name == "Market"
+        assert [p.distanceMeters for p in points] == sorted(p.distanceMeters for p in points)
+

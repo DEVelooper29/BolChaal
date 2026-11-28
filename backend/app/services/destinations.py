@@ -99,7 +99,7 @@ async def search_destinations(
                 },
             )
         )
-        if places_result.error:
+        if getattr(places_result, "error", None):
             raise ApiError(
                 500,
                 "Supabase place search failed. Check that the unified places schema "

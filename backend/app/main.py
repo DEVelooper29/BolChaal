@@ -1,11 +1,14 @@
 from collections.abc import AsyncIterator
+from time import monotonic
+from uuid import UUID, uuid4
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .errors import register_error_handlers
+from .logging import api_error, api_log, request_id
 from .routers.language import router as language_router
 from .routers.navigation import router as navigation_router
 from .routers.speech import router as speech_router
@@ -45,6 +48,27 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    @application.middleware("http")
+    async def log_request(request: Request, call_next):
+        try:
+            trace = str(UUID(request.headers.get("X-Request-ID", "")))
+        except ValueError:
+            trace = str(uuid4())
+        token = request_id.set(trace)
+        started = monotonic()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = trace
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            api_log(route, "http_completed", method=request.method, status=response.status_code,
+                    duration_ms=round((monotonic() - started) * 1000))
+            return response
+        except Exception as exc:
+            api_error("http", "http_failed", reason=type(exc).__name__)
+            raise
+        finally:
+            request_id.reset(token)
+
     register_error_handlers(application)
     application.include_router(language_router)
     application.include_router(navigation_router)

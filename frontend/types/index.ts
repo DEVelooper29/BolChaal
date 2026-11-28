@@ -32,3 +32,39 @@ export type RouteLandmark = {
   distanceAlongRoute: number;
   side: string;
 };
+
+export type RouteResult = {
+  distanceMeters: number;
+  durationSeconds: number;
+  geometry: Coordinates[];
+  steps: RouteStep[];
+  landmarks: { id: string; name: string; distanceAlongRoute: number }[];
+  attribution: string;
+};
+
+export type AgentEvent = {
+  event: 'text' | 'choice' | 'location' | 'retry' | 'restore';
+  text?: string;
+  candidateId?: string;
+  choiceSetId?: string;
+};
+
+export type AgentTurn = AgentEvent & {
+  sessionId: string;
+  turnId: string;
+  language: string;
+  coordinates?: Coordinates;
+};
+
+export type AgentResponse = {
+  status: string;
+  reply: string;
+  language: string;
+  choices: (Destination & { nearby?: { id: string; name: string }[] })[];
+  choiceSetId: string | null;
+  destination: Destination | null;
+  route: RouteResult | null;
+  start: Coordinates | null;
+  needsLocation: boolean;
+  retryAvailable: boolean;
+};

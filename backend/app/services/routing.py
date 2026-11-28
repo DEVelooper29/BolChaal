@@ -48,7 +48,7 @@ def haversine(a: Coordinates, b: Coordinates) -> float:
         * math.cos(latitude_b)
         * math.sin(longitude_delta / 2) ** 2
     )
-    return 2 * EARTH_RADIUS_METERS * math.asin(math.sqrt(value))
+    return 2 * EARTH_RADIUS_METERS * math.asin(math.sqrt(min(1.0, value)))
 
 
 def distance_to_segment_meters(
@@ -71,21 +71,19 @@ def distance_to_segment_meters(
     return math.sqrt(delta_x * delta_x + delta_y * delta_y), fraction
 
 
+def route_projections(route: list[Coordinates], point: Coordinates):
+    accumulated = 0.0
+    for start, end in zip(route, route[1:]):
+        length = haversine(start, end)
+        distance, fraction = distance_to_segment_meters(point, start, end)
+        yield distance, accumulated + length * fraction
+        accumulated += length
+
+
 def point_along_route(
     route: list[Coordinates], point: Coordinates
 ) -> tuple[float, float]:
-    best_distance = math.inf
-    distance_along = 0.0
-    accumulated = 0.0
-    for index in range(len(route) - 1):
-        start, end = route[index], route[index + 1]
-        segment_length = haversine(start, end)
-        distance, fraction = distance_to_segment_meters(point, start, end)
-        if distance < best_distance:
-            best_distance = distance
-            distance_along = accumulated + segment_length * fraction
-        accumulated += segment_length
-    return best_distance, distance_along
+    return min(route_projections(route, point), default=(math.inf, 0.0))
 
 
 async def calculate_route(
@@ -93,6 +91,7 @@ async def calculate_route(
     *,
     http: httpx.AsyncClient,
     supabase: Any | None = None,
+    include_maneuvers: bool = False,
 ) -> RouteResult:
     start = route_request.start
     destination = route_request.destination
@@ -140,6 +139,22 @@ async def calculate_route(
         if float(step.get("distance", 0)) > 1
     ]
 
+    if include_maneuvers:
+        steps = []
+        progress = 0.0
+        for leg in route.get("legs", []):
+            for step in leg.get("steps", []):
+                maneuver = step["maneuver"]
+                longitude, latitude = maneuver["location"]
+                steps.append(RouteStep(
+                    instruction=instruction(step), distance=step["distance"],
+                    duration=step["duration"], name=step.get("name"),
+                    type=maneuver["type"], modifier=maneuver.get("modifier"),
+                    index=len(steps), exit=maneuver.get("exit"), distanceAlongRoute=progress,
+                    location=Coordinates(latitude=latitude, longitude=longitude),
+                ))
+                progress += step["distance"]
+
     route_landmarks: list[tuple[float, float, RouteLandmark]] = []
     if supabase is not None:
         result = (
@@ -152,7 +167,7 @@ async def calculate_route(
             .limit(500)
             .execute()
         )
-        if result.error:
+        if getattr(result, "error", None):
             api_error("route", "supabase_reference_places_failed")
         for row in result.data or []:
             relevance = float(row.get("landmark_relevance") or 0.0)

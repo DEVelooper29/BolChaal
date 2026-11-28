@@ -12,3 +12,5 @@ __pycache__/
 .vercel/
 .DS_Store
 npm-debug.log*
+/agent/*.sqlite3*
+/agent/*.egg-info/

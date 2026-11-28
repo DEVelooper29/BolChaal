@@ -1,0 +1,44 @@
+import httpx
+import pytest
+
+from bolchaal_agent.language import LanguageModel, Settings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("primary_succeeds", [True, False])
+async def test_provider_accepts_null_slots_and_falls_back(primary_succeeds):
+    hosts = []
+
+    def reply(request):
+        hosts.append(request.url.host)
+        data = '{"action":"navigate","destination":"Market","locality":null,"candidateId":null}'
+        if request.url.host == "api.groq.com":
+            if primary_succeeds:
+                return httpx.Response(200, json={"choices": [{"message": {"content": data}}]})
+            return httpx.Response(503)
+        return httpx.Response(200, json={"message": {"content": "<think>reasoning</think>" + data}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+        model = LanguageModel(http, Settings(groq_api_key="test", ollama_base_url="http://ollama.test"))
+        intent = await model.interpret("Market", [], None, "English")
+    assert intent.destination == "Market" and intent.locality == ""
+    assert hosts == (["api.groq.com"] if primary_succeeds else ["api.groq.com", "ollama.test"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Let's head to the mall. Start here and [[1]], then [[2]].", "Let's head to the mall. Start here and turn left, then you'll reach the mall."),
+    ("First [[2]], then [[1]].", None),
+    ("Start with [[1]].", None),
+    ("[[1]], [[1]], [[2]].", None),
+])
+async def test_narration_preserves_route_cues(text, expected):
+    class Narrator(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            return schema(text=text)
+
+    async with httpx.AsyncClient() as http:
+        reply = await Narrator(http, Settings()).narrate(
+            "the mall", ["turn left", "you'll reach the mall"], "English",
+        )
+    assert reply == expected

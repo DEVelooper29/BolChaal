@@ -1,21 +1,23 @@
 # BolChaal MVP
 
-BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into an independent Next.js frontend and Python FastAPI backend.
+BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository has three services: a Next.js frontend, a FastAPI data backend, and a LangGraph navigation agent.
 
 ## Repository structure
 
 ```text
 BolChaal/
 ├── frontend/                            # Next.js UI, microphone, map, and speech playback
-├── backend/                             # FastAPI routes, integrations, and tests
+├── backend/                             # FastAPI transcription, place search, and routing
+├── agent/                               # LangGraph conversation and HTTP tools
 ├── docs/                                # Architecture and implementation documents
 ├── supabase-schema.sql                  # Fresh-install single places table
 ├── supabase-single-places-migration.sql # Existing two-table database migration
 ├── supabase-robust-search.sql           # Token-aware fuzzy search for unified places
+├── supabase-agent-search.sql           # Scored lookup for the agent
 └── supabase-seed-siddapura.sql          # Illustrative Siddapura demo data
 ```
 
-The browser calls relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
+Next.js proxies `/api/*` to FastAPI and `/agent/*` to LangGraph using server settings. The browser sends audio to transcription, then sends the editable transcript or typed text to the agent. The agent uses the backend APIs for search, routing, and landmarks.
 
 ## Data model
 
@@ -62,7 +64,8 @@ Run these files in the Supabase SQL Editor, in order:
 
 1. `supabase-schema.sql`
 2. `supabase-robust-search.sql`
-3. `supabase-seed-siddapura.sql` (optional demo records)
+3. `supabase-agent-search.sql`
+4. `supabase-seed-siddapura.sql` (optional demo records)
 
 ### Existing BolChaal project with both old tables
 
@@ -70,7 +73,10 @@ Back up the database first. Then run:
 
 1. `supabase-single-places-migration.sql` to copy old landmark records into `places`, remove the owner-entered relationship fields, and drop the old `landmarks` table.
 2. `supabase-robust-search.sql` to install the unified search RPC.
-3. `supabase-seed-siddapura.sql` only if you want the additional demo rows.
+3. `supabase-agent-search.sql`
+4. `supabase-seed-siddapura.sql` only if you want the additional demo rows.
+
+For a project already using the unified schema and robust search, apply only `supabase-agent-search.sql`. The migration adds an optional locality field. Fill it for records with a known locality so the search can filter by area.
 
 Do not run the fresh-install schema over an existing database as a substitute for the migration. The migration preserves existing place records and copies old landmark aliases into the shared `places.aliases` field. It does not geocode or validate existing coordinates.
 
@@ -108,6 +114,8 @@ SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 NOMINATIM_USER_AGENT=BolChaalPrototype/0.1 (developer contact: your-email@example.com)
 CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+NEARBY_LANDMARK_RADIUS_METERS=250
+LANDMARK_TURN_TOLERANCE_METERS=20
 ```
 
 Start the API:
@@ -118,9 +126,22 @@ python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 FastAPI is available at `http://localhost:8000`; `GET /health` returns its local health status.
 
-## 3. Set up the Next.js frontend
+## 3. Start the LangGraph agent
 
-In a second terminal:
+In a second terminal from the repository root, with uv installed:
+
+```powershell
+cd agent
+uv sync
+Copy-Item .env.example .env
+uv run uvicorn bolchaal_agent.main:app --host 127.0.0.1 --port 8001
+```
+
+Set the Groq API key in the agent's own `.env`. The default SQLite file is `agent/bolchaal.sqlite3` when the service starts from `agent/`. Use one agent worker per database. The file stores trip context and completed turn replies. Point `CHECKPOINT_PATH` at a writable local path.
+
+## 4. Set up the Next.js frontend
+
+In a third terminal:
 
 ```powershell
 cd frontend
@@ -133,11 +154,12 @@ The default `frontend/.env.local` is:
 
 ```env
 BACKEND_URL=http://127.0.0.1:8000
+AGENT_URL=http://127.0.0.1:8001
 ```
 
 Open `http://localhost:3000`. `BACKEND_URL` is read only by the Next.js server and must not be renamed to a `NEXT_PUBLIC_*` variable.
 
-## 4. Configure Ollama fallback
+## 5. Configure Ollama fallback
 
 Install Ollama, then run:
 
@@ -146,7 +168,7 @@ ollama pull qwen3:4b
 ollama serve
 ```
 
-If the machine cannot comfortably run the 4B model, select a smaller Qwen model supported by Ollama and update `OLLAMA_MODEL` in `backend/.env`.
+If the machine cannot comfortably run the 4B model, select a smaller Qwen model supported by Ollama and update `OLLAMA_MODEL` in `agent/.env`.
 
 ## API endpoints
 
@@ -157,6 +179,16 @@ If the machine cannot comfortably run the 4B model, select a smaller Qwen model 
 - `POST /api/route` — JSON start and destination coordinates
 - `POST /api/narrate` — route data and language for concise spoken directions
 
+The agent uses these backend endpoints:
+
+- `GET /api/places/search` returns scored local matches or explicitly requested external matches.
+- `POST /api/places/discover` lists up to five catalogued places within 3 km of the supplied coordinates.
+- `POST /api/places/nearby-landmarks` finds up to three references per candidate.
+- `POST /api/routes` returns driving geometry and ordered maneuvers.
+- `POST /api/routes/landmarks` locates references along the supplied route.
+
+The frontend calls `POST /agent/turn` with a UUID session ID, UUID turn ID and an event. Choices carry a choice set ID. Send the original body again to retry a timed-out turn. The agent supplies its own API docs at `http://localhost:8001/docs`.
+
 Interactive API documentation is available from FastAPI at `http://localhost:8000/docs`.
 
 ## Tests and builds
@@ -165,8 +197,12 @@ Interactive API documentation is available from FastAPI at `http://localhost:800
 cd backend
 python -m pytest -v
 
+cd ..\agent
+uv run pytest -q
+
 cd ..\frontend
 npm test
+npx tsc --noEmit
 npm run build
 ```
 
@@ -174,11 +210,11 @@ Backend tests mock external services and do not spend API credits.
 
 ## Testing from a phone
 
-Open the frontend using the computer's LAN address, for example `http://192.168.1.10:3000`. Browser microphone and geolocation access generally require HTTPS outside `localhost`, so use a trusted HTTPS development tunnel or local HTTPS setup. The phone talks to Next.js; Next.js proxies API requests to FastAPI on the computer.
+Open the frontend using the computer's LAN address, for example `http://192.168.1.10:3000`. Browser microphone and geolocation access generally require HTTPS outside `localhost`, so use a trusted HTTPS development tunnel or local HTTPS setup. The phone talks to Next.js; Next.js proxies transcription to FastAPI and navigation turns to the agent on the computer.
 
 ## Prototype limitations
 
-1. This is not production turn-by-turn navigation. Continuous GPS progress, off-route detection, rerouting, and turn timing are not implemented.
+1. This is not production turn-by-turn navigation. The conversation stays open for follow-up turns. Closing a trip automatically would require continuous GPS progress and arrival detection. The current route uses the OSRM driving profile.
 2. Browser speech synthesis depends on installed device voices; Kannada or Hindi may not be available.
 3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
 4. Public Nominatim and OSRM endpoints have usage limits and are not production infrastructure.

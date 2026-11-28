@@ -21,6 +21,12 @@ class Destination(Coordinates):
 
 
 class RouteStep(ApiModel):
+    index: int | None = None
+    exit: int | None = None
+    modifier: str | None = None
+    location: Coordinates | None = None
+    distance_along_route: float | None = Field(default=None, alias="distanceAlongRoute")
+
     instruction: str
     distance: float
     duration: float
@@ -52,6 +58,8 @@ class NarrateRequest(ApiModel):
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
     steps: list[RouteStep] = Field(default_factory=list)
     landmarks: list[RouteLandmark] = Field(default_factory=list)
+
+    landmark_reference: str | None = Field(default=None, alias="landmarkReference")
 
     @field_validator("language", mode="before")
     @classmethod

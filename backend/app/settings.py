@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     nominatim_user_agent: str = (
         "BolChaalPrototype/0.1 (developer contact: replace-contact@example.com)"
     )
+    nearby_landmark_radius_meters: float = Field(default=250, gt=0, le=5000)
+    landmark_turn_tolerance_meters: float = Field(default=20, gt=0, le=80)
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     @field_validator("cors_origins", mode="before")
