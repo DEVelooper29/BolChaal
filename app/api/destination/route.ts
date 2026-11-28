@@ -53,6 +53,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Please say the destination name.' }, { status: 400 });
   }
 
+  const relationMatch = query.match(/\b(?:opposite\s+to|opposite|beside|next\s+to|near|behind|in\s+front\s+of|adjacent\s+to)\b/i);
+  const hasRelationship = Boolean(relationMatch);
+  const relationIndex = relationMatch?.index ?? -1;
+  const placeQuery = hasRelationship ? query.slice(0, relationIndex).trim() : query;
+  const landmarkQuery = hasRelationship
+    ? query.slice(relationIndex + (relationMatch?.[0].length || 0)).trim()
+    : query;
+
   apiLog('destination', 'request_started', {
     queryCharacters: query.length,
     localityCharacters: locality.length,
@@ -66,12 +74,12 @@ export async function GET(request: NextRequest) {
     // because landmark names may also appear as context in a spoken request.
     const [placesResult, landmarksResult] = await Promise.all([
       supabase.rpc('search_places', {
-        search_text: query,
+        search_text: placeQuery || query,
         min_score: 0.55,
         result_limit: 8
       }),
       supabase.rpc('search_landmarks', {
-        search_text: query,
+        search_text: landmarkQuery || query,
         min_score: 0.55,
         result_limit: 8
       })
@@ -85,17 +93,21 @@ export async function GET(request: NextRequest) {
         landmarksError: Boolean(landmarksResult.error)
       });
       return NextResponse.json({
-        error: 'Supabase search failed. Check that the schema and search_landmarks SQL function have been applied.',
+        error: 'Supabase search failed. Check that the schema and fuzzy search SQL functions have been applied.',
         details
       }, { status: 500 });
     }
 
     const places = (placesResult.data || []) as FuzzyPlaceMatch[];
     const landmarks = (landmarksResult.data || []) as FuzzyMatch[];
-    const fuzzyPlaceCount = places.length;
+    const requestedLandmarkIds = new Set(landmarks.map((landmark) => landmark.id));
+    const matchedPlaces = hasRelationship && landmarks.length > 0
+      ? places.filter((place) => !place.landmark_id || requestedLandmarkIds.has(place.landmark_id))
+      : places;
+    const fuzzyPlaceCount = matchedPlaces.length;
     const fuzzyLandmarkCount = landmarks.length;
 
-    for (const p of places) {
+    for (const p of matchedPlaces) {
       let landmarkReference: string | undefined;
       if (p.landmark_id) {
         const { data, error } = await supabase
@@ -124,15 +136,17 @@ export async function GET(request: NextRequest) {
 
     // A registered business is the intended destination when one matches;
     // use landmark candidates only when no business matched.
-    if (places.length === 0) for (const landmark of landmarks) {
-      localResults.push({
-        id: landmark.id,
-        name: landmark.name,
-        latitude: landmark.latitude,
-        longitude: landmark.longitude,
-        source: 'bolchaal',
-        category: landmark.category || undefined
-      });
+    if (matchedPlaces.length === 0 && !hasRelationship) {
+      for (const landmark of landmarks) {
+        localResults.push({
+          id: landmark.id,
+          name: landmark.name,
+          latitude: landmark.latitude,
+          longitude: landmark.longitude,
+          source: 'bolchaal',
+          category: landmark.category || undefined
+        });
+      }
     }
   } else if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
     apiError('destination', 'supabase_client_unavailable', {
@@ -156,7 +170,7 @@ export async function GET(request: NextRequest) {
 
   // Public Nominatim is a prototype fallback, not a high-volume production geocoder.
   const params = new URLSearchParams({
-    q: `${query}, ${locality}, India`,
+    q: `${placeQuery || query}, ${locality}, India`,
     format: 'jsonv2',
     addressdetails: '1',
     limit: '5',
