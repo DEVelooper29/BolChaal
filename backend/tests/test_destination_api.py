@@ -80,6 +80,8 @@ def test_command_prefixes_and_common_variants_are_normalized() -> None:
     assert normalize_destination_query(
         "Show me Shree Hanuman Temple"
     ) == "sri hanuman temple"
+    assert normalize_destination_query("me to cubban park") == "cubban park"
+    assert normalize_destination_query("to cubbon park") == "cubbon park"
 
 
 def test_rank_matches_selects_a_clear_high_confidence_winner() -> None:
@@ -122,6 +124,35 @@ def test_rank_matches_auto_selects_a_high_confidence_single_match() -> None:
 
     assert [item["id"] for item in ranked] == ["exact"]
 
+
+
+def test_partial_voice_prefix_uses_local_place_match_without_external_fallback() -> None:
+    http = FakeHTTP(FakeResponse(payload=[]))
+    supabase = FakeSupabase(
+        places=[
+            {
+                "id": "cubbon-park",
+                "name": "Cubbon Park",
+                "category": "park",
+                "description": "Demo long-route destination",
+                "latitude": 12.97417,
+                "longitude": 77.59342,
+                "landmark_relevance": 1.0,
+                "match_score": 0.93,
+                "match_type": "fuzzy_name",
+            }
+        ]
+    )
+
+    response = client_with(http=http, supabase=supabase).get(
+        "/api/destination", params={"q": "me to cubban park"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "bolchaal"
+    assert response.json()["results"][0]["name"] == "Cubbon Park"
+    assert supabase.rpc_calls[0][1]["search_text"] == "cubban park"
+    assert http.calls == []
 
 def test_destination_uses_only_the_unified_places_rpc() -> None:
     supabase = FakeSupabase(
