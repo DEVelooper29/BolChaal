@@ -11,7 +11,7 @@ from ..settings import get_settings
 
 
 COMMAND_PATTERN = re.compile(
-    r"\b(?:please|can you take me to|could you take me to|take me to|take us to|"
+    r"\b(?:can you|could you|please|show me|find me|take me to|take us to|"
     r"navigate me to|navigate to|directions to|route to|how do i get to|"
     r"i need directions to|get me to|i want to go to|find|search for|go to)\b",
     re.IGNORECASE,
@@ -22,11 +22,10 @@ RELATION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# SQL applies the same canonical forms before calculating token similarity.
-# Keep this list intentionally small: these are spelling/format variants,
-# not guesses about what the user meant.
-BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]+(stop|stand)\b", re.IGNORECASE)
-SHRI_PATTERN = re.compile(r"\bshri\b", re.IGNORECASE)
+# Canonicalize common ASR and spoken-name variants before lookup.
+BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]+(?:stop|stand|station)\b", re.IGNORECASE)
+SHRI_PATTERN = re.compile(r"\b(?:shri|shree)\b", re.IGNORECASE)
+FILLER_PATTERN = re.compile(r"\b(?:the|a|an)\b", re.IGNORECASE)
 
 MIN_MATCH_SCORE = 0.62
 AUTO_SELECT_SCORE = 0.84
@@ -45,45 +44,47 @@ def normalize_destination_query(value: str) -> str:
     normalized = re.sub(r"""[.,!?;:()\[\]{}"'’]""", " ", normalized)
     normalized = COMMAND_PATTERN.sub(" ", normalized)
     normalized = SHRI_PATTERN.sub("sri", normalized)
-    normalized = BUS_STOP_PATTERN.sub(
-        lambda match: f"bus{match.group(1).lower()}",
-        normalized,
-    )
+    normalized = BUS_STOP_PATTERN.sub("busstop", normalized)
+    normalized = FILLER_PATTERN.sub(" ", normalized)
     return re.sub(r"\s+", " ", normalized).strip()
 
 
 def _rank_matches(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Drop weak matches and retain multiple candidates only when the scores are close."""
+    """Drop weak matches and avoid auto-selecting a mediocre single match."""
     candidates = [
         row
         for row in (rows or [])
-        if float(row.get("match_score", 1.0)) >= MIN_MATCH_SCORE
+        if float(row.get("match_score", 0.0)) >= MIN_MATCH_SCORE
     ]
     candidates.sort(
-        key=lambda row: float(row.get("match_score", 1.0)),
+        key=lambda row: float(row.get("match_score", 0.0)),
         reverse=True,
     )
     if not candidates:
         return []
 
+    top_score = float(candidates[0].get("match_score", 0.0))
     if len(candidates) == 1:
-        return candidates
+        return candidates if top_score >= AUTO_SELECT_SCORE else []
 
-    top_score = float(candidates[0].get("match_score", 1.0))
-    second_score = float(candidates[1].get("match_score", 1.0))
+    second_score = float(candidates[1].get("match_score", 0.0))
     score_gap = top_score - second_score
 
-    # Only auto-select a clear, high-confidence winner. Otherwise the existing
-    # frontend's multi-result flow asks the user to disambiguate.
+    # A strong, clearly separated result can be selected automatically.
     if top_score >= AUTO_SELECT_SCORE and score_gap >= AUTO_SELECT_MARGIN:
         return candidates[:1]
 
+    # Close candidates must be presented together so the user can clarify.
     close_candidates = [
         row
         for row in candidates
-        if top_score - float(row.get("match_score", 1.0)) < AUTO_SELECT_MARGIN
+        if top_score - float(row.get("match_score", 0.0)) < AUTO_SELECT_MARGIN
     ]
-    return close_candidates[:MAX_AMBIGUOUS_RESULTS] or candidates[:1]
+    if len(close_candidates) >= 2:
+        return close_candidates[:MAX_AMBIGUOUS_RESULTS]
+
+    # A weak or medium-confidence single candidate must not trigger navigation.
+    return candidates[:1] if top_score >= AUTO_SELECT_SCORE else []
 
 
 def _execute(query: Any) -> Any:
