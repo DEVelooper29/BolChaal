@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
         .limit(8),
       supabase.rpc('search_landmarks', {
         search_text: query,
-        min_score: 0.42,
+        min_score: 0.55,
         result_limit: 8
       })
     ]);
