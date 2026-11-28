@@ -68,6 +68,8 @@ export async function GET(request: NextRequest) {
   });
 
   const localResults: Destination[] = [];
+  let fuzzyPlaceCount = 0;
+  let fuzzyLandmarkCount = 0;
 
   if (supabase) {
     // Search businesses and landmarks independently. Prefer a matching business
@@ -104,8 +106,8 @@ export async function GET(request: NextRequest) {
     const matchedPlaces = hasRelationship && landmarks.length > 0
       ? places.filter((place) => !place.landmark_id || requestedLandmarkIds.has(place.landmark_id))
       : places;
-    const fuzzyPlaceCount = matchedPlaces.length;
-    const fuzzyLandmarkCount = landmarks.length;
+    fuzzyPlaceCount = matchedPlaces.length;
+    fuzzyLandmarkCount = landmarks.length;
 
     for (const p of matchedPlaces) {
       let landmarkReference: string | undefined;
