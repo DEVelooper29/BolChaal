@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .errors import register_error_handlers
 from .routers.language import router as language_router
+from .routers.navigation import router as navigation_router
 from .routers.speech import router as speech_router
 from .settings import get_settings
 
@@ -20,6 +21,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from groq import AsyncGroq
 
             app.state.groq = AsyncGroq(api_key=settings.groq_api_key.get_secret_value())
+        if (
+            not hasattr(app.state, "supabase")
+            and settings.supabase_url
+            and settings.supabase_anon_key
+        ):
+            from supabase import create_client
+
+            app.state.supabase = create_client(
+                settings.supabase_url,
+                settings.supabase_anon_key.get_secret_value(),
+            )
         yield
 
 
@@ -35,6 +47,7 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(application)
     application.include_router(language_router)
+    application.include_router(navigation_router)
     application.include_router(speech_router)
 
     @application.get("/health")
