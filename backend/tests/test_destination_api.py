@@ -91,6 +91,12 @@ def test_command_prefixes_and_common_variants_are_normalized() -> None:
     assert normalize_destination_query(
         "Can you take me to City Market?"
     ) == "city market"
+    assert normalize_destination_query(
+        "Please take me to the Siddharpura bus stand"
+    ) == "siddharpura busstop"
+    assert normalize_destination_query(
+        "Show me Shree Hanuman Temple"
+    ) == "sri hanuman temple"
 
 
 def test_rank_matches_selects_a_clear_high_confidence_winner() -> None:
@@ -118,6 +124,21 @@ def test_rank_matches_discards_low_confidence_candidates() -> None:
         {"id": "weak", "match_score": 0.49},
         {"id": "also-weak", "match_score": 0.55},
     ]) == []
+
+
+
+def test_rank_matches_does_not_auto_select_a_mediocre_single_match() -> None:
+    assert _rank_matches([
+        {"id": "possible-but-uncertain", "match_score": 0.76},
+    ]) == []
+
+
+def test_rank_matches_auto_selects_a_high_confidence_single_match() -> None:
+    ranked = _rank_matches([
+        {"id": "exact", "match_score": 0.99},
+    ])
+
+    assert [item["id"] for item in ranked] == ["exact"]
 
 
 def test_places_and_landmarks_are_compared_by_score() -> None:
