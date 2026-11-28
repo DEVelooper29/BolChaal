@@ -6,7 +6,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 
 CREATE OR REPLACE FUNCTION public.search_landmarks(
   search_text TEXT,
-  min_score REAL DEFAULT 0.42,
+  min_score REAL DEFAULT 0.55,
   result_limit INTEGER DEFAULT 5
 )
 RETURNS TABLE (
@@ -31,7 +31,7 @@ AS $$
     ) AS raw_text
   ),
   cleaned_input AS (
-    SELECT REGEXP_REPLACE(raw_text, '\\s+', ' ', 'g') AS query
+    SELECT REGEXP_REPLACE(raw_text, '[[:space:]]+', ' ', 'g') AS query
     FROM normalized_input
   ),
   candidates AS (
