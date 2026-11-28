@@ -1,134 +1,144 @@
-<<<<<<< HEAD
 # BolChaal MVP
 
-A responsive, voice-first navigation web prototype for Siddapura, Bengaluru.
+BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into an independent Next.js frontend and Python FastAPI backend.
 
-## Included in this prototype
+## Repository structure
 
-- Next.js responsive web UI for laptop and mobile browsers.
-- Browser microphone capture using `MediaRecorder`.
-- Groq Whisper speech-to-text endpoint.
-- Groq-first intent extraction and route narration, with local Qwen through Ollama as fallback.
-- Supabase-first place/landmark lookup.
-- OpenStreetMap Nominatim fallback when Supabase has no match.
-- OSRM route calculation and basic route-nearby landmark enrichment.
-- Map display with Leaflet and OpenStreetMap tiles.
-- Browser speech synthesis for spoken response (voice availability depends on device/browser).
-- Only two database tables: `landmarks` and `places`. No auth or profile tables.
+```text
+BolChaal/
+├── frontend/                  # Next.js UI, microphone, map, and speech playback
+├── backend/                   # FastAPI routes, integrations, and tests
+├── docs/                      # Architecture and implementation documents
+├── supabase-schema.sql        # Landmarks and places schema
+└── supabase-fuzzy-search.sql  # Search functions used by FastAPI
+```
 
-## Important prototype limitations
+The browser continues to call relative `/api/*` URLs. Next.js rewrites those requests to FastAPI using the server-only `BACKEND_URL` setting, so API credentials never enter the frontend bundle.
 
-1. This is a first runnable MVP, not production-ready turn-by-turn navigation. It calculates a route and speaks an initial summary; continuous GPS progress, off-route detection, rerouting, turn-by-turn timing, and robust voice interruption are not implemented yet.
-2. Browser speech synthesis may not have a Kannada voice installed. A dedicated Indic-TTS service/model still needs to be installed and integrated for consistent Kannada/Hindi output.
-3. Groq handles transcription and text generation when available. When Groq is rate-limited, out of quota, unavailable, or returns unusable output, intent extraction and narration fall back to Ollama.
-4. Ollama must be running on the same machine/network environment as the Next.js backend. A publicly deployed Next.js server cannot access your personal laptop's `localhost`.
-5. Public Nominatim and OSRM demo endpoints have usage policies and are not unlimited production services. For real public use, host or choose suitable geocoding/routing services.
-6. Public read-only Supabase policies are used for the prototype. Do not add public write permissions for business registration without abuse protection and validation.
-7. The app asks users to stop recording manually. Automatic voice activity detection and always-on listening are intentionally deferred.
+## Features
+
+- Browser microphone capture with `MediaRecorder`
+- Groq Whisper speech-to-text
+- Groq-first intent extraction and narration with Ollama/Qwen fallback
+- Supabase-first business and landmark lookup
+- OpenStreetMap Nominatim search fallback
+- OSRM route calculation and nearby-landmark enrichment
+- Leaflet map with OpenStreetMap tiles
+- Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
 
 ## Requirements
 
+- Python 3.11+
 - Node.js 20.9+ (Node.js 22 LTS recommended)
 - npm
-- Supabase project
-- Groq API key
-- Ollama installed locally
+- A Supabase project
+- A Groq API key
+- Ollama with a Qwen model for local LLM fallback
 
-## 1. Install dependencies
+## 1. Configure Supabase
 
-```bash
-npm install
+Create a Supabase project and run these files in its SQL Editor, in order:
+
+1. `supabase-schema.sql`
+2. `supabase-fuzzy-search.sql`
+
+The prototype uses only the `landmarks` and `places` tables. Its public client is read-only; do not add public write policies without validation and abuse protection.
+
+## 2. Set up the FastAPI backend
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[test]"
+Copy-Item .env.example .env
 ```
 
-## 2. Configure Supabase
-
-1. Create a Supabase project.
-2. Open **SQL Editor** and run `supabase-schema.sql`.
-   If the schema was already applied, run this grant in SQL Editor so the app's public read-only API can search the tables:
-
-   ```sql
-   grant usage on schema public to anon, authenticated;
-   grant select on table public.landmarks, public.places to anon, authenticated;
-   ```
-
-3. Add a few real landmarks in Siddapura to `landmarks` and a few known businesses to `places`.
-4. Copy the Project URL and anon/public key from Project Settings → API.
-
-Example seed (replace coordinates with verified coordinates; do not use these as real navigation data):
-
-```sql
-insert into public.landmarks (name, aliases, category, latitude, longitude)
-values ('Example Temple', array['Local Temple Name'], 'temple', 12.9352, 77.6101);
-```
-
-## 3. Configure Groq
-
-1. Create an API key in the Groq console.
-2. Copy `.env.example` to `.env.local`.
-3. Set `GROQ_API_KEY`.
-
-## 4. Install and start Qwen locally
-
-Install Ollama from https://ollama.com/download, then run:
-
-```bash
-ollama pull qwen3:4b
-ollama serve
-```
-
-In another terminal, verify the model:
-
-```bash
-ollama run qwen3:4b
-```
-
-If your hardware cannot comfortably run 4B, try a smaller Qwen model supported by Ollama and update `OLLAMA_MODEL` in `.env.local`.
-
-## 5. Environment file
-
-Copy `.env.example` to `.env.local` and fill in:
+Fill in `backend/.env`:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 GROQ_API_KEY=gsk_your_key_here
 GROQ_LLM_MODEL=openai/gpt-oss-20b
 GROQ_STT_MODEL=whisper-large-v3-turbo
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen3:4b
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 NOMINATIM_USER_AGENT=BolChaalPrototype/0.1 (developer contact: your-email@example.com)
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
 
-Never expose a Groq key or Supabase service-role key through a `NEXT_PUBLIC_` variable. This project does not need the Supabase service-role key.
+Start the API:
 
-## 6. Run the web app
+```powershell
+python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
 
-```bash
+FastAPI is available at `http://localhost:8000`; `GET /health` returns its local health status.
+
+## 3. Set up the Next.js frontend
+
+In a second terminal:
+
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000.
+The default `frontend/.env.local` is:
 
-### Test from a phone on the same Wi-Fi
+```env
+BACKEND_URL=http://127.0.0.1:8000
+```
 
-- Find your laptop's local IP address (for example, `192.168.1.10`).
-- Open `http://192.168.1.10:3000` on the phone.
-- Browser microphone and geolocation permissions generally require a secure context (HTTPS), with localhost treated specially. A plain LAN HTTP address may block microphone/location access. Use a trusted HTTPS development tunnel or local HTTPS setup for phone testing.
-- The phone's requests reach the Next.js backend on the laptop. Ollama remains on the laptop.
+Open `http://localhost:3000`. `BACKEND_URL` is read only by the Next.js server and must not be renamed to a `NEXT_PUBLIC_*` variable.
+
+## 4. Configure Ollama fallback
+
+Install Ollama, then run:
+
+```powershell
+ollama pull qwen3:4b
+ollama serve
+```
+
+If the machine cannot comfortably run the 4B model, select a smaller Qwen model supported by Ollama and update `OLLAMA_MODEL` in `backend/.env`.
 
 ## API endpoints
 
-- `POST /api/transcribe` — multipart form with `audio` and optional `language`.
-- `POST /api/understand` — JSON `{ "text": "...", "previousDestination": "..." }`.
-- `GET /api/destination?q=...&locality=...` — searches Supabase, then Nominatim.
-- `POST /api/narrate` — JSON route summary; asks local Qwen to verbalize verified route data in the selected language.
-- `POST /api/route` — JSON `{ "start": {"latitude": ..., "longitude": ...}, "destination": {"latitude": ..., "longitude": ...} }`.
+- `GET /health` — dependency-free backend health check
+- `POST /api/transcribe` — multipart form with `audio` and optional `language`
+- `POST /api/understand` — JSON `{ "text": "...", "previousDestination": "..." }`
+- `GET /api/destination?q=...&locality=...` — Supabase search with Nominatim fallback
+- `POST /api/route` — JSON start and destination coordinates
+- `POST /api/narrate` — route data and language for concise spoken directions
 
-## Next implementation milestones
+Interactive API documentation is available from FastAPI at `http://localhost:8000/docs`.
 
-1. Add continuous GPS tracking and route-progress matching.
-2. Add safe disambiguation flow for multiple destination matches (voice question + spoken choice selection).
-3. Integrate a local/hosted Indic-TTS endpoint for consistent Kannada and Hindi voices.
-4. Add voice-based business registration with server-side validation and protected write access.
-5. Improve destination lookup with aliases, category filters, and geospatial locality constraints.
-6. Replace public demo routing/geocoding endpoints before public launch.
+## Tests and builds
+
+```powershell
+cd backend
+python -m pytest -v
+
+cd ..\frontend
+npm test
+npm run build
+```
+
+Backend tests mock external services and do not spend API credits.
+
+## Testing from a phone
+
+Open the frontend using the computer's LAN address, for example `http://192.168.1.10:3000`. Browser microphone and geolocation access generally require HTTPS outside `localhost`, so use a trusted HTTPS development tunnel or local HTTPS setup. The phone talks to Next.js; Next.js proxies API requests to FastAPI on the computer.
+
+## Prototype limitations
+
+1. This is not production turn-by-turn navigation. Continuous GPS progress, off-route detection, rerouting, and turn timing are not implemented.
+2. Browser speech synthesis depends on installed device voices; Kannada or Hindi may not be available.
+3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
+4. Public Nominatim and OSRM endpoints have usage limits and are not production infrastructure.
+5. Destination ambiguity asks the user to clarify rather than choosing silently.
+6. Automatic voice activity detection and always-on listening are intentionally deferred.
