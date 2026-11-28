@@ -140,7 +140,7 @@ async def calculate_route(
         if float(step.get("distance", 0)) > 1
     ]
 
-    route_landmarks: list[tuple[float, RouteLandmark]] = []
+    route_landmarks: list[tuple[float, float, RouteLandmark]] = []
     if supabase is not None:
         result = (
             supabase.table("places")
@@ -166,9 +166,16 @@ async def calculate_route(
                 ),
             )
             if distance_from <= MAX_REFERENCE_DISTANCE_METERS:
+                # Relevance is the prominence weight; proximity breaks ties and
+                # favours reference points that are close to the route line.
+                proximity_score = 1.0 - (
+                    distance_from / MAX_REFERENCE_DISTANCE_METERS
+                )
+                priority_score = 0.70 * relevance + 0.30 * proximity_score
                 route_landmarks.append(
                     (
-                        distance_from,
+                        priority_score,
+                        distance_along,
                         RouteLandmark(
                             name=str(row["name"]),
                             category=row.get("category"),
@@ -177,11 +184,14 @@ async def calculate_route(
                         ),
                     )
                 )
+    selected_landmarks = sorted(
+        route_landmarks, key=lambda item: item[0], reverse=True
+    )[:MAX_ROUTE_LANDMARKS]
     ordered_landmarks = [
         landmark
-        for _, landmark in sorted(
-            route_landmarks, key=lambda item: item[1].distance_along_route
-        )[:MAX_ROUTE_LANDMARKS]
+        for _, _, landmark in sorted(
+            selected_landmarks, key=lambda item: item[1]
+        )
     ]
     return RouteResult(
         distanceMeters=float(route["distance"]),
