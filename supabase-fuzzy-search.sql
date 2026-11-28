@@ -1,6 +1,7 @@
 -- BolChaal: typo-tolerant landmark search.
 -- Run this once in the Supabase SQL Editor after applying supabase-schema.sql.
 
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 
 CREATE OR REPLACE FUNCTION public.search_landmarks(
@@ -55,8 +56,8 @@ AS $$
       CASE
         WHEN LOWER(TRIM(c.candidate_text)) = q.query THEN 1.0::REAL
         ELSE GREATEST(
-          extensions.similarity(LOWER(c.candidate_text), q.query),
-          extensions.word_similarity(q.query, LOWER(c.candidate_text))
+          similarity(LOWER(c.candidate_text), q.query),
+          word_similarity(q.query, LOWER(c.candidate_text))
         )
       END AS score
     FROM candidates AS c
