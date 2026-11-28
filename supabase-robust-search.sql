@@ -27,12 +27,12 @@ AS $normalize$
             ' ',
             'g'
           ),
-          '\\mshri\\M',
+          '\mshri\M',
           'sri',
           'gi'
         ),
-        '\\mbus[[:space:]]+(stop|stand)\\M',
-        'bus\\1',
+        '\mbus[[:space:]]+(stop|stand)\M',
+        'bus\1',
         'gi'
       ),
       '[[:space:]]+',
