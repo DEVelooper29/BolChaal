@@ -1,0 +1,104 @@
+import logging
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.settings import get_settings
+
+
+class FakeTranscriptions:
+    def __init__(self, result: str | Exception) -> None:
+        self.result = result
+        self.calls: list[dict[str, object]] = []
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return SimpleNamespace(text=self.result)
+
+
+class FakeGroq:
+    def __init__(self, result: str | Exception) -> None:
+        self.transcriptions = FakeTranscriptions(result)
+        self.audio = SimpleNamespace(transcriptions=self.transcriptions)
+
+
+def make_client(monkeypatch, result: str | Exception = "turn left"):
+    fake = FakeGroq(result)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    get_settings.cache_clear()
+    application = create_app()
+    application.state.groq = fake
+    return TestClient(application), fake
+
+
+def test_missing_audio_part_returns_error(monkeypatch) -> None:
+    client, _ = make_client(monkeypatch)
+
+    response = client.post("/api/transcribe", data={"language": "en"})
+
+    assert response.status_code == 400
+    assert set(response.json()) == {"error"}
+    assert "audio" in response.json()["error"].lower()
+
+
+def test_empty_audio_is_rejected(monkeypatch) -> None:
+    client, fake = make_client(monkeypatch)
+
+    response = client.post(
+        "/api/transcribe", files={"audio": ("empty.webm", b"", "audio/webm")}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "Audio file must not be empty."}
+    assert fake.transcriptions.calls == []
+
+
+def test_oversized_audio_is_rejected(monkeypatch) -> None:
+    client, fake = make_client(monkeypatch)
+
+    response = client.post(
+        "/api/transcribe",
+        files={"audio": ("large.webm", b"x" * (25 * 1024 * 1024 + 1), "audio/webm")},
+    )
+
+    assert response.status_code == 413
+    assert "25 MB" in response.json()["error"]
+    assert fake.transcriptions.calls == []
+
+
+def test_successful_transcription_passes_language_and_named_file(
+    monkeypatch, caplog
+) -> None:
+    client, fake = make_client(monkeypatch, "private transcript")
+    audio = b"private-audio-bytes"
+
+    with caplog.at_level(logging.INFO):
+        response = client.post(
+            "/api/transcribe",
+            data={"language": "kn"},
+            files={"audio": ("voice.webm", audio, "audio/webm")},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"text": "private transcript"}
+    call = fake.transcriptions.calls[0]
+    assert call["language"] == "kn"
+    assert call["model"] == "whisper-large-v3-turbo"
+    assert call["file"][0] == "voice.webm"
+    assert call["file"][1] == audio
+    assert "private-audio-bytes" not in caplog.text
+    assert "private transcript" not in caplog.text
+
+
+def test_transcription_provider_failure_returns_gateway_error(monkeypatch) -> None:
+    client, _ = make_client(monkeypatch, RuntimeError("provider unavailable"))
+
+    response = client.post(
+        "/api/transcribe", files={"audio": ("voice.webm", b"audio", "audio/webm")}
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {"error": "Speech transcription service is unavailable."}
