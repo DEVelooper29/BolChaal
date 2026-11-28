@@ -26,7 +26,7 @@ RETURNS TABLE (
 LANGUAGE SQL
 STABLE
 SET search_path = public, extensions
-AS $
+AS $places$
   WITH normalized_input AS (
     SELECT REGEXP_REPLACE(
       LOWER(TRIM(COALESCE(search_text, ''))),
@@ -71,7 +71,7 @@ AS $
   WHERE s.score >= GREATEST(0, LEAST(min_score, 1))
   ORDER BY s.score DESC
   LIMIT GREATEST(1, LEAST(result_limit, 20));
-$;
+$places$;
 
 GRANT EXECUTE ON FUNCTION public.search_places(TEXT, REAL, INTEGER)
 TO anon, authenticated;
