@@ -141,20 +141,32 @@ async def calculate_route(
     ]
 
     route_landmarks: list[tuple[float, float, RouteLandmark]] = []
+    reference_rows: list[dict[str, Any]] = []
     if supabase is not None:
-        result = (
-            supabase.table("places")
-            .select(
-                "id,name,category,latitude,longitude,landmark_relevance,is_active"
+        try:
+            result = (
+                supabase.table("places")
+                .select(
+                    "id,name,category,latitude,longitude,landmark_relevance,is_active"
+                )
+                .eq("is_active", True)
+                .gte("landmark_relevance", MIN_LANDMARK_RELEVANCE)
+                .limit(500)
+                .execute()
             )
-            .eq("is_active", True)
-            .gte("landmark_relevance", MIN_LANDMARK_RELEVANCE)
-            .limit(500)
-            .execute()
-        )
-        if result.error:
-            api_error("route", "supabase_reference_places_failed")
-        for row in result.data or []:
+            # Successful Supabase Python responses expose .data. Query failures
+            # raise an exception from execute() rather than returning .error.
+            reference_rows = result.data or []
+        except Exception as exc:
+            # Route references are enrichment only; keep the route usable even
+            # when the optional landmark query fails.
+            api_error(
+                "route",
+                "supabase_reference_places_failed",
+                error_type=type(exc).__name__,
+            )
+
+    for row in reference_rows:
             relevance = float(row.get("landmark_relevance") or 0.0)
             if relevance < MIN_LANDMARK_RELEVANCE:
                 continue
