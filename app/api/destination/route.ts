@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
 
     const places = placesResult.data || [];
     const landmarks = (landmarksResult.data || []) as FuzzyMatch[];
+    const fuzzyLandmarkCount = landmarks.length;
 
     for (const p of places) {
       let landmarkReference: string | undefined;
@@ -133,7 +134,7 @@ export async function GET(request: NextRequest) {
     apiLog('destination', 'completed', {
       source: 'bolchaal',
       resultCount: localResults.length,
-      fuzzyLandmarkCount: supabase ? localResults.length : 0,
+      fuzzyLandmarkCount,
       durationMs: Date.now() - startedAt
     });
     return NextResponse.json({ results: localResults, source: 'bolchaal' });
