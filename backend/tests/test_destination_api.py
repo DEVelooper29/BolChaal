@@ -31,10 +31,15 @@ class FakeHTTP:
 
 class FakeQuery:
     def __init__(self, data=None, error=None) -> None:
-        self.result = SimpleNamespace(data=data, error=error)
+        self.data = data
+        self.error = error
 
     def execute(self):
-        return self.result
+        if self.error is not None:
+            raise RuntimeError("simulated Supabase RPC failure")
+        # Mirror the current Supabase Python client's successful response shape:
+        # .data is available, while .error is not.
+        return SimpleNamespace(data=self.data)
 
 
 class FakeSupabase:

@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from ..errors import ApiError
+from ..logging import api_error
 from ..models import Destination
 from ..settings import get_settings
 
@@ -92,22 +93,30 @@ async def search_destinations(
     supabase: Any | None = None,
 ) -> DestinationSearchResult:
     if supabase is not None:
-        places_result = _execute(
-            supabase.rpc(
-                "search_places",
-                {
-                    "search_text": query,
-                    "min_score": 0.50,
-                    "result_limit": 8,
-                },
+        try:
+            places_result = _execute(
+                supabase.rpc(
+                    "search_places",
+                    {
+                        "search_text": query,
+                        "min_score": 0.50,
+                        "result_limit": 8,
+                    },
+                )
             )
-        )
-        if places_result.error:
+        except Exception as exc:
+            # Supabase Python/PostgREST raises APIError from execute(); successful
+            # response objects expose .data and do not have an .error attribute.
+            api_error(
+                "destination",
+                "supabase_place_search_failed",
+                error_type=type(exc).__name__,
+            )
             raise ApiError(
                 500,
-                "Supabase place search failed. Check that the unified places schema "
-                "and robust search SQL have been applied.",
-            )
+                "Supabase place search failed. Check the Supabase connection and "
+                "that the unified places schema and robust search SQL have been applied.",
+            ) from exc
 
         selected = _rank_matches(places_result.data or [])
         if selected:
