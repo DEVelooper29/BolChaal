@@ -1,21 +1,13 @@
 export type Coordinates = { latitude: number; longitude: number };
-export type Landmark = {
-  id: string;
-  name: string;
-  aliases: string[] | null;
-  category: string | null;
-  latitude: number;
-  longitude: number;
-  is_active: boolean;
-};
 export type Place = {
   id: string;
   name: string;
+  aliases: string[];
+  category: string;
   description: string | null;
   latitude: number;
   longitude: number;
-  landmark_id: string | null;
-  landmark_relation: string | null;
+  landmark_relevance: number;
   is_active: boolean;
 };
 export type Destination = {
@@ -26,7 +18,6 @@ export type Destination = {
   source: 'bolchaal' | 'openstreetmap';
   category?: string;
   address?: string;
-  landmarkReference?: string;
 };
 export type RouteStep = {
   instruction: string;
@@ -35,4 +26,9 @@ export type RouteStep = {
   name?: string;
   type?: string;
 };
-export type RouteLandmark = { name: string; category: string | null; distanceAlongRoute: number; side: string };
+export type RouteLandmark = {
+  name: string;
+  category: string | null;
+  distanceAlongRoute: number;
+  side: string;
+};
