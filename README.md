@@ -41,8 +41,9 @@ Create a Supabase project and run these files in its SQL Editor, in order:
 
 1. `supabase-schema.sql`
 2. `supabase-fuzzy-search.sql`
+3. `supabase-robust-search.sql` (the latest search improvement; also safe to run again)
 
-The prototype uses only the `landmarks` and `places` tables. Its public client is read-only; do not add public write policies without validation and abuse protection.
+The prototype uses only the `landmarks` and `places` tables. The latest search migration adds an optional `aliases` array to `places`, so business names can store common local spellings and speech-to-text variants. Its public client is read-only; do not add public write policies without validation and abuse protection.
 
 ## 2. Set up the FastAPI backend
 
