@@ -16,6 +16,18 @@ function normalizeDestinationQuery(value: string): string {
     .trim();
 }
 
+type FuzzyPlaceMatch = {
+  id: string;
+  name: string;
+  description: string | null;
+  latitude: number;
+  longitude: number;
+  landmark_id: string | null;
+  landmark_relation: string | null;
+  match_score: number;
+  match_type: string;
+};
+
 type FuzzyMatch = {
   id: string;
   name: string;
@@ -50,16 +62,14 @@ export async function GET(request: NextRequest) {
   const localResults: Destination[] = [];
 
   if (supabase) {
-    // Fuzzy-match curated landmarks and aliases in Postgres.
-    // Places retain a substring lookup for now; a separate place RPC can be added
-    // once the landmark matching behavior has been calibrated against real transcripts.
+    // Search businesses and landmarks independently. Prefer a matching business
+    // because landmark names may also appear as context in a spoken request.
     const [placesResult, landmarksResult] = await Promise.all([
-      supabase
-        .from('places')
-        .select('id,name,description,latitude,longitude,landmark_id,landmark_relation,is_active')
-        .eq('is_active', true)
-        .ilike('name', `%${query}%`)
-        .limit(8),
+      supabase.rpc('search_places', {
+        search_text: query,
+        min_score: 0.55,
+        result_limit: 8
+      }),
       supabase.rpc('search_landmarks', {
         search_text: query,
         min_score: 0.55,
@@ -80,8 +90,9 @@ export async function GET(request: NextRequest) {
       }, { status: 500 });
     }
 
-    const places = placesResult.data || [];
+    const places = (placesResult.data || []) as FuzzyPlaceMatch[];
     const landmarks = (landmarksResult.data || []) as FuzzyMatch[];
+    const fuzzyPlaceCount = places.length;
     const fuzzyLandmarkCount = landmarks.length;
 
     for (const p of places) {
@@ -111,7 +122,9 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    for (const landmark of landmarks) {
+    // A registered business is the intended destination when one matches;
+    // use landmark candidates only when no business matched.
+    if (places.length === 0) for (const landmark of landmarks) {
       localResults.push({
         id: landmark.id,
         name: landmark.name,
@@ -134,7 +147,8 @@ export async function GET(request: NextRequest) {
     apiLog('destination', 'completed', {
       source: 'bolchaal',
       resultCount: localResults.length,
-      fuzzyLandmarkCount,
+      fuzzyPlaceCount,
+      fuzzyLandmarkCount: fuzzyPlaceCount > 0 ? 0 : fuzzyLandmarkCount,
       durationMs: Date.now() - startedAt
     });
     return NextResponse.json({ results: localResults, source: 'bolchaal' });
