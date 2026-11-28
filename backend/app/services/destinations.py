@@ -11,23 +11,22 @@ from ..settings import get_settings
 
 
 COMMAND_PATTERN = re.compile(
-    r"\\b(?:please|can you take me to|could you take me to|take me to|take us to|"
+    r"\b(?:please|can you take me to|could you take me to|take me to|take us to|"
     r"navigate me to|navigate to|directions to|route to|how do i get to|"
-    r"i need directions to|get me to|i want to go to|please take me to|"
-    r"find|search for|go to)\\b",
+    r"i need directions to|get me to|i want to go to|find|search for|go to)\b",
     re.IGNORECASE,
 )
 RELATION_PATTERN = re.compile(
-    r"\\b(?:opposite\\s+to|opposite|beside|next\\s+to|near|behind|"
-    r"in\\s+front\\s+of|adjacent\\s+to)\\b",
+    r"\b(?:opposite\s+to|opposite|beside|next\s+to|near|behind|"
+    r"in\s+front\s+of|adjacent\s+to)\b",
     re.IGNORECASE,
 )
 
 # SQL applies the same canonical forms before calculating token similarity.
 # Keep this list intentionally small: these are spelling/format variants,
 # not guesses about what the user meant.
-BUS_STOP_PATTERN = re.compile(r"\\bbus[\\s-]+(stop|stand)\\b", re.IGNORECASE)
-SHRI_PATTERN = re.compile(r"\\bshri\\b", re.IGNORECASE)
+BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]+(stop|stand)\b", re.IGNORECASE)
+SHRI_PATTERN = re.compile(r"\bshri\b", re.IGNORECASE)
 
 MIN_MATCH_SCORE = 0.62
 AUTO_SELECT_SCORE = 0.84
@@ -43,11 +42,14 @@ class DestinationSearchResult:
 
 def normalize_destination_query(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value).lower()
-    normalized = re.sub(r"[.,!?;:()\\[\\]{}\\\"'’]", " ", normalized)
+    normalized = re.sub(r"""[.,!?;:()\[\]{}"'’]""", " ", normalized)
     normalized = COMMAND_PATTERN.sub(" ", normalized)
     normalized = SHRI_PATTERN.sub("sri", normalized)
-    normalized = BUS_STOP_PATTERN.sub(lambda match: f"bus{match.group(1).lower()}", normalized)
-    return re.sub(r"\\s+", " ", normalized).strip()
+    normalized = BUS_STOP_PATTERN.sub(
+        lambda match: f"bus{match.group(1).lower()}",
+        normalized,
+    )
+    return re.sub(r"\s+", " ", normalized).strip()
 
 
 def _rank_matches(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -132,31 +134,28 @@ async def search_destinations(
 
         raw_places = places_result.data or []
         raw_landmarks = landmarks_result.data or []
-        places = _rank_matches(raw_places)
-        landmarks = _rank_matches(raw_landmarks)
+        ranked_landmarks = _rank_matches(raw_landmarks)
         selected: list[tuple[str, dict[str, Any]]] = []
 
         if has_relationship:
             # Do not choose an unrelated shop just because its name is similar.
             # A relationship query needs a matched landmark and a stored FK to it.
-            landmark_ids = {landmark["id"] for landmark in landmarks}
+            landmark_ids = {landmark["id"] for landmark in ranked_landmarks}
             related_places = [
                 place
                 for place in raw_places
                 if place.get("landmark_id") and place.get("landmark_id") in landmark_ids
             ]
-            for place in _rank_matches(related_places):
-                selected.append(("place", place))
+            selected = [
+                ("place", place)
+                for place in _rank_matches(related_places)
+            ]
         else:
             combined = [
                 ("place", place) for place in raw_places
             ] + [
                 ("landmark", landmark) for landmark in raw_landmarks
             ]
-            combined.sort(
-                key=lambda item: float(item[1].get("match_score", 1.0)),
-                reverse=True,
-            )
             ranked = _rank_matches(
                 [
                     {**row, "_search_kind": kind}
