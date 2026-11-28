@@ -25,29 +25,39 @@ class FakeHTTP:
         return self.response
 
 
-class LandmarkQuery:
-    def __init__(self, rows) -> None:
+class PlaceQuery:
+    def __init__(self, rows, calls) -> None:
         self.rows = rows
+        self.calls = calls
 
-    def select(self, *_args):
+    def select(self, fields):
+        self.calls["select"] = fields
         return self
 
-    def eq(self, *_args):
+    def eq(self, field, value):
+        self.calls.setdefault("filters", []).append((field, "eq", value))
         return self
 
-    def limit(self, *_args):
+    def gte(self, field, value):
+        self.calls.setdefault("filters", []).append((field, "gte", value))
+        return self
+
+    def limit(self, value):
+        self.calls["limit"] = value
         return self
 
     def execute(self):
         return SimpleNamespace(data=self.rows, error=None)
 
 
-class LandmarkSupabase:
+class PlaceSupabase:
     def __init__(self, rows) -> None:
         self.rows = rows
+        self.calls = {"tables": []}
 
-    def table(self, _name):
-        return LandmarkQuery(self.rows)
+    def table(self, name):
+        self.calls["tables"].append(name)
+        return PlaceQuery(self.rows, self.calls)
 
 
 def route_client(response: FakeResponse, supabase=None):
@@ -165,23 +175,34 @@ def test_route_maps_geometry_instructions_and_attribution() -> None:
     assert http.calls[0]["timeout"] == 20.0
 
 
-def test_route_enriches_nearby_landmarks() -> None:
-    supabase = LandmarkSupabase(
+def test_route_uses_high_relevance_places_as_reference_points() -> None:
+    supabase = PlaceSupabase(
         [
             {
-                "id": "landmark-1",
-                "name": "Temple",
-                "category": "temple",
+                "id": "bus-stop",
+                "name": "Siddapura Bus Stop",
+                "category": "bus_stop",
                 "latitude": 12.905,
                 "longitude": 77.605,
+                "landmark_relevance": 1.0,
+                "is_active": True,
+            },
+            {
+                "id": "low-relevance-shop",
+                "name": "Small Shop",
+                "category": "shop",
+                "latitude": 12.905,
+                "longitude": 77.605,
+                "landmark_relevance": 0.20,
                 "is_active": True,
             },
             {
                 "id": "far-away",
                 "name": "Far Away",
-                "category": None,
+                "category": "park",
                 "latitude": 13.5,
                 "longitude": 78.5,
+                "landmark_relevance": 0.95,
                 "is_active": True,
             },
         ]
@@ -191,5 +212,9 @@ def test_route_enriches_nearby_landmarks() -> None:
     response = client.post("/api/route", json=valid_body())
 
     assert response.status_code == 200
-    assert [item["name"] for item in response.json()["landmarks"]] == ["Temple"]
-    assert response.json()["landmarks"][0]["side"] == "near route"
+    assert [item["name"] for item in response.json()["landmarks"]] == [
+        "Siddapura Bus Stop"
+    ]
+    assert supabase.calls["tables"] == ["places"]
+    assert ("landmark_relevance", "gte", 0.65) in supabase.calls["filters"]
+    assert "landmark_id" not in supabase.calls["select"]
