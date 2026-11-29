@@ -31,7 +31,7 @@ async def transcribe(
     groq_client = getattr(request.app.state, "groq", None)
     if groq_client is None:
         api_error("transcribe", "configuration_missing", variable="GROQ_API_KEY")
-        raise ApiError(500, "GROQ_API_KEY is not configured.")
+        raise ApiError(503, "API credentials for GROQ_API_KEY are missing. Please configure this key and try again.")
 
     api_log(
         "transcribe",
@@ -52,6 +52,10 @@ async def transcribe(
     try:
         result = await groq_client.audio.transcriptions.create(**parameters)
     except Exception as exc:
+        status = getattr(exc, "status_code", None)
+        if status in (401, 403):
+            api_error("transcribe", "groq_auth_failed", variable="GROQ_API_KEY", status=status)
+            raise ApiError(502, "API credentials for GROQ_API_KEY are missing or incorrect. Please fix this key and try again.") from exc
         api_error(
             "transcribe",
             "groq_failed",
