@@ -5,6 +5,7 @@ import { Marker, Popup, type Map as MapLibreMap } from 'maplibre-gl';
 import type { LocationUpdate } from '@/lib/location/LocationProvider';
 import type { Coordinates, RouteLandmark } from '@/types';
 import { toLngLat } from '@/lib/map/geojson';
+import { createLandmarkPopupContent } from '@/lib/map/landmarkPopup';
 import { advanceLandmarkProgress, selectLandmarksForMap } from '@/lib/navigation/landmarks';
 
 const categoryIcon = (category: string | null) => {
@@ -48,7 +49,6 @@ type LandmarkEntry = {
 };
 
 const PASS_ANIMATION_MS = 1000;
-const escapeHTML = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 
 function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark): LandmarkEntry {
   // MapLibre owns the outer element's transform; only animate the inner button.
@@ -60,8 +60,12 @@ function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark): Landma
   button.textContent = categoryIcon(landmark.category);
   button.setAttribute('aria-label', `Landmark: ${landmark.name}`);
   element.append(button);
-  const aliases = landmark.aliases.length ? `<br><small>Also: ${landmark.aliases.map(escapeHTML).join(', ')}</small>` : '';
-  const popup = new Popup({ offset: 18, closeButton: true }).setHTML(`<strong>${escapeHTML(landmark.name)}</strong><br><span>${escapeHTML(landmark.category ?? 'Other landmark')}</span>${aliases}`);
+  const popup = new Popup({
+    offset: 22,
+    closeButton: true,
+    className: 'bolchaal-landmark-popup',
+    maxWidth: '280px',
+  }).setDOMContent(createLandmarkPopupContent(landmark));
   const marker = new Marker({ element }).setLngLat([landmark.longitude, landmark.latitude]).setPopup(popup).addTo(map);
   return { marker, button, popup, highlighted: false };
 }

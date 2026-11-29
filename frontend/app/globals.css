@@ -239,3 +239,54 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .shared-navigation .shared-map-host, .shared-navigation > .home-layout,
   .shared-navigation .shared-navigation-page * { animation: none !important; transition: none !important; }
 }
+
+/* Landmark cards: scoped to MapLibre's landmark popups, not other map controls. */
+.bolchaal-landmark-popup { z-index: 12; font-family: inherit; }
+.bolchaal-landmark-popup .maplibregl-popup-content {
+  position: relative; padding: 0; border-radius: 18px;
+  background: #fff; color: #172420;
+  border: 1px solid #e3ebe5;
+  box-shadow: 0 12px 32px rgba(20,48,37,.15), 0 2px 7px rgba(20,48,37,.07);
+}
+.landmark-popup-card {
+  box-sizing: border-box; width: 252px; max-width: 100%;
+  padding: 16px; font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  animation: landmark-popup-in 160ms ease-out both;
+}
+.landmark-popup-header { display: flex; gap: 11px; align-items: flex-start; padding-right: 16px; }
+.landmark-popup-icon {
+  display: grid; place-items: center; flex: 0 0 38px; height: 38px;
+  border-radius: 12px; background: #e6f5ec; color: #176448;
+}
+.landmark-popup-icon svg { width: 21px; height: 21px; }
+.landmark-popup-details { min-width: 0; flex: 1; }
+.landmark-popup-eyebrow {
+  color: #34745b; font-size: 9px; line-height: 1.4;
+  font-weight: 750; letter-spacing: .075em; text-transform: uppercase;
+}
+.landmark-popup-name {
+  margin: 4px 0 5px; color: #172420; font-size: 14px; font-weight: 700;
+  line-height: 1.35; letter-spacing: -.025em; overflow-wrap: anywhere;
+}
+.landmark-popup-category {
+  color: #62716a; font-size: 11px; line-height: 1.45;
+  font-weight: 500; overflow-wrap: anywhere;
+}
+.landmark-popup-aliases { margin-top: 13px; padding-top: 10px; border-top: 1px solid #e8eee9; }
+.landmark-popup-alias-label { color: #64736b; font-size: 10px; font-weight: 650; }
+.landmark-popup-alias-values {
+  color: #294638; font-size: 11px; line-height: 1.5; margin-top: 4px;
+  overflow-wrap: anywhere; max-height: 84px; overflow-y: auto;
+}
+.bolchaal-landmark-popup .maplibregl-popup-close-button {
+  top: 7px; right: 7px; display: grid; place-items: center;
+  width: 25px; height: 25px; border: 0; border-radius: 50%;
+  background: #f2f5f2; color: #60726a; font-family: inherit;
+  font-size: 17px; font-weight: 400; line-height: 1;
+  transition: background 140ms ease, color 140ms ease;
+}
+.bolchaal-landmark-popup .maplibregl-popup-close-button:hover { background: #e2f0e6; color: #14573e; }
+.bolchaal-landmark-popup .maplibregl-popup-close-button:focus-visible { outline: 2px solid #16825d; outline-offset: 2px; }
+@keyframes landmark-popup-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 420px) { .landmark-popup-card { width: min(252px, calc(100vw - 54px)); padding: 13px; } }
+@media (prefers-reduced-motion: reduce) { .landmark-popup-card { animation: none; } }
