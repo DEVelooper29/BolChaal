@@ -47,24 +47,31 @@ def build_graph(tools, model, saver):
                 "speech_segments": speech_segments or [],
                 "navigation_event": navigation_event, **updates}
 
-    def credential_error(exc):
-        if exc.credential_message:
-            return respond(exc.credential_message, "recoverable_failure", retry="")
-        return None
+    async def localize_text(state, text):
+        language = state["turn"]["language"]
+        if language in {"English", "Hindi", "Kannada"}:
+            return text
+        translator = getattr(model, "localize", None)
+        if translator:
+            try:
+                translated = await translator(text, language)
+                if translated:
+                    return translated
+            except CredentialError:
+                logger.warning("[agent] static_localization_unavailable language=%s", language)
+        return text
 
     async def message(state, en, hi, kn):
         language = state["turn"]["language"]
         if language in {"English", "Hindi", "Kannada"}:
             return localized(language, en, hi, kn)
-        translator = getattr(model, "localize", None)
-        if translator:
-            try:
-                translated = await translator(en, language)
-                if translated:
-                    return translated
-            except CredentialError:
-                logger.warning("[agent] static_localization_unavailable language=%s", language)
-        return en
+        return await localize_text(state, en)
+
+    async def credential_error(state, exc):
+        if exc.credential_message:
+            reply = await localize_text(state, exc.credential_message)
+            return respond(reply, "recoverable_failure", retry="")
+        return None
 
     def select(candidate):
         return {"next": "route", "destination": candidate, "choices": [], "choice_id": "",
@@ -264,7 +271,7 @@ def build_graph(tools, model, saver):
                          "trip": trip_context(state)},
             )
         except CredentialError as exc:
-            return respond(str(exc), "recoverable_failure", retry="")
+            return respond(await localize_text(state, str(exc)), "recoverable_failure", retry="")
         if intent is None:
             return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
@@ -330,7 +337,7 @@ def build_graph(tools, model, saver):
         try:
             places = await tools.discover_places(state["start"])
         except ToolError as exc:
-            if error_reply := credential_error(exc):
+            if error_reply := await credential_error(state, exc):
                 return error_reply
             return respond(await message(state, "I couldn't look up places nearby. Try again.",
                                    "पास की जगहें नहीं ढूँढ पाया। फिर कोशिश करें।",
@@ -525,7 +532,10 @@ def build_graph(tools, model, saver):
                 announced_ids=state.get("announced_navigation_ids", []),
             )
         except ToolError as exc:
-            warning = exc.credential_message or "Navigation updates are unavailable. Please check the logs and API credentials."
+            warning = await localize_text(
+                state,
+                exc.credential_message or "Navigation updates are unavailable. Please check the logs and API credentials.",
+            )
             return respond(warning if state.get("credential_warning") != warning else "",
                            "navigation_active", retry="navigation_update", credential_warning=warning)
         updates = {
@@ -598,7 +608,7 @@ def build_graph(tools, model, saver):
         except CredentialError as exc:
             reply = fallback
             if warning != str(exc):
-                reply = f"{fallback} {exc} Basic navigation guidance will continue."
+                reply = await localize_text(state, f"{fallback} {exc} Basic navigation guidance will continue.")
             warning = str(exc)
         updates["credential_warning"] = warning
         speech_segments = [reply]
