@@ -86,6 +86,7 @@ export default function Home() {
   const currentSpeech = useRef<SpeechJob | null>(null);
   const activeAudio = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrl = useRef<string | null>(null);
+  const failedTtsLanguages = useRef(new Set<string>());
   const speechGeneration = useRef(0);
   const drainSpeech = useRef<() => void>(() => {});
 
@@ -197,7 +198,7 @@ export default function Home() {
       window.speechSynthesis.speak(utterance);
     };
 
-    if (!serverTtsEnabled) {
+    if (!serverTtsEnabled || failedTtsLanguages.current.has(job.languageCode)) {
       playBrowserVoice();
       return;
     }
@@ -209,7 +210,7 @@ export default function Home() {
       activeAudio.current = null;
       if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
       activeAudioUrl.current = null;
-      setServerTtsEnabled(false);
+      failedTtsLanguages.current.add(job.languageCode);
       playBrowserVoice();
     };
     void fetch('/api/synthesize', {
