@@ -135,6 +135,7 @@ def build_graph(tools, model, saver):
         start = turn.coordinates.model_dump() if turn.coordinates else state.get("start")
         choices = state.get("choices") or []
         text = turn.text.strip()
+        auto_detect_text = turn.autoDetectLanguage and turn.event == "text"
         normalized = text.casefold().strip(" .!?")
         if turn.event == "navigation_start":
             if not state.get("route"):
@@ -149,7 +150,7 @@ def build_graph(tools, model, saver):
             return respond(message(state, "Navigation stopped.", "नेविगेशन रोक दिया गया।",
                                    "ನ್ಯಾವಿಗೇಶನ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ."),
                            navigation_active=False, off_route_count=0)
-        if choices and any(not re.fullmatch(r"(?:node|way|relation):[0-9]+", item["id"]) for item in choices):
+        if not auto_detect_text and choices and any(not re.fullmatch(r"(?:node|way|relation):[0-9]+", item["id"]) for item in choices):
             return respond(message(state, "Let's look up that destination again.",
                                    "चलिए, उस जगह को फिर से खोजते हैं।",
                                    "ಆ ಸ್ಥಳವನ್ನು ಮತ್ತೆ ಹುಡುಕೋಣ."),
@@ -169,18 +170,18 @@ def build_graph(tools, model, saver):
             r"(?:please )?(?:take me to|navigate to|directions to|go to)\s+(?:(?:a|an|the)\s+)?(.+)",
             text, re.IGNORECASE,
         )
-        if destination_request or normalized in {"museum", "meuseum", "temple", "hospital"}:
+        if not auto_detect_text and (destination_request or normalized in {"museum", "meuseum", "temple", "hospital"}):
             query = destination_request[1].strip(" .!?") if destination_request else text
             if start is None:
                 return need_location(state, text) | {"choices": [], "choice_id": "", "retry": ""}
             area = re.fullmatch(r"(.+?)\s+in\s+(.+)", query, re.IGNORECASE)
             return new_search(area[1], area[2]) | {"start": start} if area else new_search(query) | {"start": start}
-        if normalized in {
+        if not auto_detect_text and normalized in {
             "what are the nearby places i can go to", "which places can i go to",
             "what's nearby", "what is nearby", "what places are nearby",
         }:
             return start_discovery(state, start, text)
-        if choices:
+        if choices and not auto_detect_text:
             ordinal = re.fullmatch(r"(?:option |the )?(\d+)(?:st|nd|rd|th)?(?: one)?", normalized)
             words = {"first": 1, "second": 2, "third": 3, "पहला": 1, "दूसरा": 2, "ಮೊದಲನೆಯದು": 1, "ಎರಡನೆಯದು": 2}
             number = int(ordinal[1]) if ordinal else words.get(normalized.removeprefix("the ").removesuffix(" one"))
@@ -214,7 +215,7 @@ def build_graph(tools, model, saver):
             return respond(message(state, "What would you like to do?", "आप क्या करना चाहेंगे?",
                                    "ನೀವು ಏನು ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?"),
                            "missing_input", start=start, pending_text="", needs_location=False)
-        if state.get("route") and re.search(r"\bhow far\b.*\b(?:this|next) landmark\b", normalized):
+        if not auto_detect_text and state.get("route") and re.search(r"\bhow far\b.*\b(?:this|next) landmark\b", normalized):
             landmark = trip_context(state)["nextLandmark"]
             if landmark:
                 metres = landmark["distanceMeters"]
@@ -223,7 +224,7 @@ def build_graph(tools, model, saver):
                     f"{landmark['name']} यहाँ से लगभग {metres} मीटर दूर है।",
                     f"{landmark['name']} ಇಲ್ಲಿಂದ ಸುಮಾರು {metres} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.",
                 ), start=start)
-        if start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
+        if not auto_detect_text and start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
             return need_location(state, text)
         return {"next": "interpret", "start": start, "pending_text": text, "needs_location": False}
 
@@ -237,6 +238,7 @@ def build_graph(tools, model, saver):
         try:
             intent = await model.interpret(
                 state["pending_text"], labels, state.get("query"), state["turn"]["language"],
+                auto_detect_language=bool(state["turn"].get("autoDetectLanguage")),
                 context={"recent": state.get("history", []),
                          "destination": (state.get("destination") or {}).get("name"),
                          "directions": state.get("last_reply") or None,
@@ -246,11 +248,14 @@ def build_graph(tools, model, saver):
             )
         except CredentialError as exc:
             return respond(str(exc), "recoverable_failure", retry="")
-        cleared = {"pending_text": ""}
         if intent is None:
             return respond(message(state, "I couldn't interpret that. Try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
-        logger.info("[agent] intent trace=%s action=%s", trace_id.get(), intent.action)
+        if state["turn"].get("autoDetectLanguage"):
+            resolved_turn = {**state["turn"], "language": intent.responseLanguage, "autoDetectLanguage": False}
+            state = {**state, "turn": resolved_turn}
+        logger.info("[agent] intent trace=%s action=%s language=%s", trace_id.get(), intent.action, state["turn"]["language"])
+        cleared = {"pending_text": "", "turn": state["turn"]}
         if intent.action == "start_navigation" and state.get("route"):
             return {"next": "navigation_start", **cleared}
         if intent.action == "select":
@@ -273,20 +278,20 @@ def build_graph(tools, model, saver):
             return respond(reply, **cleared)
         if intent.action == "navigate" and intent.destination.strip():
             if state.get("start") is None:
-                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": ""}
-            return new_search(intent.destination.strip(), intent.locality.strip())
+                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
+            return new_search(intent.destination.strip(), intent.locality.strip()) | {"turn": state["turn"]}
         if intent.action == "discover" and intent.destination.strip():
             if state.get("start") is None:
-                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": ""}
+                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
             shown = list(dict.fromkeys([
                 *state.get("shown_ids", []), *(choice["id"] for choice in choices),
             ]))
             return new_search(
                 intent.destination.strip(), intent.locality.strip(),
                 exclude_ids=shown, continuation=True,
-            )
+            ) | {"turn": state["turn"]}
         if intent.action == "discover":
-            return start_discovery(state, state.get("start"), state["pending_text"])
+            return start_discovery(state, state.get("start"), state["pending_text"]) | {"turn": state["turn"]}
         if intent.action == "help":
             return respond(message(state,
                 "I can find places nearby, guide you using local landmarks, or keep you company along the way. Where would you like to go?",
