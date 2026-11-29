@@ -42,7 +42,7 @@ describe('conversation language menu', () => {
     const marathi = screen.getByRole('menuitemradio', { name: /मराठी/ });
     expect(marathi).toBeTruthy();
     expect((marathi as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Coming soon')).toBeTruthy();
+    expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(1);
     fireEvent.click(marathi);
     expect(change).not.toHaveBeenCalled();
   });
