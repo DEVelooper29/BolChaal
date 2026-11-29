@@ -2,30 +2,33 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, AudioLines, Check, CircleHelp, Keyboard, MapPin, Mic, Navigation, Route, Terminal, X } from 'lucide-react';
+import { ArrowRight, AudioLines, Check, Keyboard, MapPin, Mic, Navigation, Route, Terminal, X } from 'lucide-react';
 import { DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 
 const STORAGE_KEY = 'bolchaal-onboarding-v1';
-type Step = 'welcome' | 'location' | 'speak' | 'type' | 'waiting' | 'landmarks' | 'start' | 'navigation';
+type Step = 'welcome' | 'location' | 'speak' | 'type' | 'developer' | 'landmarks' | 'start' | 'navigation';
 type Rect = { x: number; y: number; w: number; h: number };
-const order: Step[] = ['welcome','location','speak','type','landmarks','start'];
+const introductorySteps: Step[] = ['welcome','location','speak','type'];
 const content = {
   welcome: { title: 'Meet BolChaal.', description: 'Your voice-first navigation companion. Discover places and find your way using familiar local landmarks.', Icon: AudioLines },
   location: { title: 'Every journey starts somewhere.', description: 'Choose your real location or explore from our demo starting point.', Icon: MapPin },
   speak: { title: 'Your voice is your compass.', description: 'Choose your language, tap the microphone and speak naturally. Tap again to stop recording.', Icon: Mic },
   type: { title: 'Prefer typing?', description: 'Type your request just as you would say it. Try this example and press the send arrow.', Icon: Keyboard },
+  developer: { title: 'Explore the developer tools.', description: 'Open Dev tools in the top-right corner to preview a preset route without GPS or voice input. Once navigating, use the same panel to experiment with the 3D experience.', Icon: Terminal },
   landmarks: { title: 'Find your way through familiar places.', description: 'Open Route landmarks to explore local reference points along your journey.', Icon: Route },
   start: { title: 'Ready to go?', description: 'Start navigation, or try a simulated journey without moving from your seat.', Icon: Navigation },
   navigation: { title: 'Experience the journey.', description: 'Follow your route in 3D. The voice companion is available throughout your journey.', Icon: Navigation },
 };
 function readProgress(): string | null { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } }
 function saveProgress(value: string) { try { localStorage.setItem(STORAGE_KEY,value); } catch {} }
-function getTarget(step: Step, simulation: boolean) {
+function getTarget(step: Step, simulation: boolean, developerOpen: boolean) {
+  if (step === 'developer' && developerOpen) return document.querySelector<HTMLElement>('.home-layout .floating-dev-panel:not([hidden])') ?? document.querySelector<HTMLElement>('[data-tour="developer"]');
   const id = step === 'navigation' ? (simulation ? 'navigation-dev' : 'navigation-voice') : step;
   return document.querySelector<HTMLElement>('[data-tour="' + id + '"]');
 }
-export default function OnboardingTour({ replay, phase, routeReady, locationReady, demoLocation, simulation, busy, onDemoLocation, onExample }: {
+export default function OnboardingTour({ replay, phase, routeReady, locationReady, demoLocation, simulation, busy, developerEnabled = false, developerOpen = false, onOpenDeveloper, onDemoLocation, onExample }: {
   replay: number; phase: string; routeReady: boolean; locationReady: boolean; demoLocation: boolean; simulation: boolean; busy: boolean;
+  developerEnabled?: boolean; developerOpen?: boolean; onOpenDeveloper?(): void;
   onDemoLocation(): void; onExample(text: string): void;
 }) {
   const [mounted,setMounted] = useState(false);
@@ -35,16 +38,30 @@ export default function OnboardingTour({ replay, phase, routeReady, locationRead
   const [cardHeight,setCardHeight] = useState(300);
   const card = useRef<HTMLElement>(null);
   const lastReplay = useRef(0);
-  useEffect(() => { setMounted(true); const saved = readProgress(); if (saved === 'waiting') setStep('waiting'); else if (saved !== 'done') setStep('welcome'); },[]);
-  useEffect(() => { if (replay !== lastReplay.current) { lastReplay.current = replay; saveProgress('active'); setStep('welcome'); } },[replay]);
-  useEffect(() => { if (step === 'waiting' && phase === 'home' && routeReady) { setStep('landmarks'); saveProgress('active'); } },[step,phase,routeReady]);
-  useEffect(() => { if (step && step !== 'waiting' && phase === 'entering') setStep('navigation'); },[phase,step]);
+  // Old versions persisted a waiting route-triggered tour. Treat that as completed.
+  // Persist the first impression immediately so refreshes and requests never restart it.
+  const initialized = useRef(false);
+  useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    setMounted(true);
+    if (readProgress() === null) setStep('welcome');
+    saveProgress('done');
+  },[]);
+  useEffect(() => { if (replay !== lastReplay.current) { lastReplay.current = replay; saveProgress('done'); setStep('welcome'); } },[replay]);
+  // Only an already-open tour may transition to a navigation tip.
+  useEffect(() => {
+    if (step && phase === 'entering') setStep('navigation');
+    else if (step === 'navigation' && phase === 'home') setStep(null);
+  },[phase,step]);
+  const order: Step[] = [...introductorySteps, ...(developerEnabled ? ['developer' as const] : []), ...(routeReady ? ['landmarks' as const,'start' as const] : [])];
+  useEffect(() => { if ((step === 'landmarks' || step === 'start') && !routeReady && phase === 'home') setStep(null); },[step,routeReady,phase]);
   const finish = () => { saveProgress('done'); setStep(null); };
-  const visible = mounted && step !== null && step !== 'waiting' && (step === 'navigation' ? phase === 'navigating' : phase === 'home');
+  const visible = mounted && step !== null && (step === 'navigation' ? phase === 'navigating' : phase === 'home');
   useEffect(() => { if (!visible) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { saveProgress('done'); setStep(null); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[visible]);
   useLayoutEffect(() => {
     if (!visible || !step) return;
-    const target = getTarget(step,simulation);
+    const target = getTarget(step,simulation,developerOpen);
     target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' });
     let frame = 0;
     const measure = () => {
@@ -61,15 +78,12 @@ export default function OnboardingTour({ replay, phase, routeReady, locationRead
     const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
     if(target) observer?.observe(target); if(card.current) observer?.observe(card.current);
     return ()=>{cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);};
-  },[visible,step,simulation,locationReady,demoLocation,routeReady]);
-  if (!visible || !step || step === 'waiting') return null;
+  },[visible,step,simulation,locationReady,demoLocation,routeReady,developerOpen]);
+  if (!visible || !step) return null;
   const item=content[step], Icon=item.Icon;
-  const index=step==='navigation'?6:order.indexOf(step);
-  const next=()=>{
-    if(step==='type' && !routeReady){saveProgress('waiting');setStep('waiting');return;}
-    if(step==='start'||step==='navigation'){finish();return;}
-    setStep(order[index+1]);
-  };
+  const index=step==='navigation'?order.length:order.indexOf(step);
+  const lastStep = step === 'navigation' || index >= order.length - 1;
+  const next=()=>{ if(lastStep){finish();return;} setStep(order[index+1]); };
   const back=()=>{if(index>0)setStep(order[Math.min(index-1,order.length-1)]);};
   const width=Math.min(350,viewport.w-24);
   const height=Math.min(cardHeight,viewport.h-24);
@@ -88,14 +102,15 @@ export default function OnboardingTour({ replay, phase, routeReady, locationRead
   return createPortal(<div className="onboarding-tour" data-step={step}>
     {cutout ? <>{shade(0,0,viewport.w,cutout.y,'top')}{shade(0,cutout.y,cutout.x,cutout.h,'left')}{shade(cutout.x+cutout.w,cutout.y,viewport.w-cutout.x-cutout.w,cutout.h,'right')}{shade(0,cutout.y+cutout.h,viewport.w,viewport.h-cutout.y-cutout.h,'bottom')}<div className="tour-spotlight" style={{left:cutout.x,top:cutout.y,width:cutout.w,height:cutout.h}}/></> : shade(0,0,viewport.w,viewport.h,'all')}
     <section ref={card} role="dialog" aria-label="BolChaal quick guide" className="tour-card" style={{left,top,width,maxHeight:Math.max(100,viewport.h-24)}} key={undefined}>
-      <div className="tour-card-header"><span className="tour-icon"><Icon size={23} aria-hidden="true"/></span><span className="tour-count">{step==='navigation'?'BONUS TIP':String(index+1).padStart(2,'0')+' / 06'}</span><button type="button" className="tour-close" aria-label="Skip guide" onClick={finish}><X size={18}/></button></div>
+      <div className="tour-card-header"><span className="tour-icon"><Icon size={23} aria-hidden="true"/></span><span className="tour-count">{step==='navigation'?'BONUS TIP':String(index+1).padStart(2,'0')+' / '+String(order.length).padStart(2,'0')}</span><button type="button" className="tour-close" aria-label="Skip guide" onClick={finish}><X size={18}/></button></div>
       <div className="tour-card-copy" key={step}><h2>{item.title}</h2><p>{step==='navigation'&&simulation?'Open Dev tools to switch between walking, cycling, driving and fast driving, or adjust playback speed.':item.description}</p></div>
       {step==='location'&&<div className="tour-demo"><strong>Trying the prototype?</strong><p>Landmark data covers a 10 km radius around Siddapura, Bengaluru. Try our demo location without GPS permission.</p><button type="button" disabled={busy||demoLocation} onClick={onDemoLocation}>{demoLocation?<Check size={16}/>:<MapPin size={16}/>} {demoLocation?'Siddapura location set':'Use Siddapura location'}</button>{locationReady&&!demoLocation&&<small>Starting location is ready.</small>}</div>}
       {step==='speak'&&<div className="tour-example"><Mic size={17}/><div><small>TRY SAYING</small><strong>“{DEMO_DESTINATION_EXAMPLE}”</strong></div></div>}
       {step==='type'&&<div className="tour-examples">{[DEMO_DESTINATION_EXAMPLE,'Find Nexus Whitefield','Find a pharmacy near me'].map(text=><button type="button" key={text} onClick={()=>onExample(text)} disabled={busy}><Keyboard size={14}/><span>{text}</span><ArrowRight size={14}/></button>)}</div>}
-      {step!=='navigation'&&<div className="tour-progress" aria-label={'Step '+(index+1)+' of 6'}>{order.map((s,i)=><i key={s} data-done={i<=index}/>)}</div>}
-      <div className="tour-actions"><button type="button" onClick={finish} className="tour-skip">Skip tour</button>{index>0&&step!=='navigation'&&<button type="button" onClick={back} className="tour-back">Back</button>}<button type="button" className="tour-next" onClick={next}>{step==='welcome'?'Get started':step==='type'&&!routeReady?'Try a route':step==='start'||step==='navigation'?'Done':'Next'}<ArrowRight size={15}/></button></div>
-      {step==='type'&&!routeReady&&<p className="tour-hint"><CircleHelp size={13}/> The guide resumes when your route is ready.</p>}
+      {step==='developer'&&<div className="tour-developer"><div><Terminal size={16}/><span><b>Simulation</b><small>Preview preset routes; in navigation change avatars, speed and playback.</small></span></div><div><Route size={16}/><span><b>Camera</b><small>Adjust the 3D model and chase-camera perspective.</small></span></div><div><AudioLines size={16}/><span><b>Diagnostics</b><small>Inspect FPS, GPS accuracy and landmark coverage.</small></span></div>{!developerOpen&&onOpenDeveloper&&<button type="button" onClick={onOpenDeveloper}>Open Dev tools <ArrowRight size={14}/></button>}</div>}
+      {step!=='navigation'&&<div className="tour-progress" aria-label={'Step '+(index+1)+' of '+order.length}>{order.map((s,i)=><i key={s} data-done={i<=index}/>)}</div>}
+      <div className="tour-actions"><button type="button" onClick={finish} className="tour-skip">Skip tour</button>{index>0&&step!=='navigation'&&<button type="button" onClick={back} className="tour-back">Back</button>}<button type="button" className="tour-next" onClick={next}>{step==='welcome'?'Get started':lastStep?'Done':'Next'}<ArrowRight size={15}/></button></div>
+      {lastStep&&!routeReady&&step!=='navigation'&&<p className="tour-hint">You're ready to explore. Replay the guide anytime from the header.</p>}
     </section>
   </div>,document.body);
 }

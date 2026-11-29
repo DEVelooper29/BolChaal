@@ -692,3 +692,10 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 @keyframes tour-copy-in { from {opacity:0;transform:translateY(4px)} to {opacity:1;transform:translateY(0)} }
 @media(max-width:700px) { .tour-card { padding:16px; gap:10px; } .tour-card h2 { font-size:21px; } .home-guide-toggle span { display:none; } }
 @media(prefers-reduced-motion:reduce) { .tour-spotlight { transition:none; } .tour-card-copy { animation:none; } }
+
+.tour-developer { display:grid; gap:8px; padding:12px; background:#edf4ec; border:1px solid #dce8dd; border-radius:13px; }
+.tour-developer > div { display:flex; align-items:flex-start; gap:8px; color:#176448; }
+.tour-developer > div > svg { flex:none; margin-top:2px; }
+.tour-developer b { display:block; font-size:12px; }
+.tour-developer small { display:block; color:#5d7263; font-size:11px; line-height:1.45; margin-top:2px; }
+.tour-developer > button { display:flex; align-items:center; justify-content:center; gap:7px; padding:9px; border-radius:9px; background:#176448; color:#fff; font-size:12px; font-weight:650; }

@@ -361,7 +361,7 @@ export default function Home() {
         <div className="home-header-actions">
           <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : 'Bengaluru'}</span></span>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
-          {simulationEnabled && <button type="button" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
+          {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
           </button>}
         </div>
@@ -477,6 +477,6 @@ export default function Home() {
     <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/>
   </main>}
-  <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   </div>;
 }
