@@ -96,3 +96,25 @@ async def test_intent_parser_preserves_user_language_and_normalizes_place_name_s
     assert intent.destination == "Marathalli"
     assert captured["data"]["text"] == "मुझे मराठल्ली ले चलो"
     assert "Latin/Roman script" in captured["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_auto_detect_mode_asks_model_to_identify_each_utterance_language():
+    captured = {}
+
+    class AutoLanguageParser(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            captured["prompt"] = prompt
+            captured["data"] = data
+            return schema(action="chat", responseLanguage="Hindi", reply="नमस्ते!")
+
+    async with httpx.AsyncClient() as http:
+        model = AutoLanguageParser(http, Settings())
+        intent = await model.interpret(
+            "मुझे मराठल्ली ले चलो", [], None, "English",
+            auto_detect_language=True,
+        )
+
+    assert intent.responseLanguage == "Hindi"
+    assert captured["data"]["autoDetectLanguage"] is True
+    assert "infer the language" in captured["prompt"]
