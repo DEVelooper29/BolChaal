@@ -288,7 +288,13 @@ export default function Home() {
         const catalogue = payload.languages as LanguageOption[];
         if (!catalogue.some(item => item.enabled)) return;
         setLanguageOptions(catalogue);
-        setLanguage(current => catalogue.some(item => item.value === current && item.enabled) ? current : 'English');
+        const preferredLanguage = sessionStorage.getItem('bolchaal-language');
+        setLanguage(current => {
+          if (preferredLanguage && catalogue.some(item => item.value === preferredLanguage && item.enabled)) {
+            return preferredLanguage;
+          }
+          return catalogue.some(item => item.value === current && item.enabled) ? current : 'English';
+        });
       })
       .catch(() => clientError('language_catalog_unavailable'));
     return () => { active = false; };
