@@ -85,6 +85,7 @@ export default function Home() {
   const speechPlaying = useRef(false);
   const currentSpeech = useRef<SpeechJob | null>(null);
   const activeAudio = useRef<HTMLAudioElement | null>(null);
+  const activeAudioUrl = useRef<string | null>(null);
   const speechGeneration = useRef(0);
   const drainSpeech = useRef<() => void>(() => {});
 
@@ -136,6 +137,8 @@ export default function Home() {
     window.speechSynthesis?.cancel();
     activeAudio.current?.pause();
     activeAudio.current = null;
+    if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+    activeAudioUrl.current = null;
     setSpoken(false);
   }, []);
 
@@ -145,6 +148,8 @@ export default function Home() {
     window.speechSynthesis?.cancel();
     activeAudio.current?.pause();
     activeAudio.current = null;
+    if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+    activeAudioUrl.current = null;
   }, []);
 
   useEffect(() => {
@@ -202,6 +207,8 @@ export default function Home() {
       if (browserFallbackStarted || generation !== speechGeneration.current) return;
       browserFallbackStarted = true;
       activeAudio.current = null;
+      if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+      activeAudioUrl.current = null;
       setServerTtsEnabled(false);
       playBrowserVoice();
     };
@@ -216,10 +223,16 @@ export default function Home() {
       })
       .then(blob => {
         if (generation !== speechGeneration.current) return;
-        const audio = new Audio(URL.createObjectURL(blob));
+        const audioUrl = URL.createObjectURL(blob);
+        activeAudioUrl.current = audioUrl;
+        const audio = new Audio(audioUrl);
         activeAudio.current = audio;
         audio.onended = () => {
           activeAudio.current = null;
+          if (activeAudioUrl.current === audioUrl) {
+            URL.revokeObjectURL(audioUrl);
+            activeAudioUrl.current = null;
+          }
           finished();
         };
         audio.onerror = browserFallback;
@@ -246,7 +259,7 @@ export default function Home() {
         speechGeneration.current += 1;
         speechPlaying.current = false;
         currentSpeech.current = null;
-        window.speechSynthesis.cancel();
+        window.speechSynthesis?.cancel();
         activeAudio.current?.pause();
         activeAudio.current = null;
       }
