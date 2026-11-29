@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ..logging import api_error
+from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..models import Coordinates, RouteLandmark
 
 
@@ -148,6 +149,8 @@ async def fetch_route_landmarks(
                 break
     except Exception as exc:
         api_error("route", "landmark_rpc_failed", reason=type(exc).__name__)
+        if supabase_auth_error(exc):
+            raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
         return LandmarkResult([], "unavailable", len(rows), pages_fetched)
 
     truncated = len(rows) > max_landmarks
