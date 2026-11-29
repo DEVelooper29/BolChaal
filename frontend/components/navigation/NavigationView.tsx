@@ -54,7 +54,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
         </form>
         {!typing && !arrived && <MobileLandmarkCard landmark={state.nextLandmark} distance={state.distanceToNextLandmark}/>}
         <div className="navigation-action-row">
-          <div className="navigation-mobile-trip" aria-label={arrived ? 'Journey complete' : 'Remaining journey'}>{arrived ? <><strong>Arrived</strong><span>Journey complete</span></> : <><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} remaining</span></>}</div>
+          <div className="navigation-mobile-trip" aria-label={arrived ? 'Journey complete' : 'Remaining journey'}>{arrived ? <><strong>Arrived</strong><span>Returning home…</span></> : <><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} remaining</span></>}</div>
           <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label="Type a navigation question" aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : openTyping()}><Keyboard size={20} aria-hidden="true"/></button>
         <button type="button" className="navigation-voice app-card" aria-label={voice.listening ? 'Stop recording' : voice.speaking && !voice.busy ? 'Stop speaking' : 'Start recording'} disabled={voice.busy} onClick={voice.speaking && !voice.listening ? voice.onStopSpeaking : voice.onToggle}>
           <span className="navigation-mic-icon"><VoiceIcon size={19} className={voice.busy ? 'animate-spin' : undefined}/></span><span aria-live="polite">{label}</span><AudioLines size={22} className={voice.listening || voice.speaking ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}/>

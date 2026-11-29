@@ -14,6 +14,7 @@ import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
+import { useArrivalReturn } from '@/hooks/useArrivalReturn';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
 import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
 import { samplePresentationPose } from '@/lib/navigation/presentation';
@@ -348,9 +349,9 @@ export default function Home() {
     speak(message.text, message.language, undefined, 'critical');
   }, [currentLanguage, speak, stopSpeaking]);
 
-  const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string) => {
+  const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string, silentCompletion = false) => {
     if (sending.current) return null;
-    const backgroundUpdate = event.event === 'navigation_update';
+    const backgroundUpdate = event.event === 'navigation_update' || silentCompletion;
     const sequence = ++requestSequence.current;
     sending.current = true;
     if (!backgroundUpdate) { setBusy(true); setError(''); }
@@ -374,6 +375,7 @@ export default function Home() {
           ? detail : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.');
       }
       const result: AgentResponse = await response.json();
+      if (silentCompletion) return result;
       if (sequence !== requestSequence.current) return null;
       if (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
       if (event.event === 'travel_mode_change' && (result.route?.travelMode !== event.travelMode || !['route_ready','navigation_active'].includes(result.status))) {
@@ -414,6 +416,7 @@ export default function Home() {
       if (event.event === 'text') setTranscript('');
       return result;
     } catch (cause) {
+      if (silentCompletion) return null;
       if (sequence !== requestSequence.current || (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting'))) return null;
       const message = cause instanceof Error && cause.message.startsWith('API credentials for ')
         ? cause.message : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.';
@@ -692,9 +695,30 @@ export default function Home() {
   playbackMultiplier.current = navigationMode === 'simulation' ? navState.simulationMultiplier : 1;
   useEffect(() => {
     if (phase === 'navigating' && navigationRoute) controls.start();
-    if (phase === 'exiting') controls.stop(false);
+    if (phase === 'exiting' && !arrivalAnnounced.current) controls.stop(false);
   }, [phase, navigationRoute, controls.start, controls.stop]);
+  const finishArrival = () => {
+    if (travelModeChanging.current || !exitNavigation()) return;
+    pendingNavigationLocation.current = null;
+    // The arrival handler already stopped the provider. Keep its terminal
+    // banner intact throughout the exit animation. Never announce "stopped".
+    if (navigationMode === 'simulation' && destination?.id !== 'simulation-destination') {
+      const sequence = requestSequence.current;
+      void (async () => {
+        while (sending.current) await new Promise(resolve => window.setTimeout(resolve, 100));
+        // Do not stop a newer journey or overwrite a new conversation.
+        if (requestSequence.current !== sequence) return;
+        await submit({ event: 'navigation_stop' }, undefined, undefined, undefined, true);
+      })();
+    }
+  };
+  useArrivalReturn({
+    active: phase === 'navigating' && navState.status === 'arrived' && !changingTravelMode,
+    isSpeaking: () => speechPlaying.current || speechQueue.current.length > 0,
+    onReturn: finishArrival,
+  });
   const endNavigation = () => {
+    if (navState.status === 'arrived' || arrivalAnnounced.current) { finishArrival(); return; }
     if (travelModeChanging.current || !exitNavigation()) return;
     pendingNavigationLocation.current = null;
     controls.stop();
