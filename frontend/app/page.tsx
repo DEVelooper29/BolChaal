@@ -2,10 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Settings2, Volume2 } from 'lucide-react';
+import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
-import HomeSidebar from '@/components/home/HomeSidebar';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
@@ -282,11 +281,18 @@ export default function Home() {
 
   return <div className="shared-navigation" data-phase={phase}>
   <main className="home-layout min-h-screen" inert={phase !== 'home'}>
-    <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
-    <header className="border-b border-emerald-100 bg-white">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
-        <div><div className="text-xl font-black tracking-tight text-emerald-900">BolChaal<span className="text-emerald-600">.</span></div><div className="text-xs text-slate-500">Speak your way there</div></div>
-        <div id="settings" className="flex items-center gap-3 text-xs font-medium text-slate-600"><span className="hidden items-center gap-1.5 sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/><MapPin size={14}/> Bengaluru</span><button type="button" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"><Settings2 size={16}/></button></div>
+    <header className="home-header border-b border-emerald-100 bg-white">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+        <div className="home-brand">
+          <span className="home-brand-icon" aria-hidden="true"><AudioLines size={23} strokeWidth={2.25}/></span>
+          <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
+        </div>
+        <div className="home-header-actions">
+          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>Bengaluru</span></span>
+          {simulationEnabled && <button type="button" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
+            <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
+          </button>}
+        </div>
       </div>
     </header>
     <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">

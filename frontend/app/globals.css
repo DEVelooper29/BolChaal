@@ -79,11 +79,10 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 
 /* Desktop home workspace */
 .home-layout { min-height: 100vh; }
-.home-sidebar { display: none; }
 .developer-console { display: none; }
 
 @media (min-width: 1024px) {
-  .home-layout { height: 100vh; overflow: hidden; padding-left: 76px; }
+  .home-layout { height: 100vh; overflow: hidden; }
   .home-layout > header { height: 70px; }
   .home-layout > header > div { max-width: none; padding: 0 24px; }
   .home-layout > div { max-width: none; height: calc(100vh - 70px); grid-template-columns: 340px minmax(0, 1fr); gap: 0; padding: 0; }
@@ -93,13 +92,7 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .home-layout > div > section:nth-child(2) > div { height: 100% !important; min-height: 0; border: 0; border-radius: 0 !important; box-shadow: none !important; }
   .home-layout > div > section:nth-child(2) > p { display: none; }
   .home-layout footer { display: none; }
-  .home-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 700; display: flex; width: 76px; flex-direction: column; align-items: center; border-right: 1px solid var(--line); background: #fff; padding: 20px 10px; }
-  .home-sidebar-mark { display: grid; height: 38px; width: 38px; place-items: center; border-radius: 12px; background: var(--accent); color: #fff; }
-  .home-sidebar nav { display: grid; width: 100%; gap: 8px; margin-top: 34px; }
-  .home-sidebar-link { display: grid; width: 100%; place-items: center; gap: 5px; border: 0; border-radius: 11px; background: transparent; padding: 9px 3px; color: #68736d; font-size: 10px; font-weight: 600; text-decoration: none; }
-  .home-sidebar-link:hover { background: #f3f6f2; color: var(--accent); box-shadow: none !important; }
-  .home-sidebar-link.is-active { background: var(--accent-soft); color: var(--accent); }
-  .developer-console { position: fixed; right: 0; bottom: 0; left: 76px; z-index: 750; display: block; overflow: hidden; border-top: 1px solid rgba(255,255,255,.11); background: var(--console); color: #f7fbf6; }
+  .developer-console { position: fixed; right: 0; bottom: 0; left: 0; z-index: 750; display: block; overflow: hidden; border-top: 1px solid rgba(255,255,255,.11); background: var(--console); color: #f7fbf6; }
   .developer-console > summary { display: flex; height: 54px; cursor: pointer; list-style: none; align-items: center; gap: 11px; padding: 0 24px; }
   .developer-console > summary::-webkit-details-marker { display: none; }
   .developer-console-icon { display: grid; height: 29px; width: 29px; place-items: center; border-radius: 8px; background: rgba(180,221,161,.14); color: var(--console-accent); }
@@ -290,3 +283,48 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 @keyframes landmark-popup-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 420px) { .landmark-popup-card { width: min(252px, calc(100vw - 54px)); padding: 13px; } }
 @media (prefers-reduced-motion: reduce) { .landmark-popup-card { animation: none; } }
+
+/* Map-first home header. The developer dock remains mounted, but takes no
+   viewport space while collapsed; its header control works on all screen sizes. */
+.home-header { position: relative; z-index: 6; }
+.home-header > div { min-height: 64px; }
+.home-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.home-brand-icon {
+  display: grid; place-items: center; flex: 0 0 40px; height: 40px;
+  border-radius: 13px; background: #176448; color: #fff;
+  box-shadow: 0 3px 9px #17644826;
+}
+.home-brand-name { color: #173d30; font-size: 21px; font-weight: 800; letter-spacing: -.045em; line-height: 1.1; }
+.home-brand-name span { color: #21966b; }
+.home-brand-tagline { color: #73827a; font-size: 10px; line-height: 1.4; margin-top: 3px; white-space: nowrap; }
+.home-header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.home-location {
+  display: flex; align-items: center; gap: 6px; color: #51665b;
+  background: #f4f7f3; border-radius: 999px; padding: 8px 11px;
+  font-size: 11px; font-weight: 600;
+}
+.home-location svg { color: #34745b; }
+.home-console-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 36px; padding: 0 11px; border: 1px solid #e1e9e2; border-radius: 10px;
+  background: #fff; color: #58675f; font-size: 11px; font-weight: 650;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.home-console-toggle:hover, .home-console-toggle[aria-expanded="true"] {
+  background: #e9f4ec; color: #176448; border-color: #c8dfcf;
+}
+.home-console-toggle:focus-visible { outline: 2px solid #16825d; outline-offset: 3px; }
+.home-layout > .developer-console:not([open]) { display: none; }
+@media (max-width: 480px) {
+  .home-brand { gap: 8px; }
+  .home-brand-icon { flex-basis: 34px; height: 34px; border-radius: 11px; }
+  .home-brand-name { font-size: 19px; }
+  .home-header-actions { gap: 6px; }
+  .home-location { padding: 7px; font-size: 10px; }
+  .home-console-toggle { width: 36px; padding: 0; }
+  .home-console-toggle span { display: none; }
+}
+@media (max-width: 350px) {
+  .home-location { background: transparent; padding: 0; }
+  .home-location span { display: none; }
+}
