@@ -18,6 +18,7 @@ class Destination(Coordinates):
     source: Literal["bolchaal", "openstreetmap"]
     category: str | None = None
     address: str | None = None
+    locality: str | None = None
 
 
 class RouteStep(ApiModel):

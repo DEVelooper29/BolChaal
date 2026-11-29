@@ -76,6 +76,7 @@ export type AgentEvent = {
   candidateId?: string;
   choiceSetId?: string;
   accuracy?: number;
+  speed?: number;
 };
 
 export type AgentTurn = AgentEvent & {
@@ -96,4 +97,5 @@ export type AgentResponse = {
   start: Coordinates | null;
   needsLocation: boolean;
   retryAvailable: boolean;
+  speechSegments?: string[];
 };

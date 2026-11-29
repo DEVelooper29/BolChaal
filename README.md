@@ -43,7 +43,8 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 - PostGIS corridor-based landmarks in route travel order
 - OSRM route calculation
 - Shared live-GPS and simulated navigation progress with landmark checkpoint cues
-- Natural, event-driven voice updates for approaching/passed landmarks, maneuvers, off-route warnings, and arrival
+- Natural, event-driven voice updates for every maneuver, next/approaching landmark cues, off-route warnings, and arrival
+- Trip-aware conversation about the destination, nearby reference points, and distance to the next landmark
 - MapLibre GL JS map with OpenFreeMap vector tiles
 - Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
 - Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice

@@ -56,8 +56,20 @@ class DestinationSearchResult:
 
 
 LANDMARK_FIELDS = (
-    "osm_id,osm_type,name,aliases,category,latitude,longitude,source"
+    "osm_id,osm_type,name,aliases,category,latitude,longitude,source,osm_tags"
 )
+
+
+def _place_description(row: dict[str, Any]) -> tuple[str | None, str | None]:
+    tags = row.get("osm_tags") if isinstance(row.get("osm_tags"), dict) else {}
+    locality = next((str(tags[key]) for key in (
+        "addr:neighbourhood", "addr:suburb", "addr:place", "addr:city",
+        "neighbourhood", "suburb",
+    ) if tags.get(key)), None)
+    address = next((str(tags[key]) for key in (
+        "addr:full", "addr:street", "addr:road",
+    ) if tags.get(key)), None)
+    return locality, address
 
 
 def normalize_destination_query(value: str) -> str:
@@ -251,17 +263,19 @@ async def search_destinations(
         ]
     else:
         selected = _rank_matches([_score_landmark(query, row) for row in rows])
-    results = [
-        Destination(
+    results = []
+    for row in selected:
+        locality, address = _place_description(row)
+        results.append(Destination(
             id=str(row["id"]),
             name=str(row["name"]),
             latitude=float(row["latitude"]),
             longitude=float(row["longitude"]),
             source="bolchaal",
             category=row.get("category"),
-        )
-        for row in selected
-    ]
+            locality=locality,
+            address=address,
+        ))
     return DestinationSearchResult(
         results=results,
         source="landmarks",

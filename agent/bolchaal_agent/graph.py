@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
-from .directions import directions, localized, route_cues
+from .directions import localized
 from .models import Place, Route, Turn
 from .tools import ToolError, logger, trace_id
 
@@ -34,11 +34,13 @@ class State(TypedDict, total=False):
     passed_checkpoint_ids: list[str]
     announced_navigation_ids: list[str]
     off_route_count: int
+    speech_segments: list[str]
 
 
 def build_graph(tools, model, saver):
-    def respond(reply, status="reply", **updates):
-        return {"next": END, "status": status, "reply": reply, **updates}
+    def respond(reply, status="reply", *, speech_segments=None, **updates):
+        return {"next": END, "status": status, "reply": reply,
+                "speech_segments": speech_segments or [], **updates}
 
     def message(state, en, hi, kn):
         return localized(state["turn"]["language"], en, hi, kn)
@@ -93,6 +95,31 @@ def build_graph(tools, model, saver):
             return need_location(state, text)
         return {"next": "discover", "start": start, "pending_text": "",
                 "needs_location": False, "retry": ""}
+
+    def trip_context(state):
+        route = state.get("route") or {}
+        distance = float(state.get("navigation_distance", 0))
+        landmarks = sorted(route.get("landmarks", []), key=lambda item: item["distanceAlongRoute"])
+        remaining_landmarks = [item for item in landmarks if item["distanceAlongRoute"] > distance - 5]
+        destination = state.get("destination") or {}
+        return {
+            "destination": {
+                "name": destination.get("name"), "category": destination.get("category"),
+                "locality": destination.get("locality"), "address": destination.get("address"),
+                "nearby": destination.get("nearby", []),
+            } if destination else None,
+            "routeDistanceMeters": route.get("distanceMeters"),
+            "distanceTravelledMeters": round(distance),
+            "nextLandmark": ({
+                "name": remaining_landmarks[0]["name"],
+                "category": remaining_landmarks[0].get("category"),
+                "distanceMeters": round(max(0, remaining_landmarks[0]["distanceAlongRoute"] - distance)),
+            } if remaining_landmarks else None),
+            "routeLandmarks": [{
+                "name": item["name"], "category": item.get("category"),
+                "distanceFromCurrentMeters": round(max(0, item["distanceAlongRoute"] - distance)),
+            } for item in remaining_landmarks],
+        }
 
     async def begin(state):
         turn = Turn.model_validate(state["turn"])
@@ -178,6 +205,15 @@ def build_graph(tools, model, saver):
             return respond(message(state, "What would you like to do?", "आप क्या करना चाहेंगे?",
                                    "ನೀವು ಏನು ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?"),
                            "missing_input", start=start, pending_text="", needs_location=False)
+        if state.get("route") and re.search(r"\bhow far\b.*\b(?:this|next) landmark\b", normalized):
+            landmark = trip_context(state)["nextLandmark"]
+            if landmark:
+                metres = landmark["distanceMeters"]
+                return respond(message(
+                    state, f"{landmark['name']} is about {metres} metres from here.",
+                    f"{landmark['name']} यहाँ से लगभग {metres} मीटर दूर है।",
+                    f"{landmark['name']} ಇಲ್ಲಿಂದ ಸುಮಾರು {metres} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.",
+                ), start=start)
         if start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
             return need_location(state, text)
         return {"next": "interpret", "start": start, "pending_text": text, "needs_location": False}
@@ -195,7 +231,8 @@ def build_graph(tools, model, saver):
                      "destination": (state.get("destination") or {}).get("name"),
                      "directions": state.get("last_reply") or None,
                      "routeReady": bool(state.get("route")),
-                     "navigationActive": bool(state.get("navigation_active"))},
+                     "navigationActive": bool(state.get("navigation_active")),
+                     "trip": trip_context(state)},
         )
         cleared = {"pending_text": ""}
         if intent is None:
@@ -311,12 +348,21 @@ def build_graph(tools, model, saver):
                              for p in choices])
 
     async def route(state):
+        destination = state["destination"]
+        if not destination.get("nearby"):
+            try:
+                nearby = await tools.get_nearby_landmarks([destination["id"]])
+                destination = destination | {
+                    "nearby": [item.model_dump() for item in nearby.get(destination["id"], [])]
+                }
+            except ToolError:
+                pass
         try:
-            result = await tools.calculate_route(state["start"], Place.model_validate(state["destination"]))
+            result = await tools.calculate_route(state["start"], Place.model_validate(destination))
         except ToolError:
             return respond(message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
-        return {"next": "enrich", "route": result.model_dump()}
+        return {"next": "enrich", "route": result.model_dump(), "destination": destination}
 
     async def enrich(state):
         result = Route.model_validate(state["route"])
@@ -334,18 +380,13 @@ def build_graph(tools, model, saver):
         return {"next": "narrate", "route": result.model_dump() | {"landmarkStatus": enriched.landmarkStatus}, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else ""}
 
     async def narrate(state):
-        language = state["turn"]["language"]
-        destination = state["destination"]["name"]
-        route = Route.model_validate(state["route"])
-        cues = route_cues(language, destination, route)
-        reply = await model.narrate(destination, cues, language)
-        reply = reply or directions(language, destination, route)
-        question = message(
-            state, " Should I start navigation now?", " क्या मैं अभी नेविगेशन शुरू करूँ?",
-            " ನಾನು ಈಗ ನ್ಯಾವಿಗೇಶನ್ ಪ್ರಾರಂಭಿಸಲೇ?",
+        reply = message(
+            state,
+            "Okay. I've drawn the route and selected the landmarks we'll encounter along the way. We can start navigation whenever you're ready.",
+            "ठीक है। मैंने रास्ता बना दिया है और रास्ते में आने वाले पहचान-स्थल चुन लिए हैं। जब आप तैयार हों, हम नेविगेशन शुरू कर सकते हैं।",
+            "ಸರಿ. ನಾನು ಮಾರ್ಗವನ್ನು ಸಿದ್ಧಪಡಿಸಿ, ದಾರಿಯಲ್ಲಿ ಸಿಗುವ ಗುರುತು ಸ್ಥಳಗಳನ್ನು ಆಯ್ಕೆ ಮಾಡಿದ್ದೇನೆ. ನೀವು ಸಿದ್ಧರಾದಾಗ ನ್ಯಾವಿಗೇಶನ್ ಆರಂಭಿಸಬಹುದು.",
         )
-        full_reply = reply + question
-        return respond(full_reply, "route_ready", last_reply=full_reply,
+        return respond(reply, "route_ready", last_reply=reply,
                        navigation_active=False, navigation_distance=0,
                        passed_checkpoint_ids=[], announced_navigation_ids=[],
                        off_route_count=0)
@@ -354,22 +395,81 @@ def build_graph(tools, model, saver):
         generator = getattr(model, "navigation_cue", None)
         if generator:
             reply = await generator(facts, state["turn"]["language"])
-            if reply:
+            # Keep the live voice natural even if a smaller/local model ignores
+            # the style instruction and falls back to GPS-like stock wording.
+            robotic_phrases = ("just ahead", "continue on route", "continue on the route")
+            if reply and not any(phrase in reply.casefold() for phrase in robotic_phrases):
                 return reply
         return fallback
+
+    def maneuver_text(state, step, prefix=False):
+        modifier = (step or {}).get("modifier")
+        kind = (step or {}).get("type")
+        if kind in {"roundabout", "rotary", "roundabout turn"}:
+            return message(state, "enter the roundabout", "गोल चक्कर में प्रवेश करें", "ವೃತ್ತವನ್ನು ಪ್ರವೇಶಿಸಿ")
+        turns = {
+            "left": ("turn left", "बाएँ मुड़ें", "ಎಡಕ್ಕೆ ತಿರುಗಿ"),
+            "right": ("turn right", "दाएँ मुड़ें", "ಬಲಕ್ಕೆ ತಿರುಗಿ"),
+            "slight left": ("bear left", "हल्का बाएँ मुड़ें", "ಸ್ವಲ್ಪ ಎಡಕ್ಕೆ ತಿರುಗಿ"),
+            "slight right": ("bear right", "हल्का दाएँ मुड़ें", "ಸ್ವಲ್ಪ ಬಲಕ್ಕೆ ತಿರುಗಿ"),
+            "sharp left": ("turn sharply left", "तेज़ बाएँ मुड़ें", "ತೀವ್ರವಾಗಿ ಎಡಕ್ಕೆ ತಿರುಗಿ"),
+            "sharp right": ("turn sharply right", "तेज़ दाएँ मुड़ें", "ತೀವ್ರವಾಗಿ ಬಲಕ್ಕೆ ತಿರುಗಿ"),
+            "uturn": ("make a U-turn", "यू-टर्न लें", "ಯು-ಟರ್ನ್ ತೆಗೆದುಕೊಳ್ಳಿ"),
+        }
+        value = turns.get(modifier, ("continue on this route", "इसी रास्ते पर आगे बढ़ें", "ಈ ಮಾರ್ಗದಲ್ಲೇ ಮುಂದುವರಿಯಿರಿ"))
+        text = message(state, *value)
+        if not prefix:
+            return text
+        road = (step or {}).get("name")
+        road_suffix = message(
+            state,
+            f" onto {road}" if road else "",
+            f" और {road} पर जाएँ" if road else "",
+            f" ಮತ್ತು {road} ರಸ್ತೆಗೆ ಹೋಗಿ" if road else "",
+        )
+        return message(
+            state,
+            f"There's a turn coming up—{text}{road_suffix}, then stay with that road.",
+            f"अब एक मोड़ आने वाला है—{text}{road_suffix}, फिर उसी रास्ते पर चलते रहें।",
+            f"ಮುಂದೆ ಒಂದು ತಿರುವು ಬರುತ್ತದೆ—{text}{road_suffix}, ನಂತರ ಅದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
+        )
+
+    def landmark_guidance(state, landmark, steps):
+        name = landmark["name"]
+        actions = [maneuver_text(state, step) for step in steps]
+        if actions:
+            joined = message(state, ", then ".join(actions), ", फिर ".join(actions), ", ನಂತರ ".join(actions))
+            return message(
+                state, f"Alright, {name} is our next marker. Stay with this road and {joined}; that will bring you to {name}.",
+                f"ठीक है, अगला पहचान-स्थल {name} है। इसी रास्ते पर चलें और {joined}; इससे आप {name} पहुँच जाएँगे।",
+                f"ಸರಿ, ನಮ್ಮ ಮುಂದಿನ ಗುರುತು {name}. ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಸಾಗುತ್ತಾ {joined}; ಅದು ನಿಮ್ಮನ್ನು {name}ಗೆ ಕರೆದೊಯ್ಯುತ್ತದೆ.",
+            )
+        return message(
+            state, f"Alright, {name} is our next marker. Stay with this road for now and keep an eye out for it.",
+            f"ठीक है, अगला पहचान-स्थल {name} है। अभी इसी रास्ते पर चलते रहें और उस पर नज़र रखें।",
+            f"ಸರಿ, ನಮ್ಮ ಮುಂದಿನ ಗುರುತು {name}. ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಸಾಗುತ್ತಾ ಅದನ್ನು ಗಮನಿಸಿ.",
+        )
 
     async def navigation_start(state):
         route = Route.model_validate(state["route"])
         first_landmark = route.landmarks[0].name if route.landmarks else None
-        first_step = next((step.instruction for step in route.steps
+        first_landmark_row = route.landmarks[0].model_dump() if route.landmarks else None
+        first_landmark_distance = route.landmarks[0].distanceAlongRoute if route.landmarks else None
+        first_directions = [step.model_dump() for step in route.steps
+                            if first_landmark_distance is not None
+                            and step.type not in {"depart", "arrive"}
+                            and step.distanceAlongRoute <= first_landmark_distance + 5]
+        first_step = next((step for step in route.steps
                            if step.type not in {"depart", "arrive"}), None)
         destination = state["destination"]["name"]
         facts = {"event": "navigation_started", "destination": destination,
-                 "nextLandmark": first_landmark, "nextManeuver": first_step}
+                 "nextLandmark": first_landmark_row, "directionsToNextLandmark": first_directions,
+                 "nextManeuver": first_step.model_dump() if first_step else None}
         fallback = message(
             state,
             f"Let's start toward {destination}. " +
-            (f"Continue toward {first_landmark}." if first_landmark else (first_step or "Continue on the route.")),
+            (landmark_guidance(state, first_landmark_row, first_directions) if first_landmark else
+             (maneuver_text(state, first_step.model_dump(), prefix=True) if first_step else "Stay with this road for now.")),
             f"चलिए {destination} की ओर शुरू करते हैं। " +
             (f"{first_landmark} की ओर बढ़ें।" if first_landmark else "मार्ग पर आगे बढ़ें।"),
             f"{destination} ಕಡೆಗೆ ಹೊರಡೋಣ. " +
@@ -378,7 +478,9 @@ def build_graph(tools, model, saver):
         reply = await natural_navigation_reply(state, facts, fallback)
         return respond(reply, "navigation_active", navigation_active=True,
                        navigation_distance=0, passed_checkpoint_ids=[],
-                       announced_navigation_ids=["navigation_started"],
+                       announced_navigation_ids=["navigation_started", *(
+                           [f"landmark:{first_landmark_row['id']}:next"] if first_landmark_row else []
+                       )],
                        off_route_count=0, last_reply=reply)
 
     async def navigation_update(state):
@@ -386,6 +488,7 @@ def build_graph(tools, model, saver):
         try:
             progress = await tools.navigation_progress(
                 state["route"], turn.coordinates.model_dump(), accuracy=turn.accuracy,
+                speed=turn.speed,
                 previous_distance=state.get("navigation_distance", 0),
                 passed_ids=state.get("passed_checkpoint_ids", []),
                 announced_ids=state.get("announced_navigation_ids", []),
@@ -412,9 +515,8 @@ def build_graph(tools, model, saver):
                            announced_navigation_ids=announced_base)
         facts = progress.model_dump()
         next_name = (progress.nextLandmark or {}).get("name")
-        passed_name = (progress.newlyPassed[-1].get("name") if progress.newlyPassed else None)
         instruction = (progress.nextManeuver or {}).get("instruction")
-        checkpoint_instruction = (progress.checkpointManeuver or {}).get("instruction")
+        speech_segments = []
         if progress.arrived:
             fallback = message(state, f"You have reached {state['destination']['name']}. Navigation is complete.",
                                f"आप {state['destination']['name']} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
@@ -423,33 +525,34 @@ def build_graph(tools, model, saver):
             fallback = message(state, "You seem to be off the route. Please return toward the marked route.",
                                "आप मार्ग से बाहर लग रहे हैं। चिह्नित मार्ग की ओर लौटें।",
                                "ನೀವು ಮಾರ್ಗದಿಂದ ಹೊರಗಿರುವಂತೆ ಕಾಣುತ್ತಿದೆ. ಗುರುತಿಸಿದ ಮಾರ್ಗಕ್ಕೆ ಮರಳಿ.")
-        elif passed_name:
-            onward = f" Then continue toward {next_name}." if next_name else ""
-            fallback = message(
-                state,
-                f"You have passed {passed_name}. {checkpoint_instruction or instruction or 'Keep going.'}{onward}",
-                f"आप {passed_name} पार कर चुके हैं। " +
-                (checkpoint_instruction or instruction or "आगे बढ़ें।") +
-                (f" फिर {next_name} की ओर बढ़ें।" if next_name else ""),
-                f"ನೀವು {passed_name} ದಾಟಿದ್ದೀರಿ. " +
-                (checkpoint_instruction or instruction or "ಮುಂದುವರಿಯಿರಿ.") +
-                (f" ಆದರ ನಂತರ {next_name} ಕಡೆಗೆ ಮುಂದುವರಿಯಿರಿ." if next_name else ""),
-            )
-        elif next_name:
-            fallback = message(
-                state,
-                f"You should see {next_name} ahead." +
-                (f" At {next_name}, {checkpoint_instruction}." if checkpoint_instruction else ""),
-                f"आगे {next_name} दिखाई देगा।" +
-                (f" {next_name} पर, {checkpoint_instruction}." if checkpoint_instruction else ""),
-                f"ಮುಂದೆ {next_name} ಕಾಣುತ್ತದೆ." +
-                (f" {next_name} ಬಳಿ, {checkpoint_instruction}." if checkpoint_instruction else ""),
-            )
+        elif progress.event == "maneuver_approaching":
+            fallback = maneuver_text(state, progress.nextManeuver or {}, prefix=True)
+        elif progress.event == "checkpoint_next" and progress.nextLandmark:
+            fallback = landmark_guidance(state, progress.nextLandmark, progress.directionsToNextLandmark)
+        elif progress.event == "checkpoint_approaching" and next_name:
+            nearby_turn = progress.checkpointManeuver
+            if nearby_turn:
+                turn_text = maneuver_text(state, nearby_turn)
+                fallback = message(
+                    state, f"You should be coming up on {next_name} now. {turn_text.capitalize()} there, then stay with that road.",
+                    f"अब {next_name} पास आना चाहिए। वहाँ {turn_text}, फिर उसी रास्ते पर चलते रहें।",
+                    f"ಈಗ {next_name} ಹತ್ತಿರ ಬರುತ್ತಿರಬೇಕು. ಅಲ್ಲಿ {turn_text}, ನಂತರ ಅದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
+                )
+            else:
+                fallback = message(
+                    state, f"You should be coming up on {next_name} now—keep an eye out for it.",
+                    f"अब {next_name} पास आना चाहिए—उस पर नज़र रखें।",
+                    f"ಈಗ {next_name} ಹತ್ತಿರ ಬರುತ್ತಿರಬೇಕು—ಅದನ್ನು ಗಮನಿಸಿ.",
+                )
         else:
-            fallback = instruction or message(state, "Continue on the route.", "मार्ग पर आगे बढ़ें।", "ಮಾರ್ಗದಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            fallback = instruction or message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
         reply = await natural_navigation_reply(state, facts, fallback)
-        announced = list(dict.fromkeys([*announced_base, progress.eventId]))
+        speech_segments = [reply]
+        announced = list(dict.fromkeys([
+            *announced_base, progress.eventId, *progress.additionalEventIds,
+        ]))
         return respond(reply, "arrived" if progress.arrived else "navigation_active",
+                       speech_segments=speech_segments,
                        **updates, navigation_active=not progress.arrived,
                        announced_navigation_ids=announced, last_reply=reply)
 

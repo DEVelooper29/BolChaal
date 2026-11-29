@@ -111,8 +111,8 @@ async def test_four_tools_and_geometry_end_to_end(tmp_path):
                 "Market", "Library",
             ]
             assert ready["route"]["steps"][2]["distance"] == 0.5
-            assert "at library, turn right" in ready["reply"].lower()
-            assert "turn left" in ready["reply"].lower()
+            assert "drawn the route" in ready["reply"].lower()
+            assert "start navigation" in ready["reply"].lower()
             assert "metres" not in ready["reply"]
 
 

@@ -59,7 +59,7 @@ START = {"latitude": 12.9, "longitude": 77.6}
 
 
 @pytest.mark.parametrize(("scores", "expected", "nearby"), [
-    ([0.84], "route_ready", False),
+    ([0.84], "route_ready", True),
     ([0.92, 0.91], "awaiting_selection", True),
     ([], "reply", False),
 ])
@@ -70,11 +70,11 @@ def test_backend_ranked_result_branches(tmp_path, scores, expected, nearby):
         reply, _ = turn(client, str(uuid4()), text="Bus stop", coordinates=START)
     assert reply["status"] == expected
     assert any(isinstance(x, tuple) and x[0] == "nearby" for x in tools.calls) == nearby
-    if nearby:
+    if expected == "awaiting_selection":
         assert len(reply["choices"]) == len(scores)
         assert "Reference" in reply["reply"]
     elif expected == "route_ready":
-        assert tools.calls == ["local", ("route", "node:0"), "enrich"]
+        assert tools.calls == ["local", ("nearby", ["node:0"]), ("route", "node:0"), "enrich"]
 
 
 def test_resume_idempotency_stale_choices_and_followup(tmp_path):
@@ -110,13 +110,13 @@ def test_no_match_does_not_call_an_external_tool(tmp_path):
     assert tools.calls == ["local"]
 
 
-@pytest.mark.parametrize(("language", "arrival"), [("English", "reach"), ("Hindi", "पहुँच"), ("Kannada", "ತಲುಪುತ್ತೀರಿ")])
-def test_localized_route_without_landmarks(tmp_path, language, arrival):
+@pytest.mark.parametrize(("language", "expected"), [("English", "drawn the route"), ("Hindi", "रास्ता"), ("Kannada", "ಮಾರ್ಗ")])
+def test_localized_route_without_landmarks(tmp_path, language, expected):
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), Tools([0.9]), Model())
     with TestClient(app) as client:
-        ready, _ = turn(client, str(uuid4()), text="Bus stop", coordinates=START, language=language)
-    assert arrival in ready["reply"]
-    assert "100" not in ready["reply"]
+        response, _ = turn(client, str(uuid4()), text="Bus stop", coordinates=START, language=language)
+    assert expected in response["reply"]
+    assert "100" not in response["reply"]
 
 
 def test_retry_enrichment_reuses_route(tmp_path):
@@ -242,6 +242,85 @@ def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
         reply, _ = turn(client, session, text="thanks")
         assert reply["reply"] == "Anytime!"
     assert tools.calls == []
+
+
+def test_trip_questions_receive_destination_references_and_landmark_distance(tmp_path):
+    class TripTools(Tools):
+        async def get_route_landmarks(self, route):
+            self.calls.append("enrich")
+            return Enrichment(landmarks=[{
+                "id": "node:88", "name": "Clock Tower", "distanceAlongRoute": 60,
+                "distanceFromRoute": 3, "relevance": 1,
+            }], landmarkStatus="available")
+
+    class TripModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            if text == "where is it?":
+                trip = context["trip"]
+                assert trip["destination"]["nearby"][0]["name"] == "Reference node:0"
+                assert trip["nextLandmark"] == {
+                    "name": "Clock Tower", "category": None, "distanceMeters": 60,
+                }
+                return Intent(action="chat", reply="It is near Reference node:0, and Clock Tower is 60 metres ahead.")
+            return await super().interpret(text, choices, previous_query, language, context=context)
+
+    app = create_app(
+        Settings(checkpoint_path=str(tmp_path / "state.db")), TripTools([0.9]), TripModel(),
+    )
+    with TestClient(app) as client:
+        session = str(uuid4())
+        turn(client, session, text="Bus stop", coordinates=START)
+        answer, _ = turn(client, session, text="where is it?")
+        distance, _ = turn(client, session, text="how far is this landmark?")
+    assert "Reference node:0" in answer["reply"]
+    assert "Clock Tower is about 60 metres" in distance["reply"]
+
+
+def test_approaching_landmark_uses_one_timely_spoken_segment_without_crossed_message(tmp_path):
+    class LandmarkTools(Tools):
+        async def get_route_landmarks(self, route):
+            self.calls.append("enrich")
+            return Enrichment(landmarks=[
+                {"id": "node:10", "name": "Junction", "distanceAlongRoute": 40,
+                 "distanceFromRoute": 2, "relevance": 1},
+                {"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 90,
+                 "distanceFromRoute": 2, "relevance": 1},
+            ], landmarkStatus="available")
+
+        async def navigation_progress(self, route, current, **kwargs):
+            return NavigationProgress(
+                distanceAlongRoute=35, remainingDistance=65, distanceFromRoute=0,
+                passedIds=[], event="checkpoint_approaching",
+                eventId="landmark:node:10:approaching", shouldSpeak=True,
+                nextLandmark={"id": "node:10", "name": "Junction", "distanceAlongRoute": 40},
+                followingLandmark={"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 90},
+                directionsToFollowingLandmark=[],
+                additionalEventIds=[],
+            )
+
+    class CueModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            if text == "yes":
+                return Intent(action="start_navigation")
+            return await super().interpret(text, choices, previous_query, language, context=context)
+
+        async def navigation_cue(self, facts, language):
+            return f"cue:{facts['event']}"
+
+    app = create_app(
+        Settings(checkpoint_path=str(tmp_path / "state.db")), LandmarkTools([0.9]), CueModel(),
+    )
+    with TestClient(app) as client:
+        session = str(uuid4())
+        turn(client, session, text="Bus stop", coordinates=START)
+        turn(client, session, text="yes")
+        update, _ = turn(
+            client, session, event="navigation_update",
+            coordinates={"latitude": 12.9, "longitude": 77.6003}, accuracy=3, speed=5,
+        )
+    assert len(update["speechSegments"]) == 1
+    assert update["speechSegments"][0] == "cue:checkpoint_approaching"
+    assert "passed" not in update["reply"].casefold()
 
 
 def test_discovery_waits_for_gps_then_returns_choices(tmp_path):

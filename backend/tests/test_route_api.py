@@ -171,10 +171,10 @@ def test_route_landmark_clusters_have_bounded_span_and_stable_selection():
         {"id": "last", "distanceAlongRoute": 260, "distanceFromRoute": 5,
          "relevance": 1, "maneuverIndex": None},
     ]
-    # The first cluster is anchored at 0 and cannot extend past 120 m. The
-    # maneuver landmark is preferred inside it, then later clusters follow.
+    # The maneuver landmark wins its cluster. A second pass also removes the
+    # boundary neighbour only 40 m away, so spoken checkpoints stay spaced.
     assert [item["id"] for item in cluster_route_landmarks(landmarks, 120)] == [
-        "turn", "later", "last",
+        "turn", "last",
     ]
 
 

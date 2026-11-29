@@ -247,6 +247,7 @@ class NavigationProgressRequest(BaseModel):
     destination: Coordinates
     current: Coordinates
     accuracy: float | None = Field(default=None, ge=0)
+    speed: float | None = Field(default=None, ge=0)
     previousDistance: float = Field(default=0, ge=0)
     passedIds: list[str] = Field(default_factory=list)
     announcedIds: list[str] = Field(default_factory=list)
@@ -263,6 +264,7 @@ async def navigation_progress(body: NavigationProgressRequest):
         previous_distance=body.previousDistance,
         passed_ids=set(body.passedIds), announced_ids=set(body.announcedIds),
         accuracy=body.accuracy,
+        speed=body.speed,
     )
     api_log("navigation/progress", "evaluated", navigation_event=result["event"],
             should_speak=result["shouldSpeak"], passed_count=len(result["passedIds"]))

@@ -46,23 +46,33 @@ export default function Home() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const speechRun = useRef(0);
 
-  useEffect(() => () => { streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => () => { speechRun.current += 1; streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
 
-  const speak = useCallback((text: string, replyLanguage = language) => {
+  const speak = useCallback((text: string, replyLanguage = language, segments?: string[]) => {
     if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
+    const run = ++speechRun.current;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
     const lang = replyLanguage === 'Kannada' ? 'kn-IN' : replyLanguage === 'Hindi' ? 'hi-IN' : 'en-IN';
-    utterance.lang = lang;
-    utterance.rate = 0.92;
     const voices = window.speechSynthesis.getVoices();
     const match = voices.find(v => v.lang.toLowerCase() === lang.toLowerCase()) || voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    if (match) utterance.voice = match;
-    utterance.onstart = () => setSpoken(true);
-    utterance.onend = () => setSpoken(false);
-    utterance.onerror = () => setSpoken(false);
-    window.speechSynthesis.speak(utterance);
+    const queue = segments?.length ? segments : [text];
+    const play = (index: number) => {
+      if (run !== speechRun.current || index >= queue.length) { setSpoken(false); return; }
+      const utterance = new SpeechSynthesisUtterance(queue[index]);
+      utterance.lang = lang; utterance.rate = 0.92;
+      if (match) utterance.voice = match;
+      utterance.onstart = () => { if (run === speechRun.current) setSpoken(true); };
+      utterance.onend = () => {
+        if (run !== speechRun.current) return;
+        if (index + 1 < queue.length) window.setTimeout(() => play(index + 1), 1000);
+        else setSpoken(false);
+      };
+      utterance.onerror = () => { if (run === speechRun.current) setSpoken(false); };
+      window.speechSynthesis.speak(utterance);
+    };
+    play(0);
   }, [language]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
@@ -80,7 +90,7 @@ export default function Home() {
     const backgroundUpdate = event.event === 'navigation_update';
     const sequence = ++requestSequence.current;
     sending.current = true;
-    if (!backgroundUpdate) { setBusy(true); setError(''); window.speechSynthesis?.cancel(); setSpoken(false); }
+    if (!backgroundUpdate) { speechRun.current += 1; setBusy(true); setError(''); window.speechSynthesis?.cancel(); setSpoken(false); }
     const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
     sessionStorage.setItem('bolchaal-session', sessionId);
     const turn = existing || { ...event, sessionId, turnId: traceId || crypto.randomUUID(), language, coordinates };
@@ -98,7 +108,7 @@ export default function Home() {
         setDestination(result.destination); setRoute(result.route);
         if (result.start) setStart(result.start);
       }
-      if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language); }
+      if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language, result.speechSegments); }
       if (result.status === 'navigation_active' && event.event === 'text') setNavigationMode('gps');
       if (result.status === 'arrived') {
         setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
@@ -198,7 +208,7 @@ export default function Home() {
           }
           const next = pendingNavigationLocation.current;
           pendingNavigationLocation.current = null;
-          await submit({ event: 'navigation_update', accuracy: next.accuracy }, {
+          await submit({ event: 'navigation_update', accuracy: next.accuracy, speed: next.speed ?? undefined }, {
             latitude: next.latitude, longitude: next.longitude,
           });
         }
@@ -223,7 +233,7 @@ export default function Home() {
     queueNavigationUpdate(event.location);
   }, [navigationMode, queueNavigationUpdate, submit]);
 
-  if (navigationMode && route) return <main className="navigation-page"><NavigationView route={route} mode={navigationMode} onNavigationEvent={onNavigationEvent} onNavigationState={onNavigationState} onClose={() => setNavigationMode(null)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
+  if (navigationMode && route) return <main className="navigation-page"><NavigationView route={route} mode={navigationMode} onNavigationEvent={onNavigationEvent} onNavigationState={onNavigationState} onClose={() => setNavigationMode(null)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { speechRun.current += 1; window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
 
   return <main className="home-layout min-h-screen">
     <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
@@ -250,7 +260,7 @@ export default function Home() {
           </div>
           <div className="mt-4 flex gap-2">
             <button onClick={requestLocation} disabled={busy || listening} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><LocateFixed size={17}/> {needsLocation ? 'Share location to continue' : 'Set my location'}</button>
-            <button onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }} className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Volume2 size={17}/> Stop audio</button>
+            <button onClick={() => { speechRun.current += 1; window.speechSynthesis?.cancel(); setSpoken(false); }} className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Volume2 size={17}/> Stop audio</button>
           </div>
           <form className="mt-4 rounded-xl bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text) void submit({ event: 'text', text }, start ?? undefined); }}>
             <label htmlFor="heard-input" className="text-xs font-semibold uppercase tracking-wide text-slate-500">Heard</label>

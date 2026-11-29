@@ -109,6 +109,19 @@ def test_landmark_alias_can_be_used_as_destination():
     assert ("neq", "aliases", "{}") in supabase.calls
 
 
+def test_destination_exposes_local_area_from_osm_tags_for_conversation():
+    supabase = FakeLandmarkSupabase([
+        landmark(201, name="Phoenix Mall", category="mall", osm_tags={
+            "addr:suburb": "Mahadevapura", "addr:street": "Whitefield Main Road",
+        }),
+    ])
+    response = client_with(supabase).get("/api/destination", params={"q": "Phoenix Mall"})
+    assert response.status_code == 200
+    place = response.json()["results"][0]
+    assert place["locality"] == "Mahadevapura"
+    assert place["address"] == "Whitefield Main Road"
+
+
 def test_no_landmark_match_returns_empty_without_external_search():
     response = client_with(FakeLandmarkSupabase([])).get(
         "/api/destination", params={"q": "Unknown Place"}

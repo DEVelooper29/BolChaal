@@ -97,6 +97,7 @@ def create_app(settings=None, navigation=None, language_model=None):
                 "sessionId": session, "turnId": turn_id, "language": turn.language,
                 "status": state.get("status", "reply"),
                 "reply": state.get("reply", ""),
+                "speechSegments": state.get("speech_segments", []),
                 "choices": state.get("choices", []) if state.get("choice_id") else [],
                 "choiceSetId": state.get("choice_id") or None,
                 "destination": state.get("destination"), "route": state.get("route"),

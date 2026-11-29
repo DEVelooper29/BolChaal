@@ -19,6 +19,7 @@ class Turn(BaseModel):
     event: Literal["text", "choice", "location", "confirm", "retry", "restore",
                    "navigation_start", "navigation_update", "navigation_stop"] = "text"
     accuracy: float | None = Field(default=None, ge=0)
+    speed: float | None = Field(default=None, ge=0)
     candidateId: str | None = None
     choiceSetId: str | None = None
     accepted: bool | None = None
@@ -94,6 +95,10 @@ class NavigationProgress(BaseModel):
     nextManeuver: dict | None = None
     distanceToNextManeuver: float | None = None
     checkpointManeuver: dict | None = None
+    directionsToNextLandmark: list[dict] = Field(default_factory=list)
+    followingLandmark: dict | None = None
+    directionsToFollowingLandmark: list[dict] = Field(default_factory=list)
+    additionalEventIds: list[str] = Field(default_factory=list)
     event: str
     eventId: str | None = None
     shouldSpeak: bool = False

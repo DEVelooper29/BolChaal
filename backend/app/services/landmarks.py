@@ -48,10 +48,27 @@ def cluster_route_landmarks(
             str(item["id"]),
         )
 
-    return sorted(
+    selected = sorted(
         (min(cluster, key=checkpoint_key) for cluster in clusters),
         key=lambda item: float(item["distanceAlongRoute"]),
     )
+
+    # An anchored cluster prevents a long chain of nearby POIs from swallowing
+    # an entire route, but a cluster boundary can leave two selected points only
+    # a few metres apart. Coalesce those boundary neighbours as well. This gives
+    # the live navigator genuinely spaced checkpoints instead of asking it to
+    # announce two shops at practically the same location.
+    spaced: list[dict[str, Any]] = []
+    for landmark in selected:
+        if (
+            spaced
+            and float(landmark["distanceAlongRoute"])
+            - float(spaced[-1]["distanceAlongRoute"]) < cluster_meters
+        ):
+            spaced[-1] = min((spaced[-1], landmark), key=checkpoint_key)
+        else:
+            spaced.append(landmark)
+    return sorted(spaced, key=lambda item: float(item["distanceAlongRoute"]))
 
 
 def _project_onto_route(
