@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { FlaskConical, MapPin, Pause, Play } from 'lucide-react';
 
-const coverage = 'Demo coverage: within a 10 km radius of Siddapura, Whitefield, Bengaluru.';
+const coverage = 'Prototype notice: Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.';
 
 export default function PrototypeBanner() {
   const [paused, setPaused] = useState(false);

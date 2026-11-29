@@ -10,7 +10,7 @@ describe('prototype coverage banner', () => {
   it('announces the demo radius and exposes only one copy of the notice to assistive technology', () => {
     render(<PrototypeBanner/>);
     const notice = screen.getByRole('complementary', { name: 'Prototype coverage notice' });
-    expect(notice.querySelector('.sr-only')?.textContent).toContain('10 km radius of Siddapura, Whitefield, Bengaluru');
+    expect(notice.querySelector('.sr-only')?.textContent).toContain('Prototype notice: Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.');
     expect(notice.querySelector('.prototype-banner-track')?.getAttribute('aria-hidden')).toBe('true');
   });
   it('can pause and resume scrolling', () => {
