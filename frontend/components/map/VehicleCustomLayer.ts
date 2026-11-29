@@ -70,6 +70,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   private renderer: SharedRenderer | null = null;
   private map: MapLibreMap | null = null;
   private active = false;
+  private visible = true;
   private status: VehicleLayerStatus = 'loading';
   private location: Coordinates;
   private heading: number | null | undefined;
@@ -88,6 +89,12 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   }
 
   getStatus() { return this.status; }
+
+  setVisible(visible: boolean) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.map?.triggerRepaint();
+  }
 
   update(location: Coordinates, heading: number | null | undefined, tuning: VehicleTuning) {
     this.location = location;
@@ -129,7 +136,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   }
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
-    if (!this.renderer || this.status === 'fallback') return;
+    if (!this.visible || !this.renderer || this.status === 'fallback') return;
     const transform = createVehicleTransform(this.location, this.heading, this.tuning);
     const local = new THREE.Matrix4()
       .makeTranslation(transform.mercator.x, transform.mercator.y, transform.mercator.z)

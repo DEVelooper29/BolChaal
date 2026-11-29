@@ -58,6 +58,15 @@ describe('MapView loading errors', () => {
     }
   });
 
+  it('keeps the same MapLibre instance through screen prop changes', () => {
+    const { rerender } = render(<MapView start={null} destination={null} geometry={[]} phase="home" />);
+    rerender(<MapView start={null} destination={null} geometry={[]} phase="entering" navigating />);
+    rerender(<MapView start={null} destination={null} geometry={[]} phase="navigating" navigating />);
+    rerender(<MapView start={null} destination={null} geometry={[]} phase="exiting" navigating />);
+    rerender(<MapView start={null} destination={null} geometry={[]} phase="home" />);
+    expect(lifecycle.filter(event => event === 'map')).toHaveLength(1);
+  });
+
   it('configures the MapLibre worker before constructing the map', () => {
     render(<MapView start={null} destination={null} geometry={[]} />);
     expect(lifecycle.slice(0, 2)).toEqual(['worker', 'map']);

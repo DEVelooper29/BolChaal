@@ -18,18 +18,22 @@ import type { VehicleLayerStatus } from './map/VehicleCustomLayer';
 import MapBuildings from './map/MapBuildings';
 import VehicleTuningControls from './map/VehicleTuningControls';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
-import { DEFAULT_CHASE_TUNING, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
+import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavigationTransition';
+import { chaseCameraTarget, DEFAULT_CHASE_TUNING, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
 const DEFAULT_CENTER_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
 
-type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string };
+type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number };
 
-export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId }: MapViewProps) {
+export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight }: MapViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const clickHandler = useRef(onMapClick);
+  const cameraPhase = useRef<NavigationPhase | undefined>(undefined);
+  const overview = useRef<{ center: ReturnType<MapLibreMap['getCenter']>; zoom: number; pitch: number; bearing: number; padding: ReturnType<MapLibreMap['getPadding']>; geometry: Coordinates[] } | null>(null);
+  const chaseActive = phase ? phase === 'navigating' : navigating;
   const vehicleHandle = useRef<VehiclePresentationHandle | null>(null);
   const presentation = useRef<NavigationPresentationController | null>(null);
   const vehicleTuningRef = useRef<VehicleTuning>(DEFAULT_VEHICLE_TUNING);
@@ -54,7 +58,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     const instance = new maplibregl.Map({ container: container.current, style: OPENFREEMAP_STYLE, center: start ? toLngLat(start) : DEFAULT_CENTER, zoom: 16, pitch: 45, attributionControl: false, canvasContextAttributes: { antialias: true } });
     mapRef.current = instance;
     setMap(instance);
-    instance.addControl(new maplibregl.NavigationControl({ showCompass: true }), navigating ? 'top-right' : 'top-left');
+    instance.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
     instance.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>' }));
     let styleLoaded = false;
     const loaded = () => { styleLoaded = true; setReady(true); setError(''); };
@@ -75,32 +79,67 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     return () => observer.disconnect();
   }, [map]);
 
+  useEffect(() => { onReadyChange?.(ready); }, [ready, onReadyChange]);
+
   useEffect(() => {
-    if (!map || !ready || navigationStatus === 'navigating' || navigationStatus === 'paused' || !points.length) return;
+    if (!map || !ready || (phase && phase !== 'home') || navigationStatus === 'navigating' || navigationStatus === 'paused' || !points.length) return;
+    if (overview.current) {
+      const sameRoute = overview.current.geometry === geometry;
+      overview.current = null;
+      if (sameRoute) return;
+    }
     if (points.length === 1) { map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration: 500 }); return; }
     const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
     map.fitBounds(bounds, { padding: 36, maxZoom: 17, duration: 600 });
-  }, [map, navigationStatus, points, ready]);
+  }, [map, navigationStatus, points, ready, phase, geometry]);
+
+  // Only this effect owns the camera while entering/exiting. The frame
+  // controller is installed after entry and destroyed before exit.
+  useEffect(() => {
+    if (!map || !ready || !phase || cameraPhase.current === phase) return;
+    cameraPhase.current = phase;
+    if (phase === 'home') { setCameraState('preview'); return; }
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduced ? 0 : NAVIGATION_TRANSITION_MS;
+    if (phase === 'entering' && geometry.length && cumulativeDistances.length === geometry.length) {
+      map.stop();
+      overview.current = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding(), geometry };
+      const target = chaseCameraTarget(geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight?.() || map.getContainer().clientHeight);
+      map.easeTo({ ...target, pitch: Math.min(target.pitch, map.getMaxPitch()), zoom: Math.max(map.getMinZoom(), Math.min(target.zoom, map.getMaxZoom())), duration, easing: t => t * t * (3 - 2 * t) });
+      setCameraState('transitioning');
+    } else if (phase === 'exiting') {
+      map.stop();
+      if (overview.current) {
+        const { center, zoom, pitch, bearing, padding } = overview.current;
+        map.easeTo({ center, zoom, pitch, bearing, padding, duration, easing: t => t * t * (3 - 2 * t) });
+      }
+      setCameraState('transitioning');
+    } else if (phase === 'navigating') {
+      map.stop();
+      setCameraState('following');
+    }
+  }, [map, ready, phase, geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight]);
 
   useEffect(() => {
-    if (!map || !ready || !navigating || !geometry.length || cumulativeDistances.length !== geometry.length) return;
+    if (!map || !ready || !chaseActive || !geometry.length || cumulativeDistances.length !== geometry.length) return;
     const controller = new NavigationPresentationController({
       map,
       setVehiclePose: pose => vehicleHandle.current?.update({ ...pose.coordinate, heading: pose.heading, speed: currentLocation?.speed ?? 0, accuracy: currentLocation?.accuracy ?? 3, timestamp: Date.now() }, pose.heading, vehicleTuningRef.current),
-      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      initialFollowing: phase === 'navigating',
       onDiagnostics: setDiagnostics,
       onCameraStateChange: setCameraState,
     });
     presentation.current = controller;
     return () => { controller.destroy(); if (presentation.current === controller) presentation.current = null; };
-  }, [map, ready, navigating, geometry, cumulativeDistances]);
+  }, [map, ready, chaseActive, geometry, cumulativeDistances, phase]);
 
   useEffect(() => {
-    if (!navigating || !geometry.length || cumulativeDistances.length !== geometry.length) return;
+    if (!chaseActive || !geometry.length || cumulativeDistances.length !== geometry.length) return;
     presentation.current?.updateSnapshot({ geometry, cumulativeDistances, routeLength: cumulativeDistances.at(-1) ?? 0, authoritativeDistance: travelledDistance, speedMps: currentLocation?.speed ?? 0, multiplier: simulationMultiplier, status: navigationStatus ?? 'navigating' });
-  }, [cumulativeDistances, currentLocation?.speed, geometry, navigating, navigationStatus, simulationMultiplier, travelledDistance]);
+  }, [cumulativeDistances, currentLocation?.speed, geometry, chaseActive, navigationStatus, simulationMultiplier, travelledDistance]);
 
-  useEffect(() => { presentation.current?.updateTuning(chaseTuning); }, [chaseTuning, vehicleTuning]);
+  useEffect(() => { presentation.current?.updateTuning(chaseTuning); }, [chaseTuning, vehicleTuning, chaseActive]);
 
   useEffect(() => {
     if (!map || !ready) return;
@@ -112,13 +151,14 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_CENTER_COORDINATE, currentLocation?.accuracy ?? 0));
   }, [currentLocation, map, ready]);
 
+  const layerLocation = phase ? currentLocation ?? { ...(start ?? DEFAULT_CENTER_COORDINATE), heading: null, speed: 0, accuracy: 0, timestamp: 0 } : currentLocation;
   const vehiclePanel = <VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning} docked/>;
   const landmarkPanel = landmarkDiagnostics && <div className="navigation-landmark-diagnostics font-mono text-xs leading-5 text-white"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>;
   return <div className={navigating ? "navigation-map-inner relative h-full w-full overflow-hidden" : "relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl"}>
     <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label="Navigation map" />
     {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">Loading map…</div>}
     {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{error}</div>}
-    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={visibleLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId}/><VehicleLayer map={map} ready={ready} location={currentLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}</>}
+    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={visibleLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId}/><VehicleLayer map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}</>}
     {developerDock && createPortal(<>{map && vehiclePanel}{landmarkPanel}</>, developerDock)}
     {currentLocation && cameraState === 'exploring' && <button type="button" className="absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" onClick={() => presentation.current?.recenter()}>◎ Recenter</button>}
   </div>;

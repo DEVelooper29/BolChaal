@@ -165,3 +165,60 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
  .home-layout > .developer-console { position:relative; inset:auto; }
 }
 @media (max-width:900px) { .home-layout .developer-console .home-console-grid, .home-layout .navigation-console-map-tools { grid-template-columns:minmax(0,1fr); } }
+
+/* One persistent canvas; both screens supply layout-only map slots. */
+.shared-navigation { --map-motion: cubic-bezier(.22,.61,.36,1); }
+.shared-map-host { position: fixed; z-index: 5; overflow: hidden; border-radius: 24px; background: #e6e9df; isolation: isolate; }
+.shared-map-host > div, .shared-map-host .bolchaal-map { min-height: 0; border-radius: 0; }
+.shared-navigation[data-phase="entering"] .shared-map-host,
+.shared-navigation[data-phase="exiting"] .shared-map-host {
+  z-index: 790; pointer-events: none;
+  transition: top 800ms var(--map-motion) 100ms, left 800ms var(--map-motion) 100ms,
+    width 800ms var(--map-motion) 100ms, height 800ms var(--map-motion) 100ms,
+    border-radius 800ms var(--map-motion) 100ms;
+}
+.shared-navigation[data-phase="entering"] .shared-map-host,
+.shared-navigation[data-phase="navigating"] .shared-map-host { border-radius: 0; z-index: 790; }
+.shared-navigation > .home-layout { transition: opacity 200ms ease; }
+.shared-navigation[data-phase="entering"] > .home-layout,
+.shared-navigation[data-phase="navigating"] > .home-layout { opacity: 0; pointer-events: none; }
+.shared-navigation[data-phase="exiting"] > .home-layout { opacity: 1; transition: opacity 300ms ease 550ms; pointer-events: none; }
+.shared-navigation-page { position: fixed; inset: 0; z-index: 800; pointer-events: none; }
+.shared-navigation-page .navigation-layout, .shared-navigation-page .navigation-map-shell { background: transparent; }
+.shared-navigation-page .navigation-header { background: var(--surface); }
+.shared-navigation-page .navigation-header,
+.shared-navigation-page .navigation-layout > .developer-console,
+.shared-navigation-page .navigation-instruction,
+.shared-navigation-page .navigation-speed,
+.shared-navigation-page .navigation-voice-container { opacity: 1; transition: opacity 180ms ease, translate 180ms ease; }
+.shared-navigation[data-phase="navigating"] .navigation-header,
+.shared-navigation[data-phase="navigating"] .navigation-layout > .developer-console,
+.shared-navigation[data-phase="navigating"] .navigation-instruction,
+.shared-navigation[data-phase="navigating"] .navigation-speed,
+.shared-navigation[data-phase="navigating"] .navigation-voice-container { pointer-events: auto; }
+.shared-navigation[data-phase="entering"] .navigation-header,
+.shared-navigation[data-phase="entering"] .navigation-layout > .developer-console,
+.shared-navigation[data-phase="entering"] .navigation-instruction,
+.shared-navigation[data-phase="entering"] .navigation-speed,
+.shared-navigation[data-phase="entering"] .navigation-voice-container {
+  animation: navigation-overlay-enter 240ms var(--map-motion) both; animation-delay: 460ms;
+}
+.shared-navigation[data-phase="entering"] .navigation-instruction { animation-delay: 540ms; }
+.shared-navigation[data-phase="entering"] .navigation-speed { animation-delay: 600ms; }
+.shared-navigation[data-phase="entering"] .navigation-voice-container { animation-delay: 660ms; }
+.shared-navigation[data-phase="entering"] .navigation-layout > .developer-console { animation-delay: 620ms; }
+.shared-navigation[data-phase="exiting"] .navigation-header,
+.shared-navigation[data-phase="exiting"] .navigation-layout > .developer-console,
+.shared-navigation[data-phase="exiting"] .navigation-instruction,
+.shared-navigation[data-phase="exiting"] .navigation-speed,
+.shared-navigation[data-phase="exiting"] .navigation-voice-container { opacity: 0; translate: 0 8px; }
+@keyframes navigation-overlay-enter { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+.shared-map-host .navigation-map-inner .maplibregl-ctrl-top-left { top: 113px; left: auto; right: 13px; }
+.shared-map-host .navigation-map-inner .maplibregl-ctrl-top-left .maplibregl-ctrl { margin: 10px 10px 0 0; }
+@media (max-width: 700px) {
+  .shared-map-host .navigation-map-inner .maplibregl-ctrl-top-left { top: 94px; right: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shared-navigation .shared-map-host, .shared-navigation > .home-layout,
+  .shared-navigation .shared-navigation-page * { animation: none !important; transition: none !important; }
+}

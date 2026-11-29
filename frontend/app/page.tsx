@@ -3,13 +3,18 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Settings2, Volume2 } from 'lucide-react';
-import type { LocationProviderMode, NavigationEvent, NavigationState } from '@/lib/navigation/types';
+import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import HomeSidebar from '@/components/home/HomeSidebar';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
+import { useNavigation } from '@/hooks/useNavigation';
+import { useNavigationTransition } from '@/hooks/useNavigationTransition';
+import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
+import { samplePresentationPose } from '@/lib/navigation/presentation';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 const NavigationView = dynamic(() => import('@/components/navigation/NavigationView'), { ssr: false });
+const EMPTY_GEOMETRY: Coordinates[] = [];
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 // Browser logs exclude transcript text, destination names, and precise location.
@@ -34,20 +39,39 @@ export default function Home() {
   const [retryTurn, setRetryTurn] = useState<AgentTurn | null>(null);
   const sending = useRef(false);
   const requestSequence = useRef(0);
-  const [navigationMode, setNavigationMode] = useState<LocationProviderMode | null>(null);
+  const { phase, mode: navigationMode, enter: enterNavigation, exit: exitNavigation } = useNavigationTransition();
+  const [mapReady, setMapReady] = useState(false);
+  const [pendingVoiceStart, setPendingVoiceStart] = useState(false);
+  const startPending = useRef(false);
+  const homeMapSlot = useRef<HTMLDivElement>(null);
+  const navigationMapSlot = useRef<HTMLDivElement>(null);
+  const bounds = useSharedMapBounds(phase, homeMapSlot, navigationMapSlot);
+  const getNavigationHeight = useCallback(() => navigationMapSlot.current?.clientHeight ?? 0, []);
+  const [navigationDeveloperDock, setNavigationDeveloperDock] = useState<HTMLDivElement | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [homeDeveloperDock, setHomeDeveloperDock] = useState<HTMLDivElement | null>(null);
-  const navigationState = useRef<NavigationState | null>(null);
   const lastNavigationUpdate = useRef(0);
   const pendingNavigationLocation = useRef<NonNullable<NavigationEvent['location']> | null>(null);
   const navigationPumpRunning = useRef(false);
-  const onNavigationState = useCallback((state: NavigationState | null) => { navigationState.current = state; }, []);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => () => { streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
+
+  useEffect(() => {
+    if (phase === 'home' && mapReady && route && pendingVoiceStart) {
+      setPendingVoiceStart(false);
+      enterNavigation('gps');
+    }
+  }, [phase, mapReady, route, pendingVoiceStart, enterNavigation]);
+  useEffect(() => {
+    if (phase === 'home') return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [phase === 'home']);
 
   const speak = useCallback((text: string, replyLanguage = language) => {
     if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
@@ -95,15 +119,17 @@ export default function Home() {
       // A progress response repeats the saved route. Replacing it would make
       // useNavigation recreate and stop the simulation provider every tick.
       if (!backgroundUpdate) {
-        setDestination(result.destination); setRoute(result.route);
+        setDestination(result.destination);
+        setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route);
         if (result.start) setStart(result.start);
       }
       if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language); }
-      if (result.status === 'navigation_active' && event.event === 'text') setNavigationMode('gps');
+      if (result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
       if (result.status === 'arrived') {
         setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
         pendingNavigationLocation.current = null;
-        setNavigationMode(null);
+        setPendingVoiceStart(false);
+        exitNavigation();
       }
       if (event.event === 'text') setTranscript('');
       return result;
@@ -113,7 +139,7 @@ export default function Home() {
       setError(message); setStatus(message); setRetryTurn(turn); clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, speak]);
+  }, [language, speak, exitNavigation]);
 
   const restore = useRef(submit);
   useEffect(() => {
@@ -179,10 +205,19 @@ export default function Home() {
   };
 
   const beginNavigation = async (mode: LocationProviderMode) => {
+    if (startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
+    startPending.current = true;
     lastNavigationUpdate.current = 0;
     pendingNavigationLocation.current = null;
-    const result = await submit({ event: 'navigation_start' }, start ?? undefined);
-    if (result?.status === 'navigation_active') setNavigationMode(mode);
+    try {
+      // The developer console can supply an OSRM route without an agent session.
+      if (mode === 'simulation' && destination?.id === 'simulation-destination') {
+        enterNavigation(mode);
+        return;
+      }
+      const result = await submit({ event: 'navigation_start' }, start ?? undefined);
+      if (result?.status === 'navigation_active') enterNavigation(mode);
+    } finally { startPending.current = false; }
   };
 
   const queueNavigationUpdate = useCallback((location: NonNullable<NavigationEvent['location']>) => {
@@ -211,7 +246,10 @@ export default function Home() {
   const onNavigationEvent = useCallback((event: NavigationEvent) => {
     if (event.type === 'NAVIGATION_STOPPED') {
       pendingNavigationLocation.current = null;
-      void submit({ event: 'navigation_stop' });
+      void (async () => {
+        while (sending.current) await new Promise(resolve => window.setTimeout(resolve, 100));
+        await submit({ event: 'navigation_stop' });
+      })();
       return;
     }
     if (event.type !== 'LOCATION_UPDATED' && event.type !== 'DESTINATION_REACHED') return;
@@ -223,9 +261,23 @@ export default function Home() {
     queueNavigationUpdate(event.location);
   }, [navigationMode, queueNavigationUpdate, submit]);
 
-  if (navigationMode && route) return <main className="navigation-page"><NavigationView route={route} mode={navigationMode} onNavigationEvent={onNavigationEvent} onNavigationState={onNavigationState} onClose={() => setNavigationMode(null)} voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/></main>;
+  const navigationRoute = navigationMode ? route : null;
+  const { state: navState, controls } = useNavigation({ route: navigationRoute, mode: navigationMode ?? undefined, onEvent: onNavigationEvent });
+  useEffect(() => {
+    if (phase === 'navigating' && navigationRoute) controls.start();
+    if (phase === 'exiting') controls.stop(false);
+  }, [phase, navigationRoute, controls.start, controls.stop]);
+  const endNavigation = () => {
+    if (!exitNavigation()) return;
+    pendingNavigationLocation.current = null;
+    controls.stop();
+  };
+  const previewPose = navigationRoute?.geometry.length && navigationRoute.cumulativeDistances.length === navigationRoute.geometry.length
+    ? samplePresentationPose(navigationRoute.geometry, navigationRoute.cumulativeDistances, navState.distanceTravelled) : null;
+  const vehicleLocation = navState.currentLocation ?? (previewPose ? { ...previewPose.coordinate, heading: previewPose.heading, speed: 0, accuracy: 0, timestamp: 0 } : null);
 
-  return <main className="home-layout min-h-screen">
+  return <div className="shared-navigation" data-phase={phase}>
+  <main className="home-layout min-h-screen" inert={phase !== 'home'}>
     <HomeSidebar onConsole={() => setConsoleOpen(true)}/>
     <header className="border-b border-emerald-100 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
@@ -272,12 +324,12 @@ export default function Home() {
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Your destination</p><h2 className="mt-1 text-lg font-bold">{destination.name}</h2>
           <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Distance</p><p className="mt-1 text-lg font-bold">{formatDistance(route.distanceMeters)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Estimated time</p><p className="mt-1 text-lg font-bold">{Math.round(route.durationSeconds / 60)} min</p></div></div>
           {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Helpful reference points along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
-          <button onClick={() => { void beginNavigation('gps'); }} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start navigation</button>
-          {simulationEnabled && <button onClick={() => { void beginNavigation('simulation'); }} className="mt-2 w-full rounded-xl border border-emerald-800 px-4 py-3 font-bold text-emerald-900">Start simulated navigation</button>}
+          <button disabled={busy || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('gps'); }} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start navigation</button>
+          {simulationEnabled && <button disabled={busy || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="mt-2 w-full rounded-xl border border-emerald-800 px-4 py-3 font-bold text-emerald-900">Start simulated navigation</button>}
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>
-      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div className="h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]"><MapView start={start} destination={destination ? { latitude: destination.latitude, longitude: destination.longitude } : null} geometry={route?.geometry || []} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics} developerDock={simulationEnabled ? homeDeveloperDock : null} onMapClick={point => mapPickerRef.current?.(point)}/></div><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
+      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
     </div>
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
     {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
@@ -288,5 +340,18 @@ export default function Home() {
             setStatus(handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.');
           }}
         />}
-  </main>;
+  </main>
+  <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
+    <MapView start={navigationRoute?.snappedStart ?? start} destination={navigationRoute?.snappedDestination ?? destination}
+      geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
+      phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
+      currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
+      developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
+      onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight}/>
+  </div>
+  {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
+    <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+      voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/>
+  </main>}
+  </div>;
 }

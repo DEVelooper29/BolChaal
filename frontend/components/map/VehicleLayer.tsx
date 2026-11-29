@@ -15,17 +15,19 @@ export type VehiclePresentationHandle = {
   update(location: LocationUpdate, heading: number | null | undefined, tuning: VehicleTuning): void;
 };
 
-export default function VehicleLayer({ map, ready, location, tuning, onStatusChange, presentationRef }: {
+export default function VehicleLayer({ map, ready, location, tuning, onStatusChange, presentationRef, visible = true, controlled = Boolean(presentationRef) }:  {
   map: MapLibreMap | null;
   ready: boolean;
   location: LocationUpdate | null | undefined;
   tuning: VehicleTuning;
   onStatusChange: (status: VehicleLayerStatus) => void;
   presentationRef?: MutableRefObject<VehiclePresentationHandle | null>;
+  visible?: boolean;
+  controlled?: boolean;
 }) {
-  const current = useRef({ location, tuning, onStatusChange });
+  const current = useRef({ location, tuning, onStatusChange, visible });
   const layer = useRef<VehicleCustomLayer | null>(null);
-  current.current = { location, tuning, onStatusChange };
+  current.current = { location, tuning, onStatusChange, visible };
 
   useEffect(() => {
     if (!map || !ready || !location) return;
@@ -50,6 +52,7 @@ export default function VehicleLayer({ map, ready, location, tuning, onStatusCha
           current.current.onStatusChange('fallback');
         },
       });
+      next.setVisible(current.current.visible);
       layer.current = next;
       if (presentationRef) presentationRef.current = next;
       map.addLayer(next, firstLabelLayer(map));
@@ -65,9 +68,11 @@ export default function VehicleLayer({ map, ready, location, tuning, onStatusCha
   }, [map, ready, Boolean(location), presentationRef]);
 
   useEffect(() => {
-    if (!location || presentationRef) return;
+    if (!location || controlled) return;
     layer.current?.update(location, location.heading, tuning);
-  }, [location, tuning, presentationRef]);
+  }, [location, tuning, controlled, map, ready]);
+
+  useEffect(() => { layer.current?.setVisible(visible); }, [visible, map, ready]);
 
   return null;
 }
