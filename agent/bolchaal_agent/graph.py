@@ -356,7 +356,7 @@ def build_graph(tools, model, saver):
                 state["query"], state["locality"], state.get("start"), state.get("exclude_ids"),
             )
         except ToolError as exc:
-            if error_reply := credential_error(exc):
+            if error_reply := await credential_error(state, exc):
                 return error_reply
             return respond(await message(state, "Place search is unavailable. Please check the backend logs and verify your API credentials, then try again.", "खोज उपलब्ध नहीं है।",
                                    "ಸ್ಥಳ ಹುಡುಕಾಟ ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="search")
@@ -392,7 +392,7 @@ def build_graph(tools, model, saver):
         try:
             landmarks = await tools.get_nearby_landmarks([p["id"] for p in choices])
         except ToolError as exc:
-            if error_reply := credential_error(exc):
+            if error_reply := await credential_error(state, exc):
                 return error_reply
             return respond(await message(state, "Landmarks are unavailable. Try again.", "पहचान स्थल उपलब्ध नहीं हैं।",
                                    "ಗುರುತು ಸ್ಥಳಗಳು ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="nearby")
@@ -408,12 +408,12 @@ def build_graph(tools, model, saver):
                     "nearby": [item.model_dump() for item in nearby.get(destination["id"], [])]
                 }
             except ToolError as exc:
-                if error_reply := credential_error(exc):
+                if error_reply := await credential_error(state, exc):
                     return error_reply
         try:
             result = await tools.calculate_route(state["start"], Place.model_validate(destination))
         except ToolError as exc:
-            if error_reply := credential_error(exc):
+            if error_reply := await credential_error(state, exc):
                 return error_reply
             return respond(await message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
@@ -425,7 +425,7 @@ def build_graph(tools, model, saver):
             enriched = await tools.get_route_landmarks(result)
             result.landmarks = enriched.landmarks
         except ToolError as exc:
-            if error_reply := credential_error(exc):
+            if error_reply := await credential_error(state, exc):
                 return error_reply
             return {"next": "narrate", "retry": "enrich"}
         destination = state["destination"]
