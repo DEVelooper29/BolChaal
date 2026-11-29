@@ -16,6 +16,7 @@ class Turn(BaseModel):
     sessionId: UUID
     turnId: UUID
     language: str = Field(default="English", min_length=2, max_length=40)
+    autoDetectLanguage: bool = False
     coordinates: Coordinates | None = None
     text: str = Field(default="", max_length=1000)
     event: Literal["text", "choice", "location", "confirm", "retry", "restore",
@@ -119,10 +120,18 @@ class NavigationProgress(BaseModel):
 
 class Intent(BaseModel):
     action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover", "start_navigation"]
+    responseLanguage: str = Field(default="English", min_length=2, max_length=40)
     destination: str = Field(default="", max_length=250)
     locality: str = Field(default="", max_length=250)
     candidateId: str = ""
     reply: str = Field(default="", max_length=1000)
+
+    @field_validator("responseLanguage")
+    @classmethod
+    def validate_response_language(cls, value: str) -> str:
+        if not is_known_language(value):
+            raise ValueError("Unsupported response language.")
+        return value
 
     @field_validator("destination", "locality", "candidateId", "reply", mode="before")
     @classmethod
