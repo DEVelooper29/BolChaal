@@ -26,13 +26,14 @@ const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` 
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
-type SpeechJob = { text: string; locale: string; priority: SpeechPriority; deadline?: number | null };
+type SpeechJob = { text: string; locale: string; languageCode: string; priority: SpeechPriority; deadline?: number | null };
 
 export default function Home() {
   const [language, setLanguage] = useState('Auto-detect');
   const [detectedLanguage, setDetectedLanguage] = useState('English');
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
+  const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -83,6 +84,7 @@ export default function Home() {
   const playbackMultiplier = useRef(1);
   const speechPlaying = useRef(false);
   const currentSpeech = useRef<SpeechJob | null>(null);
+  const activeAudio = useRef<HTMLAudioElement | null>(null);
   const speechGeneration = useRef(0);
   const drainSpeech = useRef<() => void>(() => {});
 
@@ -132,6 +134,8 @@ export default function Home() {
     currentSpeech.current = null;
     speechGeneration.current += 1;
     window.speechSynthesis?.cancel();
+    activeAudio.current?.pause();
+    activeAudio.current = null;
     setSpoken(false);
   }, []);
 
@@ -139,6 +143,8 @@ export default function Home() {
     streamRef.current?.getTracks().forEach(t => t.stop());
     speechQueue.current = [];
     window.speechSynthesis?.cancel();
+    activeAudio.current?.pause();
+    activeAudio.current = null;
   }, []);
 
   useEffect(() => {
@@ -157,7 +163,7 @@ export default function Home() {
   }, [phase === 'home']);
 
   drainSpeech.current = () => {
-    if (speechPlaying.current || !('speechSynthesis' in window)) return;
+    if (speechPlaying.current || (!serverTtsEnabled && !('speechSynthesis' in window))) return;
     speechQueue.current = speechQueue.current.filter(job => job.deadline == null || routeProgressMeters.current < job.deadline);
     const job = speechQueue.current.shift();
     if (!job) { setSpoken(false); return; }
@@ -165,30 +171,71 @@ export default function Home() {
     currentSpeech.current = job;
     setSpoken(true);
     const generation = speechGeneration.current;
-    const utterance = new SpeechSynthesisUtterance(job.text);
-    const lang = job.locale;
-    utterance.lang = lang;
-    utterance.rate = 0.92;
-    const voices = window.speechSynthesis.getVoices();
-    const match = voices.find(v => v.lang.toLowerCase() === lang.toLowerCase()) || voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    if (match) utterance.voice = match;
     const finished = () => {
       if (generation !== speechGeneration.current) return;
       speechPlaying.current = false;
       currentSpeech.current = null;
       window.setTimeout(() => drainSpeech.current(), 180);
     };
-    utterance.onend = finished;
-    utterance.onerror = finished;
-    window.speechSynthesis.speak(utterance);
+    const playBrowserVoice = () => {
+      if (generation !== speechGeneration.current) return;
+      if (!('speechSynthesis' in window)) { finished(); return; }
+      const utterance = new SpeechSynthesisUtterance(job.text);
+      utterance.lang = job.locale;
+      utterance.rate = 0.92;
+      const voices = window.speechSynthesis.getVoices();
+      const match = voices.find(v => v.lang.toLowerCase() === job.locale.toLowerCase())
+        || voices.find(v => v.lang.toLowerCase().startsWith(job.locale.slice(0, 2)));
+      if (match) utterance.voice = match;
+      utterance.onend = finished;
+      utterance.onerror = finished;
+      window.speechSynthesis.speak(utterance);
+    };
+
+    if (!serverTtsEnabled) {
+      playBrowserVoice();
+      return;
+    }
+
+    let browserFallbackStarted = false;
+    const browserFallback = () => {
+      if (browserFallbackStarted || generation !== speechGeneration.current) return;
+      browserFallbackStarted = true;
+      activeAudio.current = null;
+      setServerTtsEnabled(false);
+      playBrowserVoice();
+    };
+    void fetch('/api/synthesize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: job.text, language: job.languageCode, gender: 'female', speed: 0.92 }),
+    })
+      .then(response => {
+        if (!response.ok) throw new Error('Server speech synthesis failed');
+        return response.blob();
+      })
+      .then(blob => {
+        if (generation !== speechGeneration.current) return;
+        const audio = new Audio(URL.createObjectURL(blob));
+        activeAudio.current = audio;
+        audio.onended = () => {
+          activeAudio.current = null;
+          finished();
+        };
+        audio.onerror = browserFallback;
+        void audio.play().catch(browserFallback);
+      })
+      .catch(browserFallback);
   };
 
   const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
-    if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
+    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
-    const speechLocale = languageOptions.find(item => item.value === replyLanguage)?.locale ?? 'en-IN';
-    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, priority, deadline }));
+    const selectedSpeechLanguage = languageOptions.find(item => item.value === replyLanguage);
+    const speechLocale = selectedSpeechLanguage?.locale ?? 'en-IN';
+    const languageCode = selectedSpeechLanguage?.code ?? 'en';
+    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, languageCode, priority, deadline }));
     const urgent = priority === 'turn' || priority === 'critical';
     const currentIsLowerPriority = currentSpeech.current && !['turn', 'critical'].includes(currentSpeech.current.priority);
     if (urgent) {
@@ -200,13 +247,15 @@ export default function Home() {
         speechPlaying.current = false;
         currentSpeech.current = null;
         window.speechSynthesis.cancel();
+        activeAudio.current?.pause();
+        activeAudio.current = null;
       }
     }
     const ranks: Record<SpeechPriority, number> = { critical: 0, turn: 1, landmark: 2, navigation: 3, conversation: 4 };
     speechQueue.current.push(...jobs);
     speechQueue.current.sort((left, right) => ranks[left.priority] - ranks[right.priority]);
     drainSpeech.current();
-  }, [currentLanguage, languageOptions]);
+  }, [currentLanguage, languageOptions, serverTtsEnabled]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
@@ -290,6 +339,15 @@ export default function Home() {
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
   }, [language, currentLanguage, speak, exitNavigation, phase]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/speech/tts-status')
+      .then(response => response.ok ? response.json() : null)
+      .then(payload => { if (active) setServerTtsEnabled(Boolean(payload?.configured)); })
+      .catch(() => { if (active) setServerTtsEnabled(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
