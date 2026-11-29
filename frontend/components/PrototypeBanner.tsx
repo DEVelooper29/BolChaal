@@ -12,7 +12,7 @@ export default function PrototypeBanner() {
     <div className="prototype-banner-window">
       <span className="sr-only">{coverage}</span>
       <div className="prototype-banner-track" aria-hidden="true">
-        {[0,1].map(copy => <div className="prototype-banner-repeat" key={copy}><MapPin size={13}/><span>{coverage}</span><span className="prototype-banner-dot"/></div>)}
+        {Array.from({ length: 8 }, (_, copy) => copy).map(copy => <div className="prototype-banner-repeat" key={copy}><MapPin size={13}/><span>{coverage}</span><span className="prototype-banner-dot"/></div>)}
       </div>
     </div>
     <button className="prototype-banner-toggle" type="button" onClick={() => setPaused(value => !value)} aria-label={paused ? 'Resume scrolling notice' : 'Pause scrolling notice'} title={paused ? 'Resume scrolling' : 'Pause scrolling'}>
