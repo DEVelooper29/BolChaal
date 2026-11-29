@@ -55,3 +55,44 @@ async def test_backend_credential_error_is_preserved():
         with pytest.raises(ToolError) as error:
             await tools.search_destination('mall', '')
     assert 'SUPABASE_SECRET_KEY' in error.value.credential_message
+
+
+def test_language_registry_accepts_planned_languages_without_enabling_them():
+    from uuid import uuid4
+
+    from bolchaal_agent.directions import localized
+    from bolchaal_agent.models import Turn
+
+    turn = Turn(sessionId=uuid4(), turnId=uuid4(), language="Marathi")
+    assert turn.language == "Marathi"
+    assert localized("Marathi", "Hello", "नमस्ते", "ನಮಸ್ಕಾರ") == "Hello"
+
+
+def test_language_registry_rejects_unknown_language():
+    from uuid import uuid4
+
+    from pydantic import ValidationError
+
+    from bolchaal_agent.models import Turn
+
+    with pytest.raises(ValidationError):
+        Turn(sessionId=uuid4(), turnId=uuid4(), language="Klingon")
+
+
+@pytest.mark.asyncio
+async def test_intent_parser_preserves_user_language_and_normalizes_place_name_script():
+    captured = {}
+
+    class IntentParser(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            captured["prompt"] = prompt
+            captured["data"] = data
+            return schema(action="navigate", destination="Marathalli")
+
+    async with httpx.AsyncClient() as http:
+        model = IntentParser(http, Settings())
+        intent = await model.interpret("मुझे मराठल्ली ले चलो", [], None, "Hindi")
+
+    assert intent.destination == "Marathalli"
+    assert captured["data"]["text"] == "मुझे मराठल्ली ले चलो"
+    assert "Latin/Roman script" in captured["prompt"]

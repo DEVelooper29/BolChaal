@@ -47,7 +47,25 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 - Trip-aware conversation about the destination, nearby reference points, and distance to the next landmark
 - MapLibre GL JS map with OpenFreeMap vector tiles
 - Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
+- Runtime language catalogue covering English and all 22 Eighth Schedule languages, with per-capability rollout gates
 - Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
+
+## Language support and rollout
+
+The backend exposes `GET /api/languages` as the canonical language catalogue. Each entry includes its display name, native-script label, language code, locale, script, transcription hint, and capability status.
+
+English, Hindi, and Kannada are currently selectable. The other 20 Eighth Schedule languages are catalogued but remain disabled until their speech recognition, intent extraction, destination-name handling, navigation responses, and text-to-speech behavior have been validated. A catalogue entry does not imply that every provider supports that language.
+
+The frontend reads this catalogue at runtime. Its bundled English/Hindi/Kannada catalogue is only a fallback if the API is temporarily unavailable. The selected language's transcription code and browser speech locale are read from the same catalogue rather than maintained as separate hardcoded maps.
+
+When promoting a planned language:
+1. Validate the language's Whisper transcription quality and its ISO-639-1 language hint (where one exists). Groq documents the language hint as ISO-639-1; languages without such a two-letter code should not be passed as an invented code.
+2. Add or curate local-script and Romanized place-name aliases, and verify transliteration against the imported landmark catalog.
+3. Review intent extraction, clarification, route and navigation messages with a fluent speaker.
+4. Verify text-to-speech voices on target browsers/devices or integrate a server-side TTS provider.
+5. Change the capability flags and `enabled` gate in `backend/app/languages.py`, and add regression tests before making the language selectable.
+
+The agent accepts the complete catalogue of language names so that future promotions do not require changing the turn model. Until localized navigation copy is validated, its deterministic fallback remains English; planned languages are therefore intentionally not selectable in the frontend.
 
 ## Requirements
 

@@ -1,5 +1,7 @@
 def localized(language, english, hindi, kannada):
-    return {"English": english, "Hindi": hindi, "Kannada": kannada}[language]
+    # Planned languages stay unavailable in the UI until their navigation copy is reviewed.
+    # English is a safe internal fallback rather than raising a KeyError for new registry entries.
+    return {"English": english, "Hindi": hindi, "Kannada": kannada}.get(language, english)
 
 
 def route_cues(language, destination, route):

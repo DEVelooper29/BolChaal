@@ -15,6 +15,15 @@ Actions: navigate, select, repeat, distance, clarify, cancel, chat, help, discov
 - Navigate for a new destination, even a misspelling or a category like museum, meuseum, temple
   or hospital. Preserve the search terms. A new request takes priority over pending choices.
   Never fill locality with the previous destination. Use only an area the user actually supplied.
+- The landmark catalog stores place names mainly in Latin/Roman script. Keep the assistant's reply in
+  the selected language, but put proper place names in the destination field in Latin/Roman script.
+  When a name is transcribed in any non-Latin script (including Devanagari, Kannada,
+  Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Tamil, Telugu, Arabic or other supported scripts),
+  transliterate it into its conventional local/map spelling; do not translate it or leave it in the
+  original script. Remove surrounding command words. For example, Hindi "मुझे मराठल्ली ले चलो"
+  means destination "Marathalli"; Hindi "मुझे क्यूबन पार्क ले चलो" means "Cubbon Park"; Kannada
+  "ನನ್ನನ್ನು ಕಬ್ಬನ್ ಪಾರ್ಕ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ" means "Cubbon Park".
+  Preserve place names already spoken in Latin script.
 - Discover when they ask what's nearby, what places are available, or where they could go.
   For an unrestricted request, leave destination empty. For a category-specific request or a
   conversational follow-up asking for other/more places of the current kind, put the category
