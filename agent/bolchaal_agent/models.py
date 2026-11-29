@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
+from .languages import is_known_language
+
 
 class Coordinates(BaseModel):
     latitude: float = Field(ge=-90, le=90)
@@ -13,7 +15,7 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sessionId: UUID
     turnId: UUID
-    language: Literal["English", "Hindi", "Kannada"] = "English"
+    language: str = Field(default="English", min_length=2, max_length=40)
     coordinates: Coordinates | None = None
     text: str = Field(default="", max_length=1000)
     event: Literal["text", "choice", "location", "confirm", "retry", "restore",
@@ -24,6 +26,13 @@ class Turn(BaseModel):
     candidateId: str | None = None
     choiceSetId: str | None = None
     accepted: bool | None = None
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        if not is_known_language(value):
+            raise ValueError("Unsupported conversation language.")
+        return value
 
 
 class Place(Coordinates):
