@@ -86,7 +86,7 @@ class SynthesisRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     language: str = Field(min_length=2, max_length=10)
     gender: Literal["male", "female"] = "female"
-    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    speed: float = Field(default=1.0, ge=0.1, le=1.99)
 
 
 @router.get("/speech/tts-status")
