@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useRef, useState, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowUp, AudioLines, Bot, Keyboard, LoaderCircle, Mic, Play, Square, Terminal, Volume2, X } from 'lucide-react';
 import type { useNavigation } from '@/hooks/useNavigation';
 import type { LocationProviderMode, NavigationState } from '@/lib/navigation/types';
@@ -18,7 +19,7 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
   const [typing, setTyping] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const keyboardRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (typing) inputRef.current?.focus(); }, [typing]);
+  const openTyping = () => { flushSync(() => setTyping(true)); inputRef.current?.focus(); };
   const closeTyping = () => { setTyping(false); keyboardRef.current?.focus(); };
   const remainingMinutes = state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—';
   const remainingDistance = state.activeRoute ? distance(state.remainingDistance) : '—';
@@ -42,7 +43,7 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
         </form>
         <div className="navigation-action-row">
           <div className="navigation-mobile-trip" aria-label="Remaining journey"><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} remaining</span></div>
-          <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label="Type a navigation question" aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : setTyping(true)}><Keyboard size={20} aria-hidden="true"/></button>
+          <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label="Type a navigation question" aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : openTyping()}><Keyboard size={20} aria-hidden="true"/></button>
         <button type="button" className="navigation-voice app-card" aria-label={voice.listening ? 'Stop recording' : voice.speaking && !voice.busy ? 'Stop speaking' : 'Start recording'} disabled={voice.busy} onClick={voice.speaking && !voice.listening ? voice.onStopSpeaking : voice.onToggle}>
           <span className="navigation-mic-icon"><VoiceIcon size={19} className={voice.busy ? 'animate-spin' : undefined}/></span><span aria-live="polite">{label}</span><AudioLines size={22} className={voice.listening || voice.speaking ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}/>
         </button>

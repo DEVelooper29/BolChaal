@@ -877,7 +877,12 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .navigation-mobile-trip span { font-size:10px; }
 }
 @media (max-width:1023px) and (max-height:500px) {
-  .navigation-layout > .prototype-banner { display:none; }
+  .navigation-layout > .prototype-banner { min-height:22px; padding-block:0; }
   .navigation-instruction { width:min(280px,calc(100% - 78px)); }
   .navigation-road-name { display:none; }
+}
+
+@media (max-width:1023px) {
+  .navigation-landmark-long { display:none; }
+  .shared-navigation:has(.navigation-conversation[data-expanded="true"]) .navigation-map-inner .navigation-recenter { bottom:calc(154px + env(safe-area-inset-bottom)); }
 }
