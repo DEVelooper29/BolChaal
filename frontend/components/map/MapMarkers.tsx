@@ -25,6 +25,21 @@ function endpointElement(kind: 'start' | 'destination') {
   element.setAttribute('aria-label', kind === 'start' ? 'Route start' : 'Route destination');
   const pin = document.createElement('div');
   pin.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
+  pin.setAttribute('aria-hidden', 'true');
+  if (kind === 'destination') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    const flag = document.createElementNS(ns, 'path');
+    flag.setAttribute('d', 'M6 20V4m0 1c4-4 8 4 12 0v9c-4 4-8-4-12 0');
+    flag.setAttribute('stroke', 'currentColor');
+    flag.setAttribute('stroke-width', '2');
+    flag.setAttribute('stroke-linecap', 'round');
+    flag.setAttribute('stroke-linejoin', 'round');
+    svg.append(flag);
+    pin.append(svg);
+  }
   element.append(pin);
   return element;
 }
@@ -33,8 +48,8 @@ export function EndpointMarkers({ map, start, destination }: { map: MapLibreMap 
   useEffect(() => {
     if (!map) return;
     const markers: Marker[] = [];
-    if (start) markers.push(new Marker({ element: endpointElement('start'), anchor: 'bottom' }).setLngLat(toLngLat(start)).addTo(map));
-    if (destination) markers.push(new Marker({ element: endpointElement('destination'), anchor: 'bottom' }).setLngLat(toLngLat(destination)).addTo(map));
+    if (start) markers.push(new Marker({ element: endpointElement('start'), anchor: 'center' }).setLngLat(toLngLat(start)).addTo(map));
+    if (destination) markers.push(new Marker({ element: endpointElement('destination'), anchor: 'center' }).setLngLat(toLngLat(destination)).addTo(map));
     return () => markers.forEach(marker => marker.remove());
   }, [destination, map, start]);
   return null;
