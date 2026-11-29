@@ -120,7 +120,7 @@ class NavigationProgress(BaseModel):
 
 class Intent(BaseModel):
     action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover", "start_navigation"]
-    responseLanguage: str = Field(default="English", min_length=2, max_length=40)
+    responseLanguage: str = Field(min_length=2, max_length=40)
     destination: str = Field(default="", max_length=250)
     locality: str = Field(default="", max_length=250)
     candidateId: str = ""
