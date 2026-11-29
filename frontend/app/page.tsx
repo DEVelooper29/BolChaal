@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, LocateFixed, MapPin, Mic, Navigation, Pause, Terminal, Volume2 } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
@@ -64,6 +64,47 @@ export default function Home() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const waveformRef = useRef<HTMLDivElement>(null);
+
+  // Animate the existing microphone stream without re-rendering the UI or
+  // recording a second stream. The decorative idle waveform is the fallback.
+  useEffect(() => {
+    if (!listening || !streamRef.current || !waveformRef.current) return;
+    const element = waveformRef.current;
+    const bars = Array.from(element.querySelectorAll<HTMLElement>('[data-wave-bar]'));
+    let context: AudioContext | undefined;
+    let frame = 0;
+    let disposed = false;
+    try {
+      context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = .72;
+      const source = context.createMediaStreamSource(streamRef.current);
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const draw = () => {
+        if (disposed) return;
+        analyser.getByteFrequencyData(data);
+        bars.forEach((bar, index) => {
+          const band = 2 + (index % 6) * 3;
+          const level = (data[band] + data[band + 1]) / 510;
+          bar.style.setProperty('--wave-level', String(.35 + level * 1.45));
+        });
+        frame = requestAnimationFrame(draw);
+      };
+      void context.resume().catch(() => {});
+      draw();
+    } catch {
+      // Voice recording continues even if Web Audio is unavailable.
+    }
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      bars.forEach(bar => bar.style.removeProperty('--wave-level'));
+      if (context && context.state !== 'closed') void context.close().catch(() => {});
+    };
+  }, [listening]);
 
   useEffect(() => () => { streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
 
@@ -303,48 +344,75 @@ export default function Home() {
       </div>
     </header>
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane order-2 space-y-4 lg:order-1">
-        <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <div className="mb-4 flex items-center justify-between"><div><p className="text-sm font-semibold text-emerald-700">VOICE NAVIGATION</p><h1 className="mt-1 text-2xl font-bold">Where to?</h1></div><div className="rounded-2xl bg-mint p-3 text-emerald-800"><Navigation size={24}/></div></div>
-          <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="language">Conversation language</label>
-          <select id="language" value={language} onChange={e => { setLanguage(e.target.value); sessionStorage.setItem('bolchaal-language', e.target.value); }} className="mb-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-600">
-            <option>Kannada</option><option>Hindi</option><option>English</option>
-          </select>
-          <div className="rounded-2xl bg-emerald-50 p-4 text-center">
-            <button onClick={listening ? stopRecording : beginRecording} disabled={busy} aria-label={listening ? 'Stop recording' : 'Start recording'} className={`mx-auto grid h-24 w-24 place-items-center rounded-full text-white shadow-lg transition ${listening ? 'bg-rose-500 hover:bg-rose-600' : 'bg-emerald-700 hover:bg-emerald-800'} disabled:cursor-not-allowed disabled:opacity-50`}>
-              {listening ? <Pause size={34}/> : <Mic size={36}/>}
-            </button>
-            <p className="mt-3 font-semibold text-emerald-950">{listening ? 'Listening — tap to stop' : busy ? 'Working on it…' : 'Tap and speak'}</p>
-            <p className="mt-1 text-xs text-emerald-800">Example: “Take me to XYZ Medical Store”</p>
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button onClick={requestLocation} disabled={busy || listening} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><LocateFixed size={17}/> {needsLocation ? 'Share location to continue' : 'Set my location'}</button>
-            <button onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }} className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Volume2 size={17}/> Stop audio</button>
-          </div>
-          <form className="mt-4 rounded-xl bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text) void submit({ event: 'text', text }, start ?? undefined); }}>
-            <label htmlFor="heard-input" className="text-xs font-semibold uppercase tracking-wide text-slate-500">Heard</label>
-            <div className="mt-2 flex gap-2">
-              <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} placeholder="Type what you want to say…" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"/>
-              <button type="submit" disabled={busy || listening || !transcript.trim()} className="rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Send</button>
+      <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
+        <div className="voice-pane-body">
+          <div className="voice-pane-header">
+            <div className="voice-pane-identity">
+              <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
+              <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
             </div>
+            <div className="voice-language">
+              <select id="language" aria-label="Conversation language" value={language} onChange={e => { setLanguage(e.target.value); sessionStorage.setItem('bolchaal-language', e.target.value); }}>
+                <option>Kannada</option><option>Hindi</option><option>English</option>
+              </select>
+              <ChevronDown size={12} aria-hidden="true"/>
+            </div>
+          </div>
+
+          <div className="voice-intro">
+            <h1>{destination && route ? 'Ready to go?' : 'Where to next?'}</h1>
+            <p>{destination && route ? 'Change your destination anytime.' : 'Just say where you want to go.'}</p>
+          </div>
+          <div className="voice-hero" data-state={listening ? 'listening' : busy ? 'processing' : 'idle'}>
+            <div ref={waveformRef} className="voice-orb-row">
+              <div className="voice-wave" aria-hidden="true">{[12, 23, 16, 32, 21, 13].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${i * 95}ms` }}/>)}</div>
+              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy} aria-label={listening ? 'Stop recording' : 'Start recording'} aria-pressed={listening} className="voice-orb">
+                {listening ? <Pause size={30} aria-hidden="true"/> : <Mic size={30} aria-hidden="true"/>}
+              </button>
+              <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
+            </div>
+            <div className="voice-hero-label" aria-live="polite">{listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : 'Tap to speak'}</div>
+            <p className="voice-hero-example">“Take me to Nexus Whitefield”</p>
+          </div>
+
+          <form className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
+            <Keyboard size={17} aria-hidden="true"/>
+            <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} placeholder="Or type a destination…"/>
+            <button type="submit" aria-label="Send request" title="Send request" disabled={busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
           </form>
-          {error && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          <div className="voice-quick-actions">
+            <button type="button" onClick={requestLocation} disabled={busy || listening}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
+            <button type="button" onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
+          </div>
+          <div className="voice-assistant">
+            <Sparkles size={17} className="voice-assistant-icon" aria-hidden="true"/>
+            <div className="voice-assistant-content">
+              <div className="voice-assistant-label">YOUR ASSISTANT {spoken && <span className="voice-speaking">Speaking</span>}</div>
+              <p aria-live="polite">{status}</p>
+              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{index + 1}. {choice.name}</span>{choice.nearby?.length ? <small>Near {choice.nearby.map(item => item.name).join(', ')}</small> : null}</button></li>)}</ol>}
+              {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>Retry request</button>}
+              {error && <p role="alert" className="voice-error">{error}</p>}
+            </div>
+          </div>
+
+          {destination && route && <section className="voice-route-card" key={route.routeId} aria-label="Route summary">
+            <div className="voice-route-heading">
+              <div><p>YOUR DESTINATION</p><h2>{destination.name}</h2></div>
+              <span className="voice-destination-icon"><MapPin size={21} aria-hidden="true"/></span>
+            </div>
+            <div className="voice-route-metrics">
+              <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
+              <div><b>{formatDistance(route.distanceMeters)}</b><span>Estimated journey</span></div>
+            </div>
+            <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>Start navigation<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
+            {simulationEnabled && <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            {route.landmarks.length > 0 && <details className="voice-landmarks">
+              <summary><Route size={16} aria-hidden="true"/><span>Route landmarks</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
+              <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{i + 1}</span>{l.name}</li>)}</ol>
+            </details>}
+            <p className="voice-route-attribution">{route.attribution}</p>
+          </section>}
         </div>
-        <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><AudioLines size={18} className="text-emerald-700"/> Assistant</div>
-          <p aria-live="polite" className="mt-3 text-sm leading-6 text-slate-700">{status}</p>
-          {choices.length > 0 && <ol className="mt-3 space-y-2">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)} className="w-full rounded-xl border border-slate-200 p-3 text-left text-sm hover:bg-slate-50 disabled:opacity-50"><span className="font-semibold">{index + 1}. {choice.name}</span>{choice.nearby?.length ? <span className="mt-1 block text-xs text-slate-600">Near {choice.nearby.map(item => item.name).join(', ')}</span> : null}</button></li>)}</ol>}
-          {(retryTurn || retryAvailable) && <button disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })} className="mt-3 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold disabled:opacity-50">Retry</button>}
-          {spoken && <p className="mt-2 flex items-center gap-2 text-xs font-medium text-emerald-700"><Volume2 size={14}/> Speaking…</p>}
-        </div>
-        {destination && route && <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Your destination</p><h2 className="mt-1 text-lg font-bold">{destination.name}</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Distance</p><p className="mt-1 text-lg font-bold">{formatDistance(route.distanceMeters)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Estimated time</p><p className="mt-1 text-lg font-bold">{Math.round(route.durationSeconds / 60)} min</p></div></div>
-          {route.landmarks.length > 0 && <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Helpful reference points along route</p><ul className="mt-2 space-y-2">{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`} className="flex items-center gap-2 text-sm"><span className="grid h-6 w-6 place-items-center rounded-full bg-mint text-xs font-bold text-emerald-800">{i + 1}</span>{l.name}</li>)}</ul></div>}
-          <button disabled={busy || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('gps'); }} className="mt-4 w-full rounded-xl bg-emerald-800 px-4 py-3 font-bold text-white">Start navigation</button>
-          {simulationEnabled && <button disabled={busy || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="mt-2 w-full rounded-xl border border-emerald-800 px-4 py-3 font-bold text-emerald-900">Start simulated navigation</button>}
-          <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
-        </div>}
       </section>
       <section className="home-map-shell order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
     </div>
