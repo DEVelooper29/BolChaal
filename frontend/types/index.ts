@@ -84,6 +84,7 @@ export type AgentTurn = AgentEvent & {
   sessionId: string;
   turnId: string;
   language: string;
+  autoDetectLanguage?: boolean;
   coordinates?: Coordinates;
 };
 
