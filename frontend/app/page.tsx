@@ -262,6 +262,8 @@ export default function Home() {
         window.speechSynthesis?.cancel();
         activeAudio.current?.pause();
         activeAudio.current = null;
+        if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+        activeAudioUrl.current = null;
       }
     }
     const ranks: Record<SpeechPriority, number> = { critical: 0, turn: 1, landmark: 2, navigation: 3, conversation: 4 };
