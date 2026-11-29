@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { LocationUpdate } from '@/lib/location/LocationProvider';
-import { VehicleCustomLayer, type VehicleLayerStatus } from './VehicleCustomLayer';
+import { VehicleCustomLayer, type VehicleLayerStatus, type NavigationAvatar } from './VehicleCustomLayer';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
 
 const firstLabelLayer = (map: MapLibreMap) => map.getStyle().layers?.find(layer =>
@@ -12,10 +12,10 @@ const firstLabelLayer = (map: MapLibreMap) => map.getStyle().layers?.find(layer 
 )?.id;
 
 export type VehiclePresentationHandle = {
-  update(location: LocationUpdate, heading: number | null | undefined, tuning: VehicleTuning): void;
+  update(location: LocationUpdate, heading: number | null | undefined, tuning: VehicleTuning, gait?: { distance: number; moving: boolean }): void;
 };
 
-export default function VehicleLayer({ map, ready, location, tuning, onStatusChange, presentationRef, visible = true, controlled = Boolean(presentationRef) }:  {
+export default function VehicleLayer({ map, ready, location, tuning, onStatusChange, presentationRef, visible = true, controlled = Boolean(presentationRef), avatar = 'car' }:  {
   map: MapLibreMap | null;
   ready: boolean;
   location: LocationUpdate | null | undefined;
@@ -24,6 +24,7 @@ export default function VehicleLayer({ map, ready, location, tuning, onStatusCha
   presentationRef?: MutableRefObject<VehiclePresentationHandle | null>;
   visible?: boolean;
   controlled?: boolean;
+  avatar?: NavigationAvatar;
 }) {
   const current = useRef({ location, tuning, onStatusChange, visible });
   const layer = useRef<VehicleCustomLayer | null>(null);
@@ -45,6 +46,7 @@ export default function VehicleLayer({ map, ready, location, tuning, onStatusCha
         location: latest,
         heading: latest.heading,
         tuning: current.current.tuning,
+        avatar,
         onStatusChange: status => current.current.onStatusChange(status),
         onFailure: error => {
           if (process.env.NODE_ENV !== 'production') console.warn('3D vehicle fallback:', error);
@@ -65,7 +67,7 @@ export default function VehicleLayer({ map, ready, location, tuning, onStatusCha
       if (presentationRef) presentationRef.current = null;
       remove();
     };
-  }, [map, ready, Boolean(location), presentationRef]);
+  }, [map, ready, Boolean(location), presentationRef, avatar]);
 
   useEffect(() => {
     if (!location || controlled) return;

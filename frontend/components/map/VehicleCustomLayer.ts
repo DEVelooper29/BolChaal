@@ -4,7 +4,9 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import type { Coordinates } from '@/types';
 import { disposeObject3D } from '@/lib/map/disposeThree';
 import { createVehicleTransform, type VehicleTuning } from '@/lib/map/vehicleTransform';
+import { createPedestrian } from '@/lib/map/pedestrian';
 
+export type NavigationAvatar = 'car' | 'pedestrian';
 export type VehicleLayerStatus = 'loading' | 'ready' | 'fallback';
 
 type SharedRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'render' | 'resetState' | 'dispose'>;
@@ -16,6 +18,7 @@ type VehicleCustomLayerOptions = {
   heading: number | null | undefined;
   tuning: VehicleTuning;
   modelUrl?: string;
+  avatar?: NavigationAvatar;
   onStatusChange?: (status: VehicleLayerStatus) => void;
   onFailure?: (error: Error) => void;
   rendererFactory?: RendererFactory;
@@ -65,7 +68,8 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly vehicleRoot = new THREE.Group();
-  private readonly loadingVehicle = createLoadingVehicle();
+  private readonly loadingVehicle: THREE.Group;
+  private readonly pedestrian: ReturnType<typeof createPedestrian> | null;
   private readonly abortController = new AbortController();
   private renderer: SharedRenderer | null = null;
   private map: MapLibreMap | null = null;
@@ -80,6 +84,8 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.location = options.location;
     this.heading = options.heading;
     this.tuning = options.tuning;
+    this.pedestrian = options.avatar === 'pedestrian' ? createPedestrian() : null;
+    this.loadingVehicle = this.pedestrian?.root ?? createLoadingVehicle();
     this.vehicleRoot.add(this.loadingVehicle);
     this.scene.add(this.vehicleRoot);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x355247, 2.1));
@@ -96,10 +102,11 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
-  update(location: Coordinates, heading: number | null | undefined, tuning: VehicleTuning) {
+  update(location: Coordinates, heading: number | null | undefined, tuning: VehicleTuning, gait?: { distance: number; moving: boolean }) {
     this.location = location;
     this.heading = heading;
     this.tuning = tuning;
+    if (this.pedestrian && gait) this.pedestrian.pose(gait.distance, tuning.modelScale, gait.moving);
     this.map?.triggerRepaint();
   }
 
@@ -115,6 +122,11 @@ export class VehicleCustomLayer implements CustomLayerInterface {
       this.renderer.autoClear = false;
     } catch (cause) {
       this.fail(cause);
+      return;
+    }
+    if (this.pedestrian) {
+      this.setStatus('ready');
+      this.map?.triggerRepaint();
       return;
     }
     this.setStatus('loading');
