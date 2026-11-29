@@ -22,8 +22,11 @@ import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavig
 import { chaseCameraTarget, DEFAULT_CHASE_TUNING, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
-const DEFAULT_CENTER_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
+// Keep the map neutral until we have a real start point. Never imply that a
+// hard-coded Bengaluru coordinate is the visitor's current location.
+const INITIAL_MAP_CENTER: [number, number] = [0, 20];
+const INITIAL_MAP_ZOOM = 2;
+const INITIAL_MAP_COORDINATE: Coordinates = { longitude: INITIAL_MAP_CENTER[0], latitude: INITIAL_MAP_CENTER[1] };
 
 type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
 
@@ -84,7 +87,15 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   useEffect(() => {
     if (!container.current || mapRef.current) return;
     maplibregl.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
-    const instance = new maplibregl.Map({ container: container.current, style: OPENFREEMAP_STYLE, center: start ? toLngLat(start) : DEFAULT_CENTER, zoom: 16, pitch: 45, attributionControl: false, canvasContextAttributes: { antialias: true } });
+    const instance = new maplibregl.Map({
+      container: container.current,
+      style: OPENFREEMAP_STYLE,
+      center: start ? toLngLat(start) : INITIAL_MAP_CENTER,
+      zoom: start ? 16 : INITIAL_MAP_ZOOM,
+      pitch: start ? 45 : 0,
+      attributionControl: false,
+      canvasContextAttributes: { antialias: true },
+    });
     mapRef.current = instance;
     setMap(instance);
     instance.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
@@ -185,11 +196,11 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   useEffect(() => {
     if (!map || !ready) return;
     if (!map.getSource('location-accuracy')) {
-      map.addSource('location-accuracy', { type: 'geojson', data: accuracyCircle(DEFAULT_CENTER_COORDINATE, 0) });
+      map.addSource('location-accuracy', { type: 'geojson', data: accuracyCircle(INITIAL_MAP_COORDINATE, 0) });
       map.addLayer({ id: 'location-accuracy-fill', type: 'fill', source: 'location-accuracy', paint: { 'fill-color': '#9ce2c5', 'fill-opacity': 0.18 } });
       map.addLayer({ id: 'location-accuracy-line', type: 'line', source: 'location-accuracy', paint: { 'line-color': '#16825d', 'line-width': 1 } });
     }
-    (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_CENTER_COORDINATE, currentLocation?.accuracy ?? 0));
+    (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? INITIAL_MAP_COORDINATE, currentLocation?.accuracy ?? 0));
   }, [currentLocation, map, ready]);
 
   const layerLocation = phase ? currentLocation ?? { ...(start ?? DEFAULT_CENTER_COORDINATE), heading: null, speed: 0, accuracy: 0, timestamp: 0 } : currentLocation;
@@ -200,7 +211,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label="Navigation map" />
     {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">Loading map…</div>}
     {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{error}</div>}
-    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={landmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}</>}
+    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining}/><EndpointMarkers map={map} start={destination || geometry.length || (phase === 'home' && !currentLocation) ? start : null} destination={destination}/><LandmarkMarkers map={map} landmarks={landmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{((phase === 'home' && currentLocation) || (phase !== 'home' && vehicleStatus === 'fallback')) && <UserLocationMarker map={map} location={currentLocation}/>}</>}
     {developerDock && createPortal(<><div className="dev-camera-content">{map && vehiclePanel}</div><div className="dev-diagnostics-content">{performancePanel}{landmarkPanel}</div></>, developerDock)}
     {currentLocation && cameraState === 'exploring' && <button type="button" className="navigation-recenter absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" aria-label="Recenter map" onClick={() => presentation.current?.recenter()}><span aria-hidden="true">◎</span> <span className="navigation-recenter-label">Recenter</span></button>}
   </div>;
