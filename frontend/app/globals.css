@@ -504,3 +504,85 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 @media (prefers-reduced-motion:reduce) {
   .voice-orb::after,.voice-hero[data-state="processing"] .voice-wave i,.voice-route-card { animation:none; }
 }
+
+/* Floating developer HUD — entirely out of layout flow, with persistent tab content. */
+.floating-dev-panel {
+  position:fixed; top:84px; right:64px; z-index:770; width:min(352px,calc(100vw - 24px));
+  max-height:calc(100dvh - 100px); display:flex; flex-direction:column; overflow:hidden;
+  color:#edf6ef; background:rgba(23,42,38,.88); border:1px solid #ffffff29; border-radius:20px;
+  box-shadow:0 22px 60px #071b174a,0 5px 16px #071b1726;
+  backdrop-filter:blur(24px) saturate(125%); -webkit-backdrop-filter:blur(24px) saturate(125%);
+  pointer-events:auto; color-scheme:dark; font-size:12px;
+}
+.floating-dev-panel[hidden], .floating-dev-panel [hidden] { display:none !important; }
+.navigation-layout > .floating-dev-panel { top:80px; right:116px; max-height:calc(100dvh - 96px); z-index:30; }
+.shared-navigation:not([data-phase="navigating"]) .navigation-layout > .floating-dev-panel,
+.shared-navigation:not([data-phase="navigating"]) .navigation-layout > .floating-dev-reopen { visibility:hidden; pointer-events:none; }
+.shared-navigation:not([data-phase="home"]) .home-layout > .floating-dev-panel,
+.shared-navigation:not([data-phase="home"]) .home-layout > .floating-dev-reopen { visibility:hidden; pointer-events:none; }
+.floating-dev-header { flex:none; display:flex; align-items:center; gap:9px; padding:13px; border-bottom:1px solid #ffffff14; cursor:grab; touch-action:none; user-select:none; }
+.floating-dev-header:active { cursor:grabbing; }
+.floating-dev-icon { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:11px; background:#b4dda11b; color:#b4dda1; }
+.floating-dev-heading { flex:1; min-width:0; }
+.floating-dev-heading strong { display:block; font-size:14px; font-weight:720; letter-spacing:-.025em; }
+.floating-dev-heading small { display:flex; align-items:center; gap:5px; color:#a5bcb0; font-size:10px; margin-top:3px; }
+.floating-dev-heading i { display:inline-block; width:6px; height:6px; border-radius:50%; background:#8bd7aa; }
+.floating-dev-grip { color:#789186; flex:none; }
+.floating-dev-header button { display:grid; place-items:center; width:26px; height:27px; border-radius:7px; color:#a9c0b3; cursor:pointer; }
+.floating-dev-header button:hover { background:#ffffff12; color:#fff; }
+.floating-dev-tabs { flex:none; display:grid; grid-template-columns:1fr 1fr 1fr; gap:3px; padding:4px; margin:12px 13px 4px; border-radius:11px; background:#071b193f; }
+.floating-dev-tabs button { display:flex; align-items:center; justify-content:center; gap:4px; min-width:0; padding:9px 3px; border-radius:8px; color:#acc0b4; font-size:10px; font-weight:650; }
+.floating-dev-tabs button[aria-pressed="true"] { background:#37614e; color:#eef8ef; box-shadow:0 2px 6px #071b1729; }
+.floating-dev-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#709a83 transparent; padding:13px; }
+.floating-dev-panel button:focus-visible,.floating-dev-panel input:focus-visible,.floating-dev-panel select:focus-visible { outline:2px solid #9dd5ac; outline-offset:2px; }
+.floating-dev-reopen { position:fixed; z-index:775; top:84px; right:64px; width:43px; height:43px; display:grid; place-items:center; border-radius:13px; background:#1b302de8; border:1px solid #ffffff30; color:#b4dda1; box-shadow:0 8px 20px #071b1738; pointer-events:auto; }
+.navigation-layout > .floating-dev-reopen { top:80px; right:116px; z-index:30; }
+.floating-dev-panel[data-tab="camera"] .dev-diagnostics-content,
+.floating-dev-panel[data-tab="diagnostics"] .dev-camera-content { display:none; }
+.dev-section-label { font-size:10px; color:#a4bdad; text-transform:uppercase; letter-spacing:.08em; font-weight:700; margin:0 0 9px; }
+.dev-playback { display:flex; gap:7px; margin-bottom:18px; }
+.dev-playback button { display:grid; place-items:center; flex:1; height:38px; border:1px solid #ffffff10; border-radius:10px; background:#ffffff0a; color:#b4dda1; }
+.dev-playback button:hover,.dev-deviation button:hover { background:#ffffff18; }
+.dev-speed-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin-bottom:19px; }
+.dev-speed-options button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:10px 2px; border:1px solid #ffffff10; border-radius:10px; background:#ffffff08; color:#c1d0c6; }
+.dev-speed-options button[aria-pressed="true"],.dev-multiplier button[aria-pressed="true"] { background:#38634e; border-color:#7ba58a; color:#dcf3d6; }
+.dev-speed-options strong { font-size:10px; font-weight:650; }
+.dev-speed-options small { font-size:9px; color:#a9c1b0; white-space:nowrap; }
+.dev-value-row,.dev-range-label { display:flex; justify-content:space-between; align-items:center; gap:7px; color:#d8e6db; font-size:12px; }
+.dev-value-row b,.dev-range-label b { color:#b4dda1; font-weight:720; font-variant-numeric:tabular-nums; }
+.dev-multiplier { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:8px 0 17px; }
+.dev-multiplier button,.dev-deviation button { padding:8px 4px; border:1px solid #ffffff13; border-radius:8px; background:#ffffff09; font-size:11px; color:#d3e5d7; }
+.dev-range-label { flex-wrap:wrap; margin-bottom:13px; }
+.dev-range-label input { flex-basis:100%; }
+.floating-dev-panel input[type="range"] { display:block; width:100%; height:5px; margin:9px 0 5px; accent-color:#8fd0a7; cursor:pointer; background:transparent; }
+.dev-select-label { display:block; color:#b8cdc0; font-size:11px; }
+.floating-dev-panel select,.floating-dev-panel input:not([type="range"]) { color:#edf6ef; background:#263f37; border:1px solid #ffffff22; border-radius:8px; padding:8px; min-width:0; }
+.dev-select-label select { display:block; width:100%; margin-top:6px; }
+.dev-deviation { display:flex; gap:6px; margin:10px 0 16px; }
+.dev-deviation button { flex:1; }
+.dev-metric-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:10px 0 0; }
+.dev-metric-grid > div { background:#ffffff08; border:1px solid #ffffff0d; border-radius:11px; padding:11px; min-width:0; }
+.dev-metric-grid span { display:block; font-size:10px; color:#a6bcaf; }
+.dev-metric-grid strong { display:block; font-size:22px; line-height:1.3; letter-spacing:-.04em; color:#b4dda1; font-weight:700; margin-top:4px; }
+.dev-metric-grid strong small { font-size:10px; letter-spacing:0; }
+.dev-metric-grid .dev-status-value { font-size:15px; letter-spacing:0; }
+.dev-diagnostic-block { margin-bottom:14px; }
+.dev-diagnostic-block h3 { margin:0 0 8px; color:#b4dda1; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+.dev-diagnostic-block dl { margin:9px 0 0; }
+.dev-diagnostic-block dl > div { display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid #ffffff0e; }
+.dev-diagnostic-block dt { color:#a6bcaf; }
+.dev-diagnostic-block dd { margin:0; text-align:right; color:#e6efe7; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.floating-dev-panel .vehicle-tuning > summary { color:#b4dda1; padding:0 0 10px; font-size:11px; }
+.floating-dev-panel .vehicle-tuning > div { width:100%; padding:9px 0 0; }
+.floating-dev-panel .vehicle-tuning label { color:#d8e6db; font-size:11px; }
+.floating-dev-panel .vehicle-tuning label b { color:#b4dda1; }
+.floating-dev-panel .navigation-landmark-diagnostics { color:#d8e6db; background:#ffffff08; padding:12px; border-radius:10px; }
+.floating-dev-panel .floating-dev-simulation > .border-dashed { background:#ffffff08; border:1px solid #ffffff15; border-radius:12px; padding:12px; }
+.floating-dev-panel .floating-dev-simulation > .border-dashed p,.floating-dev-panel .floating-dev-simulation > .border-dashed label { color:#b8cdc0; }
+.floating-dev-panel .floating-dev-simulation > .border-dashed button { background:#38634e; color:white; border-color:#ffffff18; }
+@media (max-width:700px) {
+  .floating-dev-panel,.navigation-layout > .floating-dev-panel { top:64px; right:12px; max-height:calc(100dvh - 80px); }
+  .floating-dev-reopen,.navigation-layout > .floating-dev-reopen { top:64px; right:12px; }
+  .navigation-header-actions .home-console-toggle { min-width:36px; padding:0 8px; }
+  .navigation-header-actions .home-console-toggle span { display:none; }
+}
