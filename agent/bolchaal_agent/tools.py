@@ -14,7 +14,9 @@ trace_id = ContextVar("agent_request_id", default=None)
 
 
 class ToolError(Exception):
-    pass
+    def __init__(self, path: str, credential_message: str | None = None):
+        super().__init__(path)
+        self.credential_message = credential_message
 
 
 class NavigationTools:
@@ -42,7 +44,16 @@ class NavigationTools:
             logger.warning("[agent] tool_failed trace=%s endpoint=%s reason=%s status=%s",
                            trace, path, type(exc).__name__,
                            exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None)
-            raise ToolError(path) from exc
+            credential_message = None
+            if isinstance(exc, httpx.HTTPStatusError):
+                try:
+                    details = exc.response.json()
+                    detail = (details.get("error") or details.get("detail")) if isinstance(details, dict) else None
+                    if isinstance(detail, str) and detail.startswith("API credentials for "):
+                        credential_message = detail
+                except ValueError:
+                    pass
+            raise ToolError(path, credential_message) from exc
 
     async def search_destination(self, query: str, locality: str, start: dict | None = None,
                                  exclude: list[str] | None = None):
