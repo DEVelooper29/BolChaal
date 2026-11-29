@@ -9,6 +9,7 @@ import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
 import LanguageMenu from '@/components/home/LanguageMenu';
+import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
@@ -48,6 +49,21 @@ export default function Home() {
   const [choices, setChoices] = useState<AgentResponse['choices']>([]);
   const [choiceSetId, setChoiceSetId] = useState<string | null>(null);
   const [needsLocation, setNeedsLocation] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [mobileDetails, setMobileDetails] = useState(false);
+  const [promptRevision, setPromptRevision] = useState(0);
+  const [dismissedPrompt, setDismissedPrompt] = useState<number | null>(null);
+  const [promptReply, setPromptReply] = useState('');
+  const [locationPending, setLocationPending] = useState(false);
+  const locationRequestPending = useRef(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1023px)');
+    const update = () => setMobile(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const hasPrompt = needsLocation || choices.length > 0;
   const [retryAvailable, setRetryAvailable] = useState(false);
   const [retryTurn, setRetryTurn] = useState<AgentTurn | null>(null);
   const sending = useRef(false);
@@ -314,6 +330,10 @@ export default function Home() {
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
       if (result.language) setDetectedLanguage(result.language);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
+      if (!backgroundUpdate && (result.needsLocation || result.choices.length)) {
+        setPromptReply(result.reply);
+        setPromptRevision(value => value + 1);
+      }
       // A progress response repeats the saved route. Replacing it would make
       // useNavigation recreate and stop the simulation provider every tick.
       if (!backgroundUpdate) {
@@ -448,8 +468,12 @@ export default function Home() {
   const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus('Processing your voice…'); };
 
   const requestLocation = async () => {
+    if (locationRequestPending.current || busy || listening || sending.current) return;
+    locationRequestPending.current = true;
+    setLocationPending(true);
     try { setError(''); setStatus('Getting your current location…'); const coordinates = await getLocation(); if (needsLocation) await submit({ event: 'location' }, coordinates); else { if (route) { setRoute(null); setDestination(null); } setStatus('Your location is ready. Tell me your destination.'); } }
     catch (e) { const m = e instanceof Error ? e.message : 'Location unavailable.'; setError(m); setStatus(m); }
+    finally { locationRequestPending.current = false; setLocationPending(false); }
   };
 
   const useDemoLocation = async () => {
@@ -615,15 +639,18 @@ export default function Home() {
           </form>
           <div data-tour="location">
           <div className="voice-quick-actions">
-            <button type="button" onClick={requestLocation} disabled={busy || listening}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
+            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
             <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
           </div>
           <div className="demo-location-notice" data-selected={demoLocation}>
             <MapPin size={17} aria-hidden="true"/><div><strong>{demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura'}</strong><p>{demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.'}</p></div>
-            <button type="button" disabled={busy || listening || demoLocation} onClick={() => void useDemoLocation()}>{demoLocation ? 'Set ✓' : 'Use Siddapura'}</button>
+            <button type="button" disabled={busy || listening || locationPending || demoLocation} onClick={() => void useDemoLocation()}>{demoLocation ? 'Set ✓' : 'Use Siddapura'}</button>
           </div>
           </div>
-          <div className="voice-assistant">
+          <button type="button" className="mobile-assistant-summary" aria-expanded={hasPrompt ? dismissedPrompt !== promptRevision : mobileDetails || Boolean(error || retryTurn || retryAvailable)} aria-controls={hasPrompt ? 'mobile-agent-sheet' : 'assistant-details'} onClick={() => hasPrompt ? setDismissedPrompt(null) : setMobileDetails(value => !value)}>
+            <Sparkles size={16} aria-hidden="true"/><span><strong>{hasPrompt ? (needsLocation ? 'Location needed' : 'Choose a destination') : busy ? 'Working on it…' : spoken ? 'Speaking…' : 'Assistant'}</strong><small>{hasPrompt ? 'Tap to respond' : status}</small></span><ChevronDown size={16} aria-hidden="true"/>
+          </button>
+          <div id="assistant-details" className="voice-assistant" data-mobile-expanded={mobileDetails || Boolean(error || retryTurn || retryAvailable)}>
             <Sparkles size={17} className="voice-assistant-icon" aria-hidden="true"/>
             <div className="voice-assistant-content">
               <div className="voice-assistant-label">YOUR ASSISTANT {spoken && <span className="voice-speaking">Speaking</span>}</div>
@@ -693,6 +720,14 @@ export default function Home() {
         },
       }}/>
   </main>}
+  <MobileChoiceSheet
+    open={mobile && phase === 'home' && hasPrompt && dismissedPrompt !== promptRevision}
+    needsLocation={needsLocation} choices={choices} reply={promptReply} error={error}
+    busy={busy || listening || locationPending} demoSelected={demoLocation}
+    onDismiss={() => setDismissedPrompt(promptRevision)}
+    onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
+    onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
+  />
   <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   </div>;
 }
