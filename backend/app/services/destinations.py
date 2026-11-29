@@ -211,7 +211,7 @@ async def search_destinations(
     excluded_ids: set[str] | None = None,
 ) -> DestinationSearchResult:
     if landmark_supabase is None:
-        raise ApiError(503, "Landmark search is unavailable.")
+        raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
     category = destination_category(query)
     tokens = re.findall(r"[\w-]+", query, flags=re.UNICODE)
     if not tokens:
@@ -240,6 +240,9 @@ async def search_destinations(
         ) if not category else None
     except Exception as exc:
         api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
+        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if str(status) in {"401", "403", "PGRST301"}:
+            raise ApiError(502, "API credentials for SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing or incorrect. Please fix the key and try again.") from exc
         raise ApiError(500, "Landmark search failed.") from exc
 
     rows = _deduplicate_landmarks(

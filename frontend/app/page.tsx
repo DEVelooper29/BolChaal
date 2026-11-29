@@ -225,7 +225,12 @@ export default function Home() {
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
     try {
       const response = await fetch('/agent/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) });
-      if (!response.ok) throw new Error('The navigation assistant is unavailable. Try again.');
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const detail = body?.error || body?.detail;
+        throw new Error(typeof detail === 'string' && detail.startsWith('API credentials for ')
+          ? detail : 'The navigation assistant is unavailable. Try again.');
+      }
       const result: AgentResponse = await response.json();
       if (sequence !== requestSequence.current) return null;
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
@@ -260,7 +265,11 @@ export default function Home() {
     } catch (cause) {
       if (sequence !== requestSequence.current) return null;
       const message = cause instanceof Error ? cause.message : 'The request failed.';
-      setError(message); setStatus(message); setRetryTurn(turn); clientError('agent_failed', { trace: turn.turnId });
+      if (!backgroundUpdate) {
+        setError(message); setStatus(message); setRetryTurn(turn);
+        speak(message, language, undefined, 'critical');
+      }
+      clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
   }, [language, speak, exitNavigation, phase]);

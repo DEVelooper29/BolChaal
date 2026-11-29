@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     log_level: str = "DEBUG"
 
 
+class CredentialError(Exception):
+    pass
+
+
 class Narration(BaseModel):
     text: str
 
@@ -98,6 +102,7 @@ class LanguageModel:
                      trace, schema.__name__, prompt, data)
         messages = [{"role": "system", "content": prompt},
                     {"role": "user", "content": json.dumps(data, ensure_ascii=False)}]
+        credential_error = None
         if settings.groq_api_key:
             try:
                 response = await self.http.post("https://api.groq.com/openai/v1/chat/completions",
@@ -110,6 +115,8 @@ class LanguageModel:
                              trace, schema.__name__, settings.groq_llm_model, content)
                 return schema.model_validate_json(content)
             except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (401, 403):
+                    credential_error = "API credentials for GROQ_API_KEY are missing or incorrect. Please fix this key and try again."
                 logger.debug("[agent] model_failed trace=%s task=%s provider=groq reason=%s status=%s next=ollama",
                              trace, schema.__name__, type(exc).__name__,
                              exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None)
@@ -128,6 +135,10 @@ class LanguageModel:
             logger.debug("[agent] model_failed trace=%s task=%s provider=ollama reason=%s status=%s",
                          trace, schema.__name__, type(exc).__name__,
                          exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None)
+            if credential_error:
+                raise CredentialError(credential_error) from exc
+            if not settings.groq_api_key:
+                raise CredentialError("API credentials for GROQ_API_KEY are missing, and the local Ollama fallback is unavailable. Please configure the key and try again.") from exc
             return None
 
     async def interpret(self, text, choices, previous_query, language, *, context=None):
