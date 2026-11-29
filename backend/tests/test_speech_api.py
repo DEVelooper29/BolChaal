@@ -113,3 +113,19 @@ def test_transcription_provider_failure_returns_gateway_error(monkeypatch) -> No
 
     assert response.status_code == 502
     assert response.json() == {"error": "Speech transcription service is unavailable."}
+
+
+def test_unreleased_speech_language_is_rejected_before_provider_call(monkeypatch) -> None:
+    client, fake = make_client(monkeypatch)
+
+    response = client.post(
+        "/api/transcribe",
+        data={"language": "mr"},
+        files={"audio": ("voice.webm", b"audio", "audio/webm")},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": "Speech recognition is not enabled for the selected language yet."
+    }
+    assert fake.transcriptions.calls == []
