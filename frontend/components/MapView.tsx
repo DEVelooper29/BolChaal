@@ -142,7 +142,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     if (phase === 'entering' && geometry.length && cumulativeDistances.length === geometry.length) {
       map.stop();
       overview.current = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding(), geometry };
-      const target = chaseCameraTarget(geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight?.() || map.getContainer().clientHeight);
+      const target = chaseCameraTarget(geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight?.() || map.getContainer().clientHeight, map.getContainer().clientWidth);
       map.easeTo({ ...target, pitch: Math.min(target.pitch, map.getMaxPitch()), zoom: Math.max(map.getMinZoom(), Math.min(target.zoom, map.getMaxZoom())), duration, easing: t => t * t * (3 - 2 * t) });
       setCameraState('transitioning');
     } else if (phase === 'exiting') {

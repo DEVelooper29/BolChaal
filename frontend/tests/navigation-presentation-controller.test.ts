@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cumulativeRouteDistances } from '@/lib/navigation/geo';
 import {
+  chaseCameraTarget,
   DEFAULT_CHASE_TUNING,
   NavigationPresentationController,
   type NavigationPresentationSnapshot,
@@ -86,10 +87,26 @@ describe('NavigationPresentationController', () => {
     h.step(100);
     expect(h.poses.at(-1)!.distance).toBeCloseTo(1, 4);
     expect(h.map.jumpTo).toHaveBeenCalledTimes(1);
-    expect(h.map.jumpTo.mock.lastCall![0].padding.bottom).toBeCloseTo(844 * 0.46, 5);
+    expect(h.map.jumpTo.mock.lastCall![0].padding.top).toBe(422);
+    expect(h.map.jumpTo.mock.lastCall![0].padding.left).toBeCloseTo(46.8);
     const compact = harness(false, { width: 360, height: 800 });
     compact.controller.updateSnapshot(snapshot()); compact.step(100);
-    expect(compact.map.jumpTo.mock.lastCall![0].padding.bottom).toBeCloseTo(800 * 0.46, 5);
+    expect(compact.map.jumpTo.mock.lastCall![0].padding.top).toBe(400);
+    expect(compact.map.jumpTo.mock.lastCall![0].padding.left).toBeCloseTo(43.2);
+    const desktop = harness(false, { width: 1440, height: 900 });
+    desktop.controller.updateSnapshot(snapshot()); desktop.step(100);
+    expect(desktop.map.jumpTo.mock.lastCall![0].padding.bottom).toBeCloseTo(900 * 0.46, 5);
+    expect(desktop.map.jumpTo.mock.lastCall![0].padding.top).toBe(0);
+  });
+
+  it('anchors the actual vehicle at 56% width and 75% height on mobile, including at turns', () => {
+    const distance = cumulativeDistances[1];
+    const target = chaseCameraTarget(geometry, cumulativeDistances, distance, DEFAULT_CHASE_TUNING, 844, 390);
+    expect(target.center[0]).toBeCloseTo(geometry[1].longitude, 7);
+    expect(target.center[1]).toBeCloseTo(geometry[1].latitude, 7);
+    expect((390 + target.padding.left - target.padding.right) / 2 / 390).toBeCloseTo(0.56);
+    expect((844 + target.padding.top - target.padding.bottom) / 2 / 844).toBeCloseTo(0.75);
+    expect(target.bearing).toBeCloseTo(0);
   });
 
   it('hands off directly to following after the shared-element transition', () => {

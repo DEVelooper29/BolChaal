@@ -33,11 +33,17 @@ export const DEFAULT_CHASE_TUNING: ChaseTuning = {
 };
 
 // Shared by the native overview-to-chase transition and the frame controller.
-export function chaseCameraTarget(geometry: Coordinates[], cumulativeDistances: number[], distance: number, tuning: ChaseTuning, viewportHeight: number) {
-  const center = samplePresentationPose(geometry, cumulativeDistances, distance + tuning.cameraLookaheadMeters).coordinate;
+export function chaseCameraTarget(geometry: Coordinates[], cumulativeDistances: number[], distance: number, tuning: ChaseTuning, viewportHeight: number, viewportWidth = Infinity) {
+  const mobile = viewportWidth > 0 && viewportWidth < 1024;
+  // On mobile, anchor the actual vehicle rather than an ahead-of-vehicle
+  // coordinate. MapLibre places the camera center at the padded viewport center:
+  // positive top/left padding moves that point down/right.
+  const center = samplePresentationPose(geometry, cumulativeDistances, distance + (mobile ? 0 : tuning.cameraLookaheadMeters)).coordinate;
   const bearing = samplePresentationPose(geometry, cumulativeDistances, distance + tuning.bearingLookaheadMeters).heading;
   return { center: [center.longitude, center.latitude] as [number, number], bearing, pitch: tuning.pitch, zoom: tuning.zoom,
-    padding: { top: 0, right: 0, bottom: Math.max(0, viewportHeight * (Math.min(0.9, Math.max(0.5, tuning.screenY)) * 2 - 1)), left: 0 } };
+    padding: mobile
+      ? { top: Math.max(0, viewportHeight * 0.50), right: 0, bottom: 0, left: viewportWidth * 0.12 }
+      : { top: 0, right: 0, bottom: Math.max(0, viewportHeight * (Math.min(0.9, Math.max(0.5, tuning.screenY)) * 2 - 1)), left: 0 } };
 }
 
 export type NavigationPresentationSnapshot = {
@@ -217,11 +223,13 @@ export class NavigationPresentationController {
 
   private updateCamera(pose: PresentationPose, elapsed: number) {
     const snapshot = this.snapshot!;
-    const target = chaseCameraTarget(snapshot.geometry, snapshot.cumulativeDistances, pose.distance, this.tuning, this.options.map.getContainer().clientHeight);
+    const { clientWidth, clientHeight } = this.options.map.getContainer();
+    const mobile = clientWidth > 0 && clientWidth < 1024;
+    const target = chaseCameraTarget(snapshot.geometry, snapshot.cumulativeDistances, pose.distance, this.tuning, clientHeight, clientWidth);
     const centerTarget = { coordinate: { longitude: target.center[0], latitude: target.center[1] } };
     const bearingTarget = target.bearing;
     const smoothing = this.cameraState === 'recentering' ? this.tuning.cameraSmoothing * 1.5 : this.tuning.cameraSmoothing;
-    if (!this.cameraCenter || this.options.reducedMotion) this.cameraCenter = centerTarget.coordinate;
+    if (mobile || !this.cameraCenter || this.options.reducedMotion) this.cameraCenter = centerTarget.coordinate;
     else this.cameraCenter = {
       latitude: dampNumber(this.cameraCenter.latitude, centerTarget.coordinate.latitude, smoothing, elapsed),
       longitude: dampNumber(this.cameraCenter.longitude, centerTarget.coordinate.longitude, smoothing, elapsed),
@@ -241,13 +249,12 @@ export class NavigationPresentationController {
       if (progress >= 1) this.setCameraState('following');
     }
 
-    const bottomPadding = target.padding.bottom;
-    this.options.map.jumpTo({
+     this.options.map.jumpTo({
       center: [this.cameraCenter.longitude, this.cameraCenter.latitude],
       bearing: this.cameraBearing,
       pitch: clamp(pitch, 0, this.options.map.getMaxPitch()),
       zoom: clamp(zoom, this.options.map.getMinZoom(), this.options.map.getMaxZoom()),
-      padding: { top: 0, right: 0, bottom: bottomPadding, left: 0 },
+      padding: target.padding,
     });
   }
 
