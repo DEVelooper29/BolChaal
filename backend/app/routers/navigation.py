@@ -99,6 +99,9 @@ async def rows(build_query):
             if offset and getattr(exc, "code", None) == "PGRST103":
                 return result
             api_error("places", "database_query_failed", reason=type(exc).__name__, code=getattr(exc, "code", None))
+            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            if str(status) in {"401", "403", "PGRST301"}:
+                raise ApiError(502, "API credentials for SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing or incorrect. Please fix the key and try again.") from exc
             raise ApiError(502, "Place database query failed.") from exc
         if not page.data:
             return result
@@ -162,7 +165,7 @@ async def reference_places(client, geometry, radius):
 def landmark_client(request: Request):
     client = getattr(request.app.state, "landmark_supabase", None)
     if client is None:
-        raise ApiError(503, "Landmark search is unavailable.")
+        raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
     return client
 
 
