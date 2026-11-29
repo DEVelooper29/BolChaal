@@ -55,7 +55,10 @@ export default function Home() {
   const [dismissedPrompt, setDismissedPrompt] = useState<number | null>(null);
   const [promptReply, setPromptReply] = useState('');
   const [locationPending, setLocationPending] = useState(false);
+  const [locationError, setLocationError] = useState(false);
   const locationRequestPending = useRef(false);
+  const automaticLocationRequested = useRef(false);
+  const hasFreshLocation = useRef(false);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1023px)');
     const update = () => setMobile(query.matches);
@@ -290,11 +293,33 @@ export default function Home() {
   }, [currentLanguage, languageOptions, serverTtsEnabled]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
-    if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
+    if (!navigator.geolocation) {
+      clientError('geolocation_unsupported');
+      if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') setLocationError(true);
+      reject(new Error('Geolocation is not supported by this browser.'));
+      return;
+    }
     clientLog('geolocation_started');
     navigator.geolocation.getCurrentPosition(
-      p => { const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude }; clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) }); setStart(coords); setDemoLocation(false); sessionStorage.removeItem('bolchaal-demo-location'); resolve(coords); },
-      e => { clientError('geolocation_failed', { code: e.code }); reject(new Error(e.code === 1 ? 'Please allow location access to start navigation.' : 'Could not get your location. Try again in an open area.')); },
+      p => {
+        const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude };
+        clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) });
+        if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') {
+          hasFreshLocation.current = true;
+          setStart(coords);
+          setDemoLocation(false);
+          setLocationError(false);
+          sessionStorage.removeItem('bolchaal-demo-location');
+        }
+        resolve(coords);
+      },
+      e => {
+        if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') setLocationError(true);
+        clientError('geolocation_failed', { code: e.code });
+        reject(new Error(e.code === 1
+          ? 'Please allow location access to start navigation.'
+          : 'Could not get your location. Try again in an open area.'));
+      },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
     );
   }), []);
@@ -339,7 +364,7 @@ export default function Home() {
       if (!backgroundUpdate) {
         setDestination(previous => result.destination ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
         setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
-        if (result.start) setStart(result.start);
+        if (result.start && !hasFreshLocation.current) setStart(result.start);
       }
       if (result.reply) {
         setStatus(result.reply);
@@ -419,6 +444,43 @@ export default function Home() {
     if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
   }, []);
 
+  // Automatically use the visitor's GPS position as the default start point.
+  // A previously selected Siddapura demo location remains an explicit choice.
+  useEffect(() => {
+    if (automaticLocationRequested.current) return;
+    automaticLocationRequested.current = true;
+
+    if (sessionStorage.getItem('bolchaal-demo-location') === 'true') {
+      setStatus('Siddapura demo location is ready. Tell me your destination.');
+      return;
+    }
+
+    locationRequestPending.current = true;
+    setLocationPending(true);
+    setLocationError(false);
+    setError('');
+    setStatus('Getting your current location…');
+
+    void getLocation()
+      .then(() => {
+        if (sessionStorage.getItem('bolchaal-demo-location') === 'true') return;
+        setLocationError(false);
+        setError('');
+        setStatus('Your location is ready. Tell me your destination.');
+      })
+      .catch(cause => {
+        if (sessionStorage.getItem('bolchaal-demo-location') === 'true') return;
+        const message = cause instanceof Error ? cause.message : 'Location unavailable.';
+        setLocationError(true);
+        setError(message);
+        setStatus('Could not set your location automatically. Tap Retry location or use Siddapura demo.');
+      })
+      .finally(() => {
+        locationRequestPending.current = false;
+        setLocationPending(false);
+      });
+  }, [getLocation]);
+
   const processAudio = useCallback(async (blob: Blob) => {
     setBusy(true); setError('');
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
@@ -471,9 +533,27 @@ export default function Home() {
     if (locationRequestPending.current || busy || listening || sending.current) return;
     locationRequestPending.current = true;
     setLocationPending(true);
-    try { setError(''); setStatus('Getting your current location…'); const coordinates = await getLocation(); if (needsLocation) await submit({ event: 'location' }, coordinates); else { if (route) { setRoute(null); setDestination(null); } setStatus('Your location is ready. Tell me your destination.'); } }
-    catch (e) { const m = e instanceof Error ? e.message : 'Location unavailable.'; setError(m); setStatus(m); }
-    finally { locationRequestPending.current = false; setLocationPending(false); }
+    try {
+      setError('');
+      setLocationError(false);
+      setDemoLocation(false);
+      sessionStorage.removeItem('bolchaal-demo-location');
+      setStatus('Getting your current location…');
+      const coordinates = await getLocation();
+      if (needsLocation) await submit({ event: 'location' }, coordinates);
+      else {
+        if (route) { setRoute(null); setDestination(null); }
+        setStatus('Your location is ready. Tell me your destination.');
+      }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Location unavailable.';
+      setLocationError(true);
+      setError(message);
+      setStatus('Could not get your location. Allow access and retry, or use Siddapura demo.');
+    } finally {
+      locationRequestPending.current = false;
+      setLocationPending(false);
+    }
   };
 
   const useDemoLocation = async () => {
@@ -590,7 +670,7 @@ export default function Home() {
           <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
         </div>
         <div className="home-header-actions">
-          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : 'Bengaluru'}</span></span>
+          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…'}</span></span>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
           {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
@@ -639,7 +719,7 @@ export default function Home() {
           </form>
           <div data-tour="location">
           <div className="voice-quick-actions">
-            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
+            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{locationPending ? 'Getting location…' : locationError ? 'Retry location' : needsLocation ? 'Share location' : 'My location'}</button>
             <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
           </div>
           <div className="demo-location-notice" data-selected={demoLocation}>
