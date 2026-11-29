@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
-from ..errors import ApiError
+from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..logging import api_error
 from ..models import Destination
 
@@ -240,9 +240,8 @@ async def search_destinations(
         ) if not category else None
     except Exception as exc:
         api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
-        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-        if str(status) in {"401", "403", "PGRST301"}:
-            raise ApiError(502, "API credentials for SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing or incorrect. Please fix the key and try again.") from exc
+        if supabase_auth_error(exc):
+            raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
         raise ApiError(500, "Landmark search failed.") from exc
 
     rows = _deduplicate_landmarks(
