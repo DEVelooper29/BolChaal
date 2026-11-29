@@ -3,6 +3,7 @@ import time
 from fastapi import APIRouter, File, Form, Request, UploadFile
 
 from ..errors import ApiError
+from ..languages import is_enabled_speech_code
 from ..logging import api_error, api_log
 from ..settings import get_settings
 
@@ -20,6 +21,8 @@ async def transcribe(
     started_at = time.monotonic()
     if audio is None:
         raise ApiError(400, "Audio file is required.")
+    if language and language != "auto" and not is_enabled_speech_code(language):
+        raise ApiError(400, "Speech recognition is not enabled for the selected language yet.")
 
     content = await audio.read(MAX_AUDIO_BYTES + 1)
     if not content:
