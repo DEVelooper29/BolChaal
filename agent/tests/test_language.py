@@ -79,7 +79,8 @@ def test_language_registry_rejects_unknown_language():
         Turn(sessionId=uuid4(), turnId=uuid4(), language="Klingon")
 
 
-def test_intent_parser_preserves_user_language_and_normalizes_place_name_script():
+@pytest.mark.asyncio
+async def test_intent_parser_preserves_user_language_and_normalizes_place_name_script():
     captured = {}
 
     class IntentParser(LanguageModel):
@@ -88,12 +89,10 @@ def test_intent_parser_preserves_user_language_and_normalizes_place_name_script(
             captured["data"] = data
             return schema(action="navigate", destination="Marathalli")
 
-    async def run():
-        async with httpx.AsyncClient() as http:
-            model = IntentParser(http, Settings())
-            return await model.interpret("मुझे मराठल्ली ले चलो", [], None, "Hindi")
+    async with httpx.AsyncClient() as http:
+        model = IntentParser(http, Settings())
+        intent = await model.interpret("मुझे मराठल्ली ले चलो", [], None, "Hindi")
 
-    intent = __import__("asyncio").run(run())
     assert intent.destination == "Marathalli"
     assert captured["data"]["text"] == "मुझे मराठल्ली ले चलो"
     assert "Latin/Roman script" in captured["prompt"]
