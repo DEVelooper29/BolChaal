@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = None
     groq_llm_model: str = "openai/gpt-oss-20b"
     groq_stt_model: str = "whisper-large-v3-turbo"
+    # BHASHINI credentials stay on the backend; never expose these to the browser.
+    bhashini_user_id: str | None = None
+    bhashini_ulca_api_key: SecretStr | None = None
+    bhashini_inference_api_key: SecretStr | None = None
+    bhashini_pipeline_id: str = "64392f96daac500b55c543cd"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     supabase_url: str | None = None

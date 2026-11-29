@@ -94,7 +94,7 @@ def create_app(settings=None, navigation=None, language_model=None):
                     await graph.ainvoke(None, config)
                 state = await graph.ainvoke({"turn": turn.model_dump(mode="json")}, config)
             response = {
-                "sessionId": session, "turnId": turn_id, "language": turn.language,
+                "sessionId": session, "turnId": turn_id, "language": state.get("turn", {}).get("language", turn.language),
                 "status": state.get("status", "reply"),
                 "reply": state.get("reply", ""),
                 "speechSegments": state.get("speech_segments", []),

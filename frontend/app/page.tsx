@@ -26,11 +26,14 @@ const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` 
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
-type SpeechJob = { text: string; locale: string; priority: SpeechPriority; deadline?: number | null };
+type SpeechJob = { text: string; locale: string; languageCode: string; priority: SpeechPriority; deadline?: number | null };
 
 export default function Home() {
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState('Auto-detect');
+  const [detectedLanguage, setDetectedLanguage] = useState('English');
+  const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
+  const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -81,6 +84,9 @@ export default function Home() {
   const playbackMultiplier = useRef(1);
   const speechPlaying = useRef(false);
   const currentSpeech = useRef<SpeechJob | null>(null);
+  const activeAudio = useRef<HTMLAudioElement | null>(null);
+  const activeAudioUrl = useRef<string | null>(null);
+  const failedTtsLanguages = useRef(new Set<string>());
   const speechGeneration = useRef(0);
   const drainSpeech = useRef<() => void>(() => {});
 
@@ -130,6 +136,10 @@ export default function Home() {
     currentSpeech.current = null;
     speechGeneration.current += 1;
     window.speechSynthesis?.cancel();
+    activeAudio.current?.pause();
+    activeAudio.current = null;
+    if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+    activeAudioUrl.current = null;
     setSpoken(false);
   }, []);
 
@@ -137,6 +147,10 @@ export default function Home() {
     streamRef.current?.getTracks().forEach(t => t.stop());
     speechQueue.current = [];
     window.speechSynthesis?.cancel();
+    activeAudio.current?.pause();
+    activeAudio.current = null;
+    if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+    activeAudioUrl.current = null;
   }, []);
 
   useEffect(() => {
@@ -155,7 +169,7 @@ export default function Home() {
   }, [phase === 'home']);
 
   drainSpeech.current = () => {
-    if (speechPlaying.current || !('speechSynthesis' in window)) return;
+    if (speechPlaying.current || (!serverTtsEnabled && !('speechSynthesis' in window))) return;
     speechQueue.current = speechQueue.current.filter(job => job.deadline == null || routeProgressMeters.current < job.deadline);
     const job = speechQueue.current.shift();
     if (!job) { setSpoken(false); return; }
@@ -163,30 +177,79 @@ export default function Home() {
     currentSpeech.current = job;
     setSpoken(true);
     const generation = speechGeneration.current;
-    const utterance = new SpeechSynthesisUtterance(job.text);
-    const lang = job.locale;
-    utterance.lang = lang;
-    utterance.rate = 0.92;
-    const voices = window.speechSynthesis.getVoices();
-    const match = voices.find(v => v.lang.toLowerCase() === lang.toLowerCase()) || voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    if (match) utterance.voice = match;
     const finished = () => {
       if (generation !== speechGeneration.current) return;
       speechPlaying.current = false;
       currentSpeech.current = null;
       window.setTimeout(() => drainSpeech.current(), 180);
     };
-    utterance.onend = finished;
-    utterance.onerror = finished;
-    window.speechSynthesis.speak(utterance);
+    const playBrowserVoice = () => {
+      if (generation !== speechGeneration.current) return;
+      if (!('speechSynthesis' in window)) { finished(); return; }
+      const utterance = new SpeechSynthesisUtterance(job.text);
+      utterance.lang = job.locale;
+      utterance.rate = 0.92;
+      const voices = window.speechSynthesis.getVoices();
+      const match = voices.find(v => v.lang.toLowerCase() === job.locale.toLowerCase())
+        || voices.find(v => v.lang.toLowerCase().startsWith(job.locale.slice(0, 2)));
+      if (match) utterance.voice = match;
+      utterance.onend = finished;
+      utterance.onerror = finished;
+      window.speechSynthesis.speak(utterance);
+    };
+
+    if (!serverTtsEnabled || failedTtsLanguages.current.has(job.languageCode)) {
+      playBrowserVoice();
+      return;
+    }
+
+    let browserFallbackStarted = false;
+    const browserFallback = () => {
+      if (browserFallbackStarted || generation !== speechGeneration.current) return;
+      browserFallbackStarted = true;
+      activeAudio.current = null;
+      if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+      activeAudioUrl.current = null;
+      failedTtsLanguages.current.add(job.languageCode);
+      playBrowserVoice();
+    };
+    void fetch('/api/synthesize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: job.text, language: job.languageCode, gender: 'female', speed: 0.92 }),
+    })
+      .then(response => {
+        if (!response.ok) throw new Error('Server speech synthesis failed');
+        return response.blob();
+      })
+      .then(blob => {
+        if (generation !== speechGeneration.current) return;
+        const audioUrl = URL.createObjectURL(blob);
+        activeAudioUrl.current = audioUrl;
+        const audio = new Audio(audioUrl);
+        activeAudio.current = audio;
+        audio.onended = () => {
+          activeAudio.current = null;
+          if (activeAudioUrl.current === audioUrl) {
+            URL.revokeObjectURL(audioUrl);
+            activeAudioUrl.current = null;
+          }
+          finished();
+        };
+        audio.onerror = browserFallback;
+        void audio.play().catch(browserFallback);
+      })
+      .catch(browserFallback);
   };
 
-  const speak = useCallback((text: string, replyLanguage = language, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
-    if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
+  const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
+    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
-    const speechLocale = languageOptions.find(item => item.value === replyLanguage)?.locale ?? 'en-IN';
-    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, priority, deadline }));
+    const selectedSpeechLanguage = languageOptions.find(item => item.value === replyLanguage);
+    const speechLocale = selectedSpeechLanguage?.locale ?? 'en-IN';
+    const languageCode = selectedSpeechLanguage?.code ?? 'en';
+    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, languageCode, priority, deadline }));
     const urgent = priority === 'turn' || priority === 'critical';
     const currentIsLowerPriority = currentSpeech.current && !['turn', 'critical'].includes(currentSpeech.current.priority);
     if (urgent) {
@@ -197,14 +260,18 @@ export default function Home() {
         speechGeneration.current += 1;
         speechPlaying.current = false;
         currentSpeech.current = null;
-        window.speechSynthesis.cancel();
+        window.speechSynthesis?.cancel();
+        activeAudio.current?.pause();
+        activeAudio.current = null;
+        if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
+        activeAudioUrl.current = null;
       }
     }
     const ranks: Record<SpeechPriority, number> = { critical: 0, turn: 1, landmark: 2, navigation: 3, conversation: 4 };
     speechQueue.current.push(...jobs);
     speechQueue.current.sort((left, right) => ranks[left.priority] - ranks[right.priority]);
     drainSpeech.current();
-  }, [language, languageOptions]);
+  }, [currentLanguage, languageOptions, serverTtsEnabled]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
@@ -224,7 +291,14 @@ export default function Home() {
     if (!backgroundUpdate) { setBusy(true); setError(''); }
     const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
     sessionStorage.setItem('bolchaal-session', sessionId);
-    const turn = existing || { ...event, sessionId, turnId: traceId || crypto.randomUUID(), language, coordinates };
+    const turn = existing || {
+      ...event,
+      sessionId,
+      turnId: traceId || crypto.randomUUID(),
+      language: currentLanguage,
+      autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
+      coordinates,
+    };
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
     try {
       const response = await fetch('/agent/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) });
@@ -238,6 +312,7 @@ export default function Home() {
       if (sequence !== requestSequence.current) return null;
       lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
+      if (result.language) setDetectedLanguage(result.language);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
       // A progress response repeats the saved route. Replacing it would make
       // useNavigation recreate and stop the simulation provider every tick.
@@ -273,13 +348,22 @@ export default function Home() {
       setError(message); setStatus(message);
       if (!backgroundUpdate) setRetryTurn(turn);
       if (!backgroundUpdate || lastAgentFailure.current !== message) {
-        speak(message, language, undefined, 'critical');
+        speak(message, currentLanguage, undefined, 'critical');
         lastAgentFailure.current = message;
       }
       clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, speak, exitNavigation, phase]);
+  }, [language, currentLanguage, speak, exitNavigation, phase]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/speech/tts-status')
+      .then(response => response.ok ? response.json() : null)
+      .then(payload => { if (active) setServerTtsEnabled(Boolean(payload?.configured)); })
+      .catch(() => { if (active) setServerTtsEnabled(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -298,7 +382,8 @@ export default function Home() {
           if (preferredLanguage && catalogue.some(item => item.value === preferredLanguage && item.enabled)) {
             return preferredLanguage;
           }
-          return catalogue.some(item => item.value === current && item.enabled) ? current : 'English';
+          return current === 'Auto-detect' || catalogue.some(item => item.value === current && item.enabled)
+            ? current : 'Auto-detect';
         });
       })
       .catch(() => clientError('language_catalog_unavailable'));
@@ -318,8 +403,12 @@ export default function Home() {
     setBusy(true); setError('');
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
-      const selectedLanguage = languageOptions.find(item => item.value === language && item.enabled);
-      const form = new FormData(); form.append('audio', blob, 'bolchaal-recording.webm'); form.append('language', selectedLanguage?.sttCode ?? '');
+      const selectedLanguage = language === 'Auto-detect'
+        ? null
+        : languageOptions.find(item => item.value === language && item.enabled);
+      const form = new FormData();
+      form.append('audio', blob, 'bolchaal-recording.webm');
+      if (selectedLanguage?.sttCode) form.append('language', selectedLanguage.sttCode);
       setStatus('Understanding your voice…');
       const transcription = await fetch('/api/transcribe', { method: 'POST', body: form });
       const transcriptionData = await transcription.json();
@@ -495,7 +584,11 @@ export default function Home() {
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
               <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
             </div>
-            <LanguageMenu value={language} languages={languageOptions} onChange={value => { setLanguage(value); sessionStorage.setItem('bolchaal-language', value); }}/>
+            <LanguageMenu value={language} languages={languageOptions} onChange={value => {
+              setLanguage(value);
+              if (value === 'Auto-detect') sessionStorage.removeItem('bolchaal-language');
+              else sessionStorage.setItem('bolchaal-language', value);
+            }}/>
           </div>
 
           <div className="voice-intro">
