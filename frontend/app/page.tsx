@@ -17,6 +17,7 @@ import { useNavigation } from '@/hooks/useNavigation';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
 import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
 import { samplePresentationPose } from '@/lib/navigation/presentation';
+import { arrivalMessage } from '@/lib/navigation/arrival';
 import { simulationAvatar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
@@ -84,6 +85,10 @@ export default function Home() {
   const requestSequence = useRef(0);
   const { phase, mode: navigationMode, enter: enterNavigation, exit: exitNavigation } = useNavigationTransition();
   const [mapReady, setMapReady] = useState(false);
+  const arrivalAnnounced = useRef(false);
+  const [arrivalConfirmed, setArrivalConfirmed] = useState(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [pendingVoiceStart, setPendingVoiceStart] = useState(false);
   const startPending = useRef(false);
   const homeMapSlot = useRef<HTMLDivElement>(null);
@@ -335,6 +340,21 @@ export default function Home() {
     );
   }), []);
 
+  // Arrival is a terminal, local UI event, not another queued turn instruction.
+  // Announce once per journey, even if the agent is unavailable or responds late.
+  const announceArrival = useCallback((replyLanguage = currentLanguage) => {
+    if (arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting') return;
+    arrivalAnnounced.current = true;
+    setArrivalConfirmed(true);
+    pendingNavigationLocation.current = null;
+    setPendingVoiceStart(false);
+    setError('');
+    const message = arrivalMessage(replyLanguage);
+    setStatus(message.text);
+    stopSpeaking();
+    speak(message.text, message.language, undefined, 'critical');
+  }, [currentLanguage, speak, stopSpeaking]);
+
   const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string) => {
     if (sending.current) return null;
     const backgroundUpdate = event.event === 'navigation_update';
@@ -362,6 +382,7 @@ export default function Home() {
       }
       const result: AgentResponse = await response.json();
       if (sequence !== requestSequence.current) return null;
+      if (backgroundUpdate && (arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
       lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
       if (result.language) setDetectedLanguage(result.language);
@@ -377,7 +398,7 @@ export default function Home() {
         setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
         if (result.start && !hasFreshLocation.current) setStart(result.start);
       }
-      if (result.reply) {
+      if (result.reply && result.status !== 'arrived' && !(arrivalAnnounced.current && result.navigationEvent)) {
         setStatus(result.reply);
         if (event.event !== 'restore') {
           const speechPriority: SpeechPriority =
@@ -390,15 +411,13 @@ export default function Home() {
       }
       if (phase === 'home' && result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
       if (result.status === 'arrived') {
-        setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
-        pendingNavigationLocation.current = null;
-        setPendingVoiceStart(false);
-        exitNavigation();
+        if (phaseRef.current === 'navigating' || phaseRef.current === 'entering') announceArrival(result.language || currentLanguage);
+        else if (phaseRef.current === 'home') setStatus(result.reply || 'Destination reached.');
       }
       if (event.event === 'text') setTranscript('');
       return result;
     } catch (cause) {
-      if (sequence !== requestSequence.current) return null;
+      if (sequence !== requestSequence.current || (backgroundUpdate && (arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting'))) return null;
       const message = cause instanceof Error && cause.message.startsWith('API credentials for ')
         ? cause.message : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.';
       setError(message); setStatus(message);
@@ -410,7 +429,7 @@ export default function Home() {
       clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, currentLanguage, speak, exitNavigation, phase]);
+  }, [language, currentLanguage, speak, announceArrival, phase]);
 
   useEffect(() => {
     let active = true;
@@ -637,6 +656,11 @@ export default function Home() {
   }, [navigationMode, submit]);
 
   const onNavigationEvent = useCallback((event: NavigationEvent) => {
+    if (event.type === 'NAVIGATION_STARTED') {
+      arrivalAnnounced.current = false;
+      setArrivalConfirmed(false);
+    }
+    if (event.type === 'DESTINATION_REACHED') announceArrival();
     if (navigationMode === 'simulation' && destination?.id === 'simulation-destination') return;
     if (event.type === 'NAVIGATION_STOPPED') {
       pendingNavigationLocation.current = null;
@@ -647,16 +671,25 @@ export default function Home() {
       return;
     }
     if (event.type !== 'LOCATION_UPDATED' && event.type !== 'DESTINATION_REACHED') return;
-    if (!event.location) return;
+    if (!event.location || (arrivalAnnounced.current && event.type !== 'DESTINATION_REACHED')) return;
     const interval = navigationMode === 'simulation' ? 1000 : Number(process.env.NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS || 10000);
     const now = Date.now();
     if (event.type !== 'DESTINATION_REACHED' && now - lastNavigationUpdate.current < interval) return;
     lastNavigationUpdate.current = now;
     queueNavigationUpdate(event.location);
-  }, [navigationMode, destination?.id, queueNavigationUpdate, submit]);
+  }, [navigationMode, destination?.id, queueNavigationUpdate, submit, announceArrival]);
 
   const navigationRoute = navigationMode ? route : null;
   const { state: navState, controls } = useNavigation({ route: navigationRoute, mode: navigationMode ?? undefined, onEvent: onNavigationEvent });
+  useEffect(() => {
+    if (arrivalConfirmed && phase === 'navigating') controls.arrive();
+  }, [arrivalConfirmed, phase, controls.arrive]);
+  useEffect(() => {
+    if (phase === 'home' || navState.status === 'route_ready') {
+      arrivalAnnounced.current = false;
+      setArrivalConfirmed(false);
+    }
+  }, [phase, navState.status]);
   routeProgressMeters.current = navState.routeProgress * (navigationRoute?.distanceMeters ?? 0);
   playbackMultiplier.current = navigationMode === 'simulation' ? navState.simulationMultiplier : 1;
   useEffect(() => {
@@ -798,7 +831,7 @@ export default function Home() {
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
-    <NavigationView mode={navigationMode} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
       conversation={{
         value: transcript, busy: busy || listening,

@@ -1,10 +1,13 @@
-import { ArrowUp, CornerUpLeft, CornerUpRight, Flag, RotateCw } from 'lucide-react';
+import { ArrowUp, CheckCircle2, CornerUpLeft, CornerUpRight, Flag, RotateCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RouteLandmark, RouteStep } from '@/types';
 
 const format = (meters: number) => meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
 
-export default function InstructionBanner({ step, distance, landmark, landmarkDistance, children }: { step: RouteStep | null; distance: number; landmark?: RouteLandmark | null; landmarkDistance?: number; children?: ReactNode }) {
+export default function InstructionBanner({ step, distance, landmark, landmarkDistance, children, arrived = false, destinationName }: { arrived?: boolean; destinationName?: string; step: RouteStep | null; distance: number; landmark?: RouteLandmark | null; landmarkDistance?: number; children?: ReactNode }) {
+  if (arrived) return <section className="navigation-instruction navigation-arrived app-card" aria-label="Destination reached">
+    <div className="navigation-maneuver-row flex items-center gap-3" role="status"><div className="navigation-maneuver-icon grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-white"><CheckCircle2 size={27} aria-hidden="true"/></div><div className="min-w-0"><p className="navigation-arrival-title">Destination reached</p><p className="navigation-maneuver-text mt-1 text-sm font-semibold">{destinationName || 'You have arrived.'}</p></div></div>{children}
+  </section>;
   const Icon = step?.type === 'arrive' ? Flag : step?.type === 'roundabout' ? RotateCw : step?.modifier?.includes('left') ? CornerUpLeft : step?.modifier?.includes('right') ? CornerUpRight : ArrowUp;
   return <section className="navigation-instruction app-card" aria-label="Next navigation instruction"><div className="navigation-maneuver-row flex items-center gap-3"><div className="navigation-maneuver-icon grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-white"><Icon size={27}/></div><div className="min-w-0"><p className="navigation-maneuver-distance text-2xl font-bold leading-none tabular-nums">{format(distance)}</p><p className="navigation-maneuver-text mt-1 text-sm font-semibold">{step?.instruction ?? 'Continue on the route'}</p></div></div>{step?.name && <p className="navigation-road-name mt-4 truncate text-xs text-[var(--muted)]">Continue on {step.name}</p>}{landmark && <div className="navigation-landmark-cue mt-3 rounded-xl bg-[var(--accent-soft)] px-3 py-2.5"><p className="navigation-landmark-label text-[10px] font-semibold uppercase tracking-[.1em] text-[var(--accent)]">Look for</p><p className="navigation-landmark-name mt-0.5 truncate text-sm font-semibold">{landmark.name}</p><p className="navigation-landmark-distance mt-0.5 text-xs text-[var(--muted)]">{landmarkDistance !== undefined ? <>{format(landmarkDistance)} ahead<span className="navigation-landmark-long"> on your route</span></> : <>Upcoming<span className="navigation-landmark-long"> landmark on your route</span></>}</p></div>}{children}</section>;
 }

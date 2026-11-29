@@ -953,3 +953,8 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 @media (max-width:1023px) and (max-height:500px) {
   .shared-map-host .navigation-map-inner .maplibregl-ctrl-top-left { top:calc(105px + env(safe-area-inset-top)); }
 }
+
+/* Terminal arrival state replaces the maneuver, not the map. */
+.navigation-arrival-title { font-size:20px; font-weight:750; line-height:1.15; letter-spacing:-.025em; }
+.navigation-mobile-end[data-arrived="true"] { color:#176448; background:#e5eee2; }
+@media (max-width:1023px) { .navigation-arrival-title { font-size:20px; } .navigation-arrived .navigation-maneuver-text { color:#e2f0e7; } }

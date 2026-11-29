@@ -32,6 +32,11 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   const start = useCallback(() => { const provider = providerRef.current; if (!provider || startedRef.current) return; startedRef.current = true; dispatch({ type: 'START' }); emitEvent('NAVIGATION_STARTED'); provider.start(); }, [emitEvent]);
   const pause = useCallback(() => { mock()?.pause(); dispatch({ type: 'PAUSE' }); emitEvent('NAVIGATION_PAUSED'); }, [emitEvent]);
   const resume = useCallback(() => { mock()?.resume(); dispatch({ type: 'RESUME' }); emitEvent('NAVIGATION_RESUMED'); }, [emitEvent]);
+  const arrive = useCallback(() => {
+    startedRef.current = false;
+    providerRef.current?.stop();
+    dispatch({ type: 'ARRIVE' });
+  }, []);
   const stop = useCallback((notify = true) => { startedRef.current = false; providerRef.current?.stop(); dispatch({ type: 'STOP' }); if (notify) emitEvent('NAVIGATION_STOPPED'); }, [emitEvent]);
   const reset = useCallback(() => { startedRef.current = false; dispatch({ type: 'SET_ROUTE', route: options.route }); mock()?.reset(); }, [options.route]);
   const setSpeed = useCallback((speedMps: number) => mock()?.setSpeed(speedMps), []);
@@ -40,5 +45,5 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   const setNoise = useCallback((meters: number) => mock()?.setNoise(meters), []);
   const startDeviation = useCallback((meters = 30) => mock()?.startDeviation(meters), []);
   const returnToRoute = useCallback(() => mock()?.returnToRoute(), []);
-  return { state, controls: { start, pause, resume, stop, reset, setSpeed, setMultiplier, seek, setNoise, startDeviation, returnToRoute } };
+  return { state, controls: { start, pause, resume, stop, arrive, reset, setSpeed, setMultiplier, seek, setNoise, startDeviation, returnToRoute } };
 }
