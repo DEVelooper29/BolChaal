@@ -4,6 +4,13 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Languages } from 'lucide-react';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 
+const AUTO_OPTION = {
+  value: 'Auto-detect',
+  code: 'auto',
+  nativeName: 'Auto-detect',
+  locale: 'en-IN',
+};
+
 export default function LanguageMenu({
   value,
   onChange,
@@ -16,9 +23,9 @@ export default function LanguageMenu({
   const catalogue = languages.length ? languages : FALLBACK_LANGUAGES;
   const available = catalogue.filter(item => item.enabled);
   const comingSoon = catalogue.filter(item => !item.enabled);
-  const options = [...available, ...comingSoon];
-  const selected = Math.max(0, options.findIndex(item => item.enabled && item.value === value));
-  const current = options[selected] ?? FALLBACK_LANGUAGES[0];
+  const selectable = [AUTO_OPTION, ...available];
+  const selected = Math.max(0, selectable.findIndex(item => item.value === value));
+  const current = selectable[selected] ?? AUTO_OPTION;
 
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -54,15 +61,13 @@ export default function LanguageMenu({
       return;
     }
 
-    // Disabled rollout entries remain visible, but keyboard navigation skips them.
     const activeIndex = optionButtons.current.findIndex(button => button === document.activeElement);
-    const lastAvailableIndex = available.length - 1;
     const next = event.key === 'Home'
       ? 0
       : event.key === 'End'
-        ? lastAvailableIndex
-        : (Math.max(0, activeIndex) + (event.key === 'ArrowDown' ? 1 : -1) + available.length) % available.length;
-    if (lastAvailableIndex >= 0) optionButtons.current[next]?.focus();
+        ? selectable.length - 1
+        : (Math.max(0, activeIndex) + (event.key === 'ArrowDown' ? 1 : -1) + selectable.length) % selectable.length;
+    optionButtons.current[next]?.focus();
   };
 
   return <div
@@ -82,10 +87,11 @@ export default function LanguageMenu({
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
+      title={value === 'Auto-detect' ? 'Automatically detect each voice command' : 'Manual language override'}
       onClick={() => setOpen(previous => !previous)}
     >
       <Languages size={13} aria-hidden="true" />
-      <span lang={current.locale}>{current.nativeName}</span>
+      <span>{current.nativeName}</span>
       <ChevronDown size={12} className="language-chevron" aria-hidden="true" />
     </button>
 
@@ -94,17 +100,33 @@ export default function LanguageMenu({
       role="menu"
       aria-label="Conversation language"
       className="language-options"
-      style={{ width: '220px', maxHeight: 'min(360px, 70vh)', overflowY: 'auto' }}
+      style={{ width: '230px', maxHeight: 'min(360px, 70vh)', overflowY: 'auto' }}
     >
-      <div className="language-menu-caption" aria-hidden="true">Available now</div>
+      <div className="language-menu-caption" aria-hidden="true">Language mode</div>
+      <button
+        type="button"
+        ref={node => { optionButtons.current[0] = node; }}
+        role="menuitemradio"
+        aria-checked={value === AUTO_OPTION.value}
+        tabIndex={selected === 0 ? 0 : -1}
+        onClick={() => choose(AUTO_OPTION.value)}
+      >
+        <span className="language-option-copy">
+          <strong>Auto-detect</strong>
+          <small>Detect the language of each command</small>
+        </span>
+        {value === AUTO_OPTION.value && <Check size={15} aria-hidden="true" />}
+      </button>
+
+      <div className="language-menu-caption" aria-hidden="true">Manual override</div>
       {available.map((item, index) => (
         <button
           type="button"
           key={item.code}
-          ref={node => { optionButtons.current[index] = node; }}
+          ref={node => { optionButtons.current[index + 1] = node; }}
           role="menuitemradio"
           aria-checked={item.value === value}
-          tabIndex={index === selected ? 0 : -1}
+          tabIndex={selected === index + 1 ? 0 : -1}
           onClick={() => choose(item.value)}
         >
           <span className="language-option-copy">
@@ -117,11 +139,10 @@ export default function LanguageMenu({
 
       {comingSoon.length > 0 && <>
         <div className="language-menu-caption" aria-hidden="true">Coming soon</div>
-        {comingSoon.map((item, index) => (
+        {comingSoon.map(item => (
           <button
             type="button"
             key={item.code}
-            ref={node => { optionButtons.current[available.length + index] = node; }}
             role="menuitemradio"
             aria-checked="false"
             aria-disabled="true"
