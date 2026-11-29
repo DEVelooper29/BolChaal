@@ -181,7 +181,14 @@ def build_graph(tools, model, saver):
             "what's nearby", "what is nearby", "what places are nearby",
         }:
             return start_discovery(state, start, text)
-        if choices and not auto_detect_text:
+        simple_choice_reply = (
+            bool(re.fullmatch(r"(?:option |the )?(?:[0-9]+(?:st|nd|rd|th)?(?: one)?|one|two|three)", normalized))
+            or normalized in {
+                "first", "second", "third", "पहला", "दूसरा", "ಮೊದಲನೆಯದು", "ಎರಡನೆಯದು",
+                "yes", "हाँ", "ಹೌದು", "no", "नहीं", "ಇಲ್ಲ",
+            }
+        )
+        if choices and (not auto_detect_text or simple_choice_reply):
             ordinal = re.fullmatch(r"(?:option |the )?(\d+)(?:st|nd|rd|th)?(?: one)?", normalized)
             words = {"first": 1, "second": 2, "third": 3, "पहला": 1, "दूसरा": 2, "ಮೊದಲನೆಯದು": 1, "ಎರಡನೆಯದು": 2}
             number = int(ordinal[1]) if ordinal else words.get(normalized.removeprefix("the ").removesuffix(" one"))
