@@ -71,11 +71,13 @@ class NavigationTools:
         return await self.request(Enrichment, "POST", "/api/routes/landmarks", json=route.model_dump())
 
     async def navigation_progress(self, route: dict, current: dict, *, accuracy=None, speed=None,
+                                  update_interval_seconds=None,
                                   previous_distance=0, passed_ids=None, announced_ids=None):
         destination = route.get("destination") or route.get("snappedDestination")
         return await self.request(NavigationProgress, "POST", "/api/navigation/progress", json={
             "geometry": route["geometry"], "distanceMeters": route["distanceMeters"],
             "destination": destination, "current": current, "accuracy": accuracy, "speed": speed,
+            "updateIntervalSeconds": update_interval_seconds,
             "previousDistance": previous_distance, "passedIds": passed_ids or [],
             "announcedIds": announced_ids or [], "steps": route.get("steps", []),
             "landmarks": route.get("landmarks", []),

@@ -76,6 +76,8 @@ export type AgentEvent = {
   candidateId?: string;
   choiceSetId?: string;
   accuracy?: number;
+  speed?: number;
+  updateIntervalSeconds?: number;
 };
 
 export type AgentTurn = AgentEvent & {
@@ -88,6 +90,9 @@ export type AgentTurn = AgentEvent & {
 export type AgentResponse = {
   status: string;
   reply: string;
+  speechSegments?: string[];
+  landmarkDeadline?: number | null;
+  navigationEvent?: 'maneuver_approaching' | 'checkpoint_next' | 'checkpoint_approaching' | 'arrived' | 'off_route' | null;
   language: string;
   choices: (Destination & { nearby?: { id: string; name: string }[] })[];
   choiceSetId: string | null;

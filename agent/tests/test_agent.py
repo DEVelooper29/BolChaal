@@ -191,7 +191,7 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
 
         started, _ = turn(client, session, text="yes")
         assert started["status"] == "navigation_active"
-        assert started["reply"] == "cue:navigation_started"
+        assert started["reply"] == "Let's go to Stop 0."
 
         arrived, _ = turn(
             client, session, event="navigation_update",
@@ -200,6 +200,35 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
         assert arrived["status"] == "arrived"
         assert arrived["reply"] == "cue:arrived"
         assert ("progress", 77.601) in tools.calls
+
+
+def test_question_during_navigation_preserves_the_active_trip(tmp_path):
+    class CompanionModel(Model):
+        async def interpret(self, text, choices, previous_query, language, *, context=None):
+            if text == "yes":
+                return Intent(action="start_navigation")
+            if text == "what is that restaurant?":
+                assert context["navigationActive"] is True
+                return Intent(action="chat", reply="It is a restaurant along our current route.")
+            return await super().interpret(text, choices, previous_query, language, context=context)
+
+        async def navigation_cue(self, facts, language):
+            return f"cue:{facts['event']}"
+
+    app = create_app(
+        Settings(checkpoint_path=str(tmp_path / "state.db")), Tools([0.9]), CompanionModel(),
+    )
+    with TestClient(app) as client:
+        session = str(uuid4())
+        ready, _ = turn(client, session, text="Bus stop", coordinates=START)
+        started, _ = turn(client, session, text="yes")
+        answer, _ = turn(client, session, text="what is that restaurant?")
+
+    assert ready["route"] is not None
+    assert started["status"] == "navigation_active"
+    assert answer["status"] == "navigation_active"
+    assert answer["route"]["distanceMeters"] == ready["route"]["distanceMeters"]
+    assert answer["destination"]["id"] == ready["destination"]["id"]
 
 
 def test_new_misspelled_destination_takes_priority_over_old_choices(tmp_path):
@@ -276,14 +305,14 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
     assert "Clock Tower is about 60 metres" in distance["reply"]
 
 
-def test_approaching_landmark_uses_one_timely_spoken_segment_without_crossed_message(tmp_path):
+def test_approaching_landmark_does_not_introduce_following_landmark_before_crossing(tmp_path):
     class LandmarkTools(Tools):
         async def get_route_landmarks(self, route):
             self.calls.append("enrich")
             return Enrichment(landmarks=[
                 {"id": "node:10", "name": "Junction", "distanceAlongRoute": 40,
                  "distanceFromRoute": 2, "relevance": 1},
-                {"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 90,
+                {"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 220,
                  "distanceFromRoute": 2, "relevance": 1},
             ], landmarkStatus="available")
 
@@ -293,8 +322,9 @@ def test_approaching_landmark_uses_one_timely_spoken_segment_without_crossed_mes
                 passedIds=[], event="checkpoint_approaching",
                 eventId="landmark:node:10:approaching", shouldSpeak=True,
                 nextLandmark={"id": "node:10", "name": "Junction", "distanceAlongRoute": 40},
-                followingLandmark={"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 90},
+                followingLandmark={"id": "node:11", "name": "Clock Tower", "distanceAlongRoute": 220},
                 directionsToFollowingLandmark=[],
+                followingNeedsEarlyCue=True,
                 additionalEventIds=[],
             )
 
@@ -320,6 +350,7 @@ def test_approaching_landmark_uses_one_timely_spoken_segment_without_crossed_mes
         )
     assert len(update["speechSegments"]) == 1
     assert update["speechSegments"][0] == "cue:checkpoint_approaching"
+    assert "Clock Tower" not in update["reply"]
     assert "passed" not in update["reply"].casefold()
 
 

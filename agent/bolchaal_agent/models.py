@@ -20,6 +20,7 @@ class Turn(BaseModel):
                    "navigation_start", "navigation_update", "navigation_stop"] = "text"
     accuracy: float | None = Field(default=None, ge=0)
     speed: float | None = Field(default=None, ge=0)
+    updateIntervalSeconds: float | None = Field(default=None, gt=0, le=120)
     candidateId: str | None = None
     choiceSetId: str | None = None
     accepted: bool | None = None
@@ -99,6 +100,7 @@ class NavigationProgress(BaseModel):
     followingLandmark: dict | None = None
     directionsToFollowingLandmark: list[dict] = Field(default_factory=list)
     additionalEventIds: list[str] = Field(default_factory=list)
+    followingNeedsEarlyCue: bool = False
     event: str
     eventId: str | None = None
     shouldSpeak: bool = False

@@ -98,6 +98,8 @@ def create_app(settings=None, navigation=None, language_model=None):
                 "status": state.get("status", "reply"),
                 "reply": state.get("reply", ""),
                 "speechSegments": state.get("speech_segments", []),
+                "navigationEvent": state.get("navigation_event") or None,
+                "landmarkDeadline": state.get("landmark_deadline") if state.get("navigation_event", "").startswith("checkpoint_") else None,
                 "choices": state.get("choices", []) if state.get("choice_id") else [],
                 "choiceSetId": state.get("choice_id") or None,
                 "destination": state.get("destination"), "route": state.get("route"),

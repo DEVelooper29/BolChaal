@@ -39,12 +39,8 @@ def progress(client, longitude, **updates):
 
 def test_navigation_progress_announces_each_checkpoint_once_and_never_moves_backwards():
     with TestClient(create_app()) as client:
-        next_landmark = progress(client, 77.6)
-        assert next_landmark["event"] == "checkpoint_next"
-        assert next_landmark["directionsToNextLandmark"][0]["instruction"] == "Turn right"
-
         turn = progress(
-            client, 77.6001, announcedIds=[next_landmark["eventId"]], speed=8,
+            client, 77.6, speed=8,
         )
         assert turn["event"] == "maneuver_approaching"
         assert turn["nextManeuver"]["instruction"] == "Turn right"
@@ -52,13 +48,13 @@ def test_navigation_progress_announces_each_checkpoint_once_and_never_moves_back
         repeated = progress(
             client, 77.6001,
             previousDistance=turn["distanceAlongRoute"],
-            announcedIds=[next_landmark["eventId"], turn["eventId"]], speed=8,
+            announcedIds=[turn["eventId"]], speed=8,
         )
         assert repeated["shouldSpeak"] is False
 
         approaching = progress(
             client, 77.60062, previousDistance=turn["distanceAlongRoute"],
-            announcedIds=[next_landmark["eventId"], turn["eventId"]], speed=4,
+            announcedIds=[turn["eventId"]], speed=4,
         )
         assert approaching["event"] == "checkpoint_approaching"
         assert approaching["followingLandmark"]["name"] == "Clock tower"
@@ -89,11 +85,11 @@ def test_close_checkpoints_get_only_approach_cue_while_far_ones_get_two_cues():
         first = client.post("/api/navigation/progress", json=close_route | {
             "current": {"latitude": 12.9, "longitude": 77.6}, "accuracy": 5,
         }).json()
-        assert first["event"] == "checkpoint_next"
+        assert first["event"] == "progress"
 
         between = client.post("/api/navigation/progress", json=close_route | {
             "current": {"latitude": 12.9, "longitude": 77.60085}, "accuracy": 5,
-            "passedIds": ["node:1"], "announcedIds": [first["eventId"]],
+            "passedIds": ["node:1"],
         }).json()
         assert between["checkpointGapMeters"] == 80.0
         assert between["needsEarlyCheckpointCue"] is False
@@ -101,8 +97,8 @@ def test_close_checkpoints_get_only_approach_cue_while_far_ones_get_two_cues():
         assert between["shouldSpeak"] is False
 
         approach = client.post("/api/navigation/progress", json=close_route | {
-            "current": {"latitude": 12.9, "longitude": 77.6010}, "accuracy": 5,
-            "passedIds": ["node:1"], "announcedIds": [first["eventId"]],
+            "current": {"latitude": 12.9, "longitude": 77.6011}, "accuracy": 5,
+            "passedIds": ["node:1"],
         }).json()
         assert approach["event"] == "checkpoint_approaching"
 
@@ -122,7 +118,76 @@ def test_checkpoint_warning_wins_over_nearby_turn_and_marks_turn_announced():
     assert result["event"] == "checkpoint_approaching"
     assert result["checkpointManeuver"]["instruction"] == "Turn right"
     assert result["additionalEventIds"] == ["maneuver:1:approaching"]
-    assert result["landmarkWarningDistance"] >= 70
+    assert result["landmarkWarningDistance"] == 35
+
+
+def test_turn_before_landmark_wins_when_both_announcement_windows_overlap():
+    route = ROUTE | {
+        "steps": [ROUTE["steps"][1]],
+        "landmarks": [ROUTE["landmarks"][0] | {
+            "distanceAlongRoute": 130.0, "maneuverIndex": 2,
+        }],
+    }
+    with TestClient(create_app()) as client:
+        result = client.post("/api/navigation/progress", json=route | {
+            "current": {"latitude": 12.9, "longitude": 77.6007},
+            "accuracy": 3, "speed": 15, "updateIntervalSeconds": 1,
+            "previousDistance": 60,
+            "announcedIds": ["landmark:node:1:next"],
+        }).json()
+    assert result["distanceToNextManeuver"] < result["distanceToNextLandmark"]
+    assert result["event"] == "maneuver_approaching"
+    assert result["nextManeuver"]["instruction"] == "Turn left"
+
+
+def test_warning_uses_speed_and_progress_cadence_instead_of_firing_at_landmark():
+    route = ROUTE | {
+        "distanceMeters": 400.0,
+        "destination": {"latitude": 12.9, "longitude": 77.6037},
+        "steps": [],
+        "landmarks": [ROUTE["landmarks"][0] | {"distanceAlongRoute": 300.0}],
+    }
+    with TestClient(create_app()) as client:
+        result = client.post("/api/navigation/progress", json=route | {
+            "current": {"latitude": 12.9, "longitude": 77.60085},
+            "accuracy": 3, "speed": 8.3, "updateIntervalSeconds": 1,
+            "previousDistance": 100,
+            "announcedIds": ["landmark:node:1:next"],
+        }).json()
+    assert result["event"] == "checkpoint_approaching"
+    assert result["distanceToNextLandmark"] > 100
+    assert result["landmarkWarningDistance"] > 100
+    assert result["effectiveSpeed"] >= 8.3
+
+
+def test_next_landmark_is_never_announced_until_previous_landmark_is_passed():
+    route = ROUTE | {
+        "steps": [],
+        "landmarks": [
+            ROUTE["landmarks"][0],
+            ROUTE["landmarks"][1] | {"distanceAlongRoute": 210.0},
+        ],
+    }
+    with TestClient(create_app()) as client:
+        before_crossing = client.post("/api/navigation/progress", json=route | {
+            "current": {"latitude": 12.9, "longitude": 77.60055},
+            "accuracy": 3, "speed": 5, "updateIntervalSeconds": 1,
+            "previousDistance": 50,
+            "announcedIds": ["landmark:node:1:next", "landmark:node:1:approaching"],
+        }).json()
+        after_crossing = client.post("/api/navigation/progress", json=route | {
+            "current": {"latitude": 12.9, "longitude": 77.60122},
+            "accuracy": 3, "speed": 5, "updateIntervalSeconds": 1,
+            "previousDistance": 124,
+            "passedIds": ["node:1"],
+            "announcedIds": ["landmark:node:1:next", "landmark:node:1:approaching"],
+        }).json()
+
+    assert before_crossing["nextLandmark"]["id"] == "node:1"
+    assert before_crossing["eventId"] != "landmark:node:2:next"
+    assert "landmark:node:2:next" not in before_crossing["additionalEventIds"]
+    assert after_crossing["event"] == "checkpoint_next"
+    assert after_crossing["nextLandmark"]["id"] == "node:2"
 
 
 def test_navigation_progress_arrives_only_near_the_route_destination():

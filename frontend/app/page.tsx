@@ -24,6 +24,8 @@ const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` 
 // Browser logs exclude transcript text, destination names, and precise location.
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
+type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
+type SpeechJob = { text: string; language: string; priority: SpeechPriority; deadline?: number | null };
 
 export default function Home() {
   const [language, setLanguage] = useState('Kannada');
@@ -71,6 +73,13 @@ export default function Home() {
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
+  const speechQueue = useRef<SpeechJob[]>([]);
+  const routeProgressMeters = useRef(0);
+  const playbackMultiplier = useRef(1);
+  const speechPlaying = useRef(false);
+  const currentSpeech = useRef<SpeechJob | null>(null);
+  const speechGeneration = useRef(0);
+  const drainSpeech = useRef<() => void>(() => {});
 
   // Animate the existing microphone stream without re-rendering the UI or
   // recording a second stream. The decorative idle waveform is the fallback.
@@ -112,7 +121,20 @@ export default function Home() {
     };
   }, [listening]);
 
-  useEffect(() => () => { streamRef.current?.getTracks().forEach(t => t.stop()); window.speechSynthesis?.cancel(); }, []);
+  const stopSpeaking = useCallback(() => {
+    speechQueue.current = [];
+    speechPlaying.current = false;
+    currentSpeech.current = null;
+    speechGeneration.current += 1;
+    window.speechSynthesis?.cancel();
+    setSpoken(false);
+  }, []);
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    speechQueue.current = [];
+    window.speechSynthesis?.cancel();
+  }, []);
 
   useEffect(() => {
     if (phase === 'home' && mapReady && route && pendingVoiceStart) {
@@ -129,20 +151,55 @@ export default function Home() {
     return () => { document.body.style.overflow = previous; };
   }, [phase === 'home']);
 
-  const speak = useCallback((text: string, replyLanguage = language) => {
-    if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    const lang = replyLanguage === 'Kannada' ? 'kn-IN' : replyLanguage === 'Hindi' ? 'hi-IN' : 'en-IN';
+  drainSpeech.current = () => {
+    if (speechPlaying.current || !('speechSynthesis' in window)) return;
+    speechQueue.current = speechQueue.current.filter(job => job.deadline == null || routeProgressMeters.current < job.deadline);
+    const job = speechQueue.current.shift();
+    if (!job) { setSpoken(false); return; }
+    speechPlaying.current = true;
+    currentSpeech.current = job;
+    setSpoken(true);
+    const generation = speechGeneration.current;
+    const utterance = new SpeechSynthesisUtterance(job.text);
+    const lang = job.language === 'Kannada' ? 'kn-IN' : job.language === 'Hindi' ? 'hi-IN' : 'en-IN';
     utterance.lang = lang;
     utterance.rate = 0.92;
     const voices = window.speechSynthesis.getVoices();
     const match = voices.find(v => v.lang.toLowerCase() === lang.toLowerCase()) || voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
     if (match) utterance.voice = match;
-    utterance.onstart = () => setSpoken(true);
-    utterance.onend = () => setSpoken(false);
-    utterance.onerror = () => setSpoken(false);
+    const finished = () => {
+      if (generation !== speechGeneration.current) return;
+      speechPlaying.current = false;
+      currentSpeech.current = null;
+      window.setTimeout(() => drainSpeech.current(), 180);
+    };
+    utterance.onend = finished;
+    utterance.onerror = finished;
     window.speechSynthesis.speak(utterance);
+  };
+
+  const speak = useCallback((text: string, replyLanguage = language, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
+    if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
+    const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
+    if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
+    const jobs = segments.map(segment => ({ text: segment, language: replyLanguage, priority, deadline }));
+    const urgent = priority === 'turn' || priority === 'critical';
+    const currentIsLowerPriority = currentSpeech.current && !['turn', 'critical'].includes(currentSpeech.current.priority);
+    if (urgent) {
+      // A turn that plays after the junction is useless. Drop queued landmark
+      // cues and preempt lower-priority speech, while never interrupting a turn.
+      speechQueue.current = speechQueue.current.filter(job => job.priority !== 'landmark');
+      if (currentIsLowerPriority) {
+        speechGeneration.current += 1;
+        speechPlaying.current = false;
+        currentSpeech.current = null;
+        window.speechSynthesis.cancel();
+      }
+    }
+    const ranks: Record<SpeechPriority, number> = { critical: 0, turn: 1, landmark: 2, navigation: 3, conversation: 4 };
+    speechQueue.current.push(...jobs);
+    speechQueue.current.sort((left, right) => ranks[left.priority] - ranks[right.priority]);
+    drainSpeech.current();
   }, [language]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
@@ -160,7 +217,7 @@ export default function Home() {
     const backgroundUpdate = event.event === 'navigation_update';
     const sequence = ++requestSequence.current;
     sending.current = true;
-    if (!backgroundUpdate) { setBusy(true); setError(''); window.speechSynthesis?.cancel(); setSpoken(false); }
+    if (!backgroundUpdate) { setBusy(true); setError(''); }
     const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
     sessionStorage.setItem('bolchaal-session', sessionId);
     const turn = existing || { ...event, sessionId, turnId: traceId || crypto.randomUUID(), language, coordinates };
@@ -179,7 +236,17 @@ export default function Home() {
         setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
         if (result.start) setStart(result.start);
       }
-      if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language); }
+      if (result.reply) {
+        setStatus(result.reply);
+        if (event.event !== 'restore') {
+          const speechPriority: SpeechPriority =
+            result.navigationEvent === 'maneuver_approaching' ? 'turn' :
+            result.navigationEvent === 'arrived' || result.navigationEvent === 'off_route' ? 'critical' :
+            result.navigationEvent === 'checkpoint_next' || result.navigationEvent === 'checkpoint_approaching' ? 'landmark' :
+            event.event === 'navigation_start' ? 'navigation' : 'conversation';
+          speak(result.reply, result.language, result.speechSegments, speechPriority, result.landmarkDeadline);
+        }
+      }
       if (phase === 'home' && result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
       if (result.status === 'arrived') {
         setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
@@ -306,7 +373,14 @@ export default function Home() {
           }
           const next = pendingNavigationLocation.current;
           pendingNavigationLocation.current = null;
-          await submit({ event: 'navigation_update', accuracy: next.accuracy }, {
+          const updateIntervalMs = navigationMode === 'simulation'
+            ? 1000
+            : Number(process.env.NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS || 10000);
+          await submit({
+            event: 'navigation_update', accuracy: next.accuracy,
+            speed: next.speed == null ? undefined : next.speed * playbackMultiplier.current,
+            updateIntervalSeconds: updateIntervalMs / 1000,
+          }, {
             latitude: next.latitude, longitude: next.longitude,
           });
         }
@@ -314,7 +388,7 @@ export default function Home() {
         navigationPumpRunning.current = false;
       }
     })();
-  }, [submit]);
+  }, [navigationMode, submit]);
 
   const onNavigationEvent = useCallback((event: NavigationEvent) => {
     if (navigationMode === 'simulation' && destination?.id === 'simulation-destination') return;
@@ -337,6 +411,8 @@ export default function Home() {
 
   const navigationRoute = navigationMode ? route : null;
   const { state: navState, controls } = useNavigation({ route: navigationRoute, mode: navigationMode ?? undefined, onEvent: onNavigationEvent });
+  routeProgressMeters.current = navState.routeProgress * (navigationRoute?.distanceMeters ?? 0);
+  playbackMultiplier.current = navigationMode === 'simulation' ? navState.simulationMultiplier : 1;
   useEffect(() => {
     if (phase === 'navigating' && navigationRoute) controls.start();
     if (phase === 'exiting') controls.stop(false);
@@ -410,7 +486,7 @@ export default function Home() {
           <div data-tour="location">
           <div className="voice-quick-actions">
             <button type="button" onClick={requestLocation} disabled={busy || listening}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
-            <button type="button" onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
+            <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
           </div>
           <div className="demo-location-notice" data-selected={demoLocation}>
             <MapPin size={17} aria-hidden="true"/><div><strong>{demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura'}</strong><p>{demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.'}</p></div>
@@ -475,7 +551,17 @@ export default function Home() {
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
     <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
-      voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/>
+      voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
+      conversation={{
+        value: transcript, busy: busy || listening,
+        onChange: setTranscript,
+        onSend: () => {
+          const text = transcript.trim();
+          if (!text || busy || listening) return;
+          const location = navState.currentLocation;
+          void submit({ event: 'text', text }, location ? { latitude: location.latitude, longitude: location.longitude } : start ?? undefined);
+        },
+      }}/>
   </main>}
   <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   </div>;

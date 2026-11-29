@@ -248,6 +248,7 @@ class NavigationProgressRequest(BaseModel):
     current: Coordinates
     accuracy: float | None = Field(default=None, ge=0)
     speed: float | None = Field(default=None, ge=0)
+    updateIntervalSeconds: float | None = Field(default=None, gt=0, le=120)
     previousDistance: float = Field(default=0, ge=0)
     passedIds: list[str] = Field(default_factory=list)
     announcedIds: list[str] = Field(default_factory=list)
@@ -264,10 +265,17 @@ async def navigation_progress(body: NavigationProgressRequest):
         previous_distance=body.previousDistance,
         passed_ids=set(body.passedIds), announced_ids=set(body.announcedIds),
         accuracy=body.accuracy,
-        speed=body.speed,
+        speed=body.speed, update_interval_seconds=body.updateIntervalSeconds,
     )
     api_log("navigation/progress", "evaluated", navigation_event=result["event"],
-            should_speak=result["shouldSpeak"], passed_count=len(result["passedIds"]))
+            should_speak=result["shouldSpeak"], passed_count=len(result["passedIds"]),
+            distance_to_landmark=round(result["distanceToNextLandmark"], 1)
+            if result["distanceToNextLandmark"] is not None else None,
+            landmark_warning_distance=round(result["landmarkWarningDistance"], 1),
+            effective_speed=round(result["effectiveSpeed"], 2),
+            checkpoint_gap=round(result["checkpointGapMeters"], 1)
+            if result["checkpointGapMeters"] is not None else None,
+            following_gets_early_cue=result["followingNeedsEarlyCue"])
     return result
 
 
