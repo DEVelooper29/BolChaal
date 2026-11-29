@@ -52,14 +52,25 @@ def build_graph(tools, model, saver):
             return respond(exc.credential_message, "recoverable_failure", retry="")
         return None
 
-    def message(state, en, hi, kn):
-        return localized(state["turn"]["language"], en, hi, kn)
+    async def message(state, en, hi, kn):
+        language = state["turn"]["language"]
+        if language in {"English", "Hindi", "Kannada"}:
+            return localized(language, en, hi, kn)
+        translator = getattr(model, "localize", None)
+        if translator:
+            try:
+                translated = await translator(en, language)
+                if translated:
+                    return translated
+            except CredentialError:
+                logger.warning("[agent] static_localization_unavailable language=%s", language)
+        return en
 
     def select(candidate):
         return {"next": "route", "destination": candidate, "choices": [], "choice_id": "",
                 "route": None, "last_reply": "", "retry": ""}
 
-    def offer(state, choices, refresh=True, discovery=False):
+    async def offer(state, choices, refresh=True, discovery=False):
         names = []
         frequency = {}
         for choice in choices:
@@ -70,25 +81,25 @@ def build_graph(tools, model, saver):
             near = ", ".join(item["name"] for item in landmarks)
             label = choice["name"]
             if near:
-                label += message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
+                label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
             detail = choice.get("locality") or (choice.get("address") if choice.get("source") == "openstreetmap" else None)
             if detail:
                 label += f" ({detail})"
             names.append(f"{index}. {label}")
         count = len(choices)
         if discovery:
-            prompt = message(state, "Here are a few places near you. Anywhere you'd like to go? ",
+            prompt = await message(state, "Here are a few places near you. Anywhere you'd like to go? ",
                              "आसपास की कुछ जगहें हैं। इनमें से कहीं चलें? ",
                              "ನಿಮ್ಮ ಹತ್ತಿರದ ಕೆಲವು ಸ್ಥಳಗಳು. ಇವುಗಳಲ್ಲಿ ಎಲ್ಲಿಗಾದರೂ ಹೋಗೋಣವೇ? ")
         else:
-            prompt = message(state, f"I found {count} possible places. Which one did you mean? ",
+            prompt = await message(state, f"I found {count} possible places. Which one did you mean? ",
                              f"{count} संभावित जगहें मिलीं। आपका मतलब कौन सी जगह है? ",
                              f"{count} ಸ್ಥಳಗಳು ಸಿಕ್ಕಿವೆ. ನೀವು ಯಾವ ಸ್ಥಳವನ್ನು ಉದ್ದೇಶಿಸಿದ್ದೀರಿ? ")
         return respond(prompt + " ".join(names), "awaiting_selection", choices=choices,
                        choice_id=str(uuid4()) if refresh else state["choice_id"], retry="")
 
-    def need_location(state, text):
-        return respond(message(state, "Share your location and I'll take it from there.",
+    async def need_location(state, text):
+        return respond(await message(state, "Share your location and I'll take it from there.",
                                "अपना स्थान बताइए, फिर मैं मदद करूँगा।",
                                "ನಿಮ್ಮ ಸ್ಥಳ ಹಂಚಿಕೊಳ್ಳಿ, ಮುಂದೆ ನಾನು ಸಹಾಯ ಮಾಡುತ್ತೇನೆ."),
                        "missing_input", pending_text=text, needs_location=True)
@@ -100,9 +111,9 @@ def build_graph(tools, model, saver):
                 "exclude_ids": exclude_ids or [], "shown_ids": (exclude_ids or []) if continuation else [],
                 "continuation": continuation}
 
-    def start_discovery(state, start, text):
+    async def start_discovery(state, start, text):
         if start is None:
-            return need_location(state, text)
+            return await need_location(state, text)
         return {"next": "discover", "start": start, "pending_text": "",
                 "needs_location": False, "retry": ""}
 
@@ -140,7 +151,7 @@ def build_graph(tools, model, saver):
         normalized = text.casefold().strip(" .!?")
         if turn.event == "navigation_start":
             if not state.get("route"):
-                return respond(message(state, "Let's create a route first.", "पहले मार्ग बनाते हैं।",
+                return respond(await message(state, "Let's create a route first.", "पहले मार्ग बनाते हैं।",
                                        "ಮೊದಲು ಮಾರ್ಗವನ್ನು ರಚಿಸೋಣ."))
             return {"next": "navigation_start", "start": start}
         if turn.event == "navigation_update":
@@ -148,11 +159,11 @@ def build_graph(tools, model, saver):
                 return respond("", "navigation_inactive")
             return {"next": "navigation_update", "start": start}
         if turn.event == "navigation_stop":
-            return respond(message(state, "Navigation stopped.", "नेविगेशन रोक दिया गया।",
+            return respond(await message(state, "Navigation stopped.", "नेविगेशन रोक दिया गया।",
                                    "ನ್ಯಾವಿಗೇಶನ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ."),
                            navigation_active=False, off_route_count=0)
         if not auto_detect_text and choices and any(not re.fullmatch(r"(?:node|way|relation):[0-9]+", item["id"]) for item in choices):
-            return respond(message(state, "Let's look up that destination again.",
+            return respond(await message(state, "Let's look up that destination again.",
                                    "चलिए, उस जगह को फिर से खोजते हैं।",
                                    "ಆ ಸ್ಥಳವನ್ನು ಮತ್ತೆ ಹುಡುಕೋಣ."),
                            choices=[], choice_id="", retry="")
@@ -163,7 +174,7 @@ def build_graph(tools, model, saver):
         if turn.event in {"choice", "confirm"} and (
             not choices or turn.choiceSetId != state.get("choice_id")
         ):
-            return respond(message(state, "Choose from the current options.", "मौजूदा विकल्प चुनें।",
+            return respond(await message(state, "Choose from the current options.", "मौजूदा विकल्प चुनें।",
                                    "ಈಗಿನ ಆಯ್ಕೆಗಳಿಂದ ಆರಿಸಿ."))
         text = text or (state.get("pending_text", "") if turn.event == "location" else "")
         normalized = text.casefold().strip(" .!?")
@@ -174,14 +185,14 @@ def build_graph(tools, model, saver):
         if not auto_detect_text and (destination_request or normalized in {"museum", "meuseum", "temple", "hospital"}):
             query = destination_request[1].strip(" .!?") if destination_request else text
             if start is None:
-                return need_location(state, text) | {"choices": [], "choice_id": "", "retry": ""}
+                return await need_location(state, text) | {"choices": [], "choice_id": "", "retry": ""}
             area = re.fullmatch(r"(.+?)\s+in\s+(.+)", query, re.IGNORECASE)
             return new_search(area[1], area[2]) | {"start": start} if area else new_search(query) | {"start": start}
         if not auto_detect_text and normalized in {
             "what are the nearby places i can go to", "which places can i go to",
             "what's nearby", "what is nearby", "what places are nearby",
         }:
-            return start_discovery(state, start, text)
+            return await start_discovery(state, start, text)
         # Numeric option labels carry no conversational language signal, so they
         # can use the fast path without suppressing language detection for spoken replies.
         simple_choice_reply = bool(
@@ -194,7 +205,7 @@ def build_graph(tools, model, saver):
             yes = turn.accepted is True or normalized in {"yes", "हाँ", "ಹೌದು"}
             no = turn.accepted is False or normalized in {"no", "नहीं", "ಇಲ್ಲ"}
             if no:
-                return respond(message(state, "Tell me the place name or area.", "जगह या इलाका बताइए।",
+                return respond(await message(state, "Tell me the place name or area.", "जगह या इलाका बताइए।",
                                        "ಸ್ಥಳದ ಹೆಸರು ಅಥವಾ ಪ್ರದೇಶ ತಿಳಿಸಿ."), choices=[], choice_id="")
             if 0 < (number or 0) <= len(choices):
                 return select(choices[number - 1]) | {"start": start}
@@ -202,9 +213,9 @@ def build_graph(tools, model, saver):
                 return select(choices[0]) | {"start": start}
             if turn.event == "choice":
                 candidate = next((item for item in choices if item["id"] == turn.candidateId), None)
-                return (select(candidate) | {"start": start}) if candidate else offer(state, choices, refresh=False)
+                return (select(candidate) | {"start": start}) if candidate else await offer(state, choices, refresh=False)
             if yes or number is not None:
-                return offer(state, choices, refresh=False)
+                return await offer(state, choices, refresh=False)
             matches = [
                 choice for choice in choices
                 if normalized and (
@@ -216,22 +227,22 @@ def build_graph(tools, model, saver):
             if len(matches) == 1:
                 return select(matches[0]) | {"start": start}
             if len(matches) > 1:
-                return offer(state, choices, refresh=False)
+                return await offer(state, choices, refresh=False)
         if not text:
-            return respond(message(state, "What would you like to do?", "आप क्या करना चाहेंगे?",
+            return respond(await message(state, "What would you like to do?", "आप क्या करना चाहेंगे?",
                                    "ನೀವು ಏನು ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?"),
                            "missing_input", start=start, pending_text="", needs_location=False)
         if not auto_detect_text and state.get("route") and re.search(r"\bhow far\b.*\b(?:this|next) landmark\b", normalized):
             landmark = trip_context(state)["nextLandmark"]
             if landmark:
                 metres = landmark["distanceMeters"]
-                return respond(message(
+                return respond(await message(
                     state, f"{landmark['name']} is about {metres} metres from here.",
                     f"{landmark['name']} यहाँ से लगभग {metres} मीटर दूर है।",
                     f"{landmark['name']} ಇಲ್ಲಿಂದ ಸುಮಾರು {metres} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.",
                 ), start=start)
         if not auto_detect_text and start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
-            return need_location(state, text)
+            return await need_location(state, text)
         return {"next": "interpret", "start": start, "pending_text": text, "needs_location": False}
 
     async def interpret(state):
@@ -255,7 +266,7 @@ def build_graph(tools, model, saver):
         except CredentialError as exc:
             return respond(str(exc), "recoverable_failure", retry="")
         if intent is None:
-            return respond(message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
+            return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
         if state["turn"].get("autoDetectLanguage"):
             resolved_turn = {**state["turn"], "language": intent.responseLanguage, "autoDetectLanguage": False}
@@ -269,26 +280,26 @@ def build_graph(tools, model, saver):
             if candidate:
                 return select(candidate) | cleared
         if intent.action == "cancel":
-            return respond(message(state, "Trip cancelled.", "यात्रा रद्द हुई।", "ಪ್ರಯಾಣ ರದ್ದಾಗಿದೆ."),
+            return respond(await message(state, "Trip cancelled.", "यात्रा रद्द हुई।", "ಪ್ರಯಾಣ ರದ್ದಾಗಿದೆ."),
                            **cleared, choices=[], choice_id="", route=None, destination=None,
                            last_reply="", retry="", query="", locality="")
         if intent.action in {"repeat", "distance"}:
             if not state.get("route"):
-                return respond(message(state, "Let's pick a place first. Where shall we go?",
+                return respond(await message(state, "Let's pick a place first. Where shall we go?",
                                        "पहले एक जगह चुनते हैं। कहाँ चलें?",
                                        "ಮೊದಲು ಒಂದು ಸ್ಥಳ ಆಯ್ಕೆ ಮಾಡೋಣ. ಎಲ್ಲಿಗೆ ಹೋಗೋಣ?"), **cleared)
             distance = round(state["route"]["distanceMeters"])
-            reply = state["last_reply"] if intent.action == "repeat" else message(
+            reply = state["last_reply"] if intent.action == "repeat" else await message(
                 state, f"The original route was {distance} metres.", f"मूल मार्ग {distance} मीटर था।",
                 f"ಮೂಲ ಮಾರ್ಗ {distance} ಮೀಟರ್ ಇತ್ತು.")
             return respond(reply, **cleared)
         if intent.action == "navigate" and intent.destination.strip():
             if state.get("start") is None:
-                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
+                return await need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
             return new_search(intent.destination.strip(), intent.locality.strip()) | {"turn": state["turn"]}
         if intent.action == "discover" and intent.destination.strip():
             if state.get("start") is None:
-                return need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
+                return await need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
             shown = list(dict.fromkeys([
                 *state.get("shown_ids", []), *(choice["id"] for choice in choices),
             ]))
@@ -297,9 +308,9 @@ def build_graph(tools, model, saver):
                 exclude_ids=shown, continuation=True,
             ) | {"turn": state["turn"]}
         if intent.action == "discover":
-            return start_discovery(state, state.get("start"), state["pending_text"]) | {"turn": state["turn"]}
+            return await start_discovery(state, state.get("start"), state["pending_text"]) | {"turn": state["turn"]}
         if intent.action == "help":
-            return respond(message(state,
+            return respond(await message(state,
                 "I can find places nearby, guide you using local landmarks, or keep you company along the way. Where would you like to go?",
                 "मैं पास की जगहें ढूँढ सकता हूँ, पहचान की जगहों से रास्ता बता सकता हूँ और सफ़र में बात कर सकता हूँ। कहाँ चलें?",
                 "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಬಹುದು, ಗುರುತುಗಳ ಮೂಲಕ ದಾರಿ ಹೇಳಬಹುದು, ಪ್ರಯಾಣದಲ್ಲಿ ಮಾತಾಡಬಹುದು. ಎಲ್ಲಿಗೆ ಹೋಗೋಣ?"), **cleared)
@@ -311,8 +322,8 @@ def build_graph(tools, model, saver):
                 navigation_active=bool(state.get("navigation_active")),
             )
         if intent.action == "select" and choices:
-            return offer(state, choices, refresh=False) | cleared
-        return respond(message(state, "What would you like to explore?", "आप कहाँ घूमना चाहेंगे?",
+            return await offer(state, choices, refresh=False) | cleared
+        return respond(await message(state, "What would you like to explore?", "आप कहाँ घूमना चाहेंगे?",
                                "ನೀವು ಯಾವ ಸ್ಥಳ ನೋಡಲು ಬಯಸುತ್ತೀರಿ?"), **cleared)
 
     async def discover(state):
@@ -321,16 +332,16 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := credential_error(exc):
                 return error_reply
-            return respond(message(state, "I couldn't look up places nearby. Try again.",
+            return respond(await message(state, "I couldn't look up places nearby. Try again.",
                                    "पास की जगहें नहीं ढूँढ पाया। फिर कोशिश करें।",
                                    "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."),
                            "recoverable_failure", retry="discover")
         if not places:
-            return respond(message(state, "I don't have any places listed near here. Is there somewhere you'd like to try?",
+            return respond(await message(state, "I don't have any places listed near here. Is there somewhere you'd like to try?",
                                    "यहाँ पास की कोई जगह मेरी सूची में नहीं है। कहीं और चलें?",
                                    "ಹತ್ತಿರದ ಸ್ಥಳಗಳು ನನ್ನ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ. ಬೇರೆ ಎಲ್ಲಿಗಾದರೂ ಹೋಗೋಣವೇ?"),
                            choices=[], choice_id="", retry="")
-        return offer(state, [place.model_dump() for place in places], discovery=True)
+        return await offer(state, [place.model_dump() for place in places], discovery=True)
 
     async def search(state):
         try:
@@ -340,22 +351,22 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := credential_error(exc):
                 return error_reply
-            return respond(message(state, "Place search is unavailable. Please check the backend logs and verify your API credentials, then try again.", "खोज उपलब्ध नहीं है।",
+            return respond(await message(state, "Place search is unavailable. Please check the backend logs and verify your API credentials, then try again.", "खोज उपलब्ध नहीं है।",
                                    "ಸ್ಥಳ ಹುಡುಕಾಟ ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="search")
         logger.info("[agent] search_results trace=%s count=%s", trace_id.get(), len(places))
         if not places:
             if state.get("continuation"):
-                return respond(message(state, "Those are all the ones I found nearby.",
+                return respond(await message(state, "Those are all the ones I found nearby.",
                                        "आसपास मुझे बस यही मिले।",
                                        "ಹತ್ತಿರದಲ್ಲಿ ನನಗೆ ಸಿಕ್ಕಿದ್ದು ಇಷ್ಟೇ."), retry="")
-            return respond(message(state, "I couldn't find that place. Try another name or area.",
+            return respond(await message(state, "I couldn't find that place. Try another name or area.",
                                    "वह जगह नहीं मिली। दूसरा नाम या इलाका बताइए।",
                                    "ಆ ಸ್ಥಳ ಸಿಗಲಿಲ್ಲ. ಇನ್ನೊಂದು ಹೆಸರು ಅಥವಾ ಪ್ರದೇಶ ತಿಳಿಸಿ."), retry="")
         if not state.get("continuation") and all(
             place.matchType == "category" for place in places
         ):
             category = state["query"]
-            return respond(message(
+            return respond(await message(
                 state,
                 f"Which {category} do you want to go to? If you don't know the name, I can show you nearby options.",
                 f"आप किस {category} जाना चाहते हैं? नाम नहीं पता हो तो मैं आसपास के विकल्प दिखा सकता हूँ।",
@@ -376,9 +387,9 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := credential_error(exc):
                 return error_reply
-            return respond(message(state, "Landmarks are unavailable. Try again.", "पहचान स्थल उपलब्ध नहीं हैं।",
+            return respond(await message(state, "Landmarks are unavailable. Try again.", "पहचान स्थल उपलब्ध नहीं हैं।",
                                    "ಗುರುತು ಸ್ಥಳಗಳು ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="nearby")
-        return offer(state, [p | {"nearby": [item.model_dump() for item in landmarks.get(p["id"], [])]}
+        return await offer(state, [p | {"nearby": [item.model_dump() for item in landmarks.get(p["id"], [])]}
                              for p in choices])
 
     async def route(state):
@@ -397,7 +408,7 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := credential_error(exc):
                 return error_reply
-            return respond(message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
+            return respond(await message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
         return {"next": "enrich", "route": result.model_dump(), "destination": destination}
 
@@ -419,7 +430,7 @@ def build_graph(tools, model, saver):
         return {"next": "narrate", "route": result.model_dump() | {"landmarkStatus": enriched.landmarkStatus}, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else ""}
 
     async def narrate(state):
-        reply = message(
+        reply = await message(
             state,
             "Okay. I've drawn the route and selected the landmarks we'll encounter along the way. We can start navigation whenever you're ready.",
             "ठीक है। मैंने रास्ता बना दिया है और रास्ते में आने वाले पहचान-स्थल चुन लिए हैं। जब आप तैयार हों, हम नेविगेशन शुरू कर सकते हैं।",
@@ -452,11 +463,11 @@ def build_graph(tools, model, saver):
                 return reply
         return fallback
 
-    def maneuver_text(state, step, prefix=False):
+    async def maneuver_text(state, step, prefix=False):
         modifier = (step or {}).get("modifier")
         kind = (step or {}).get("type")
         if kind in {"roundabout", "rotary", "roundabout turn"}:
-            return message(state, "enter the roundabout", "गोल चक्कर में प्रवेश करें", "ವೃತ್ತವನ್ನು ಪ್ರವೇಶಿಸಿ")
+            return await message(state, "enter the roundabout", "गोल चक्कर में प्रवेश करें", "ವೃತ್ತವನ್ನು ಪ್ರವೇಶಿಸಿ")
         turns = {
             "left": ("turn left", "बाएँ मुड़ें", "ಎಡಕ್ಕೆ ತಿರುಗಿ"),
             "right": ("turn right", "दाएँ मुड़ें", "ಬಲಕ್ಕೆ ತಿರುಗಿ"),
@@ -467,26 +478,26 @@ def build_graph(tools, model, saver):
             "uturn": ("make a U-turn", "यू-टर्न लें", "ಯು-ಟರ್ನ್ ತೆಗೆದುಕೊಳ್ಳಿ"),
         }
         value = turns.get(modifier, ("continue on this route", "इसी रास्ते पर आगे बढ़ें", "ಈ ಮಾರ್ಗದಲ್ಲೇ ಮುಂದುವರಿಯಿರಿ"))
-        text = message(state, *value)
+        text = await message(state, *value)
         if not prefix:
             return text
         road = (step or {}).get("name")
-        road_suffix = message(
+        road_suffix = await message(
             state,
             f" onto {road}" if road else "",
             f" और {road} पर जाएँ" if road else "",
             f" ಮತ್ತು {road} ರಸ್ತೆಗೆ ಹೋಗಿ" if road else "",
         )
-        return message(
+        return await message(
             state,
             f"There's a turn coming up—{text}{road_suffix}, then stay with that road.",
             f"अब एक मोड़ आने वाला है—{text}{road_suffix}, फिर उसी रास्ते पर चलते रहें।",
             f"ಮುಂದೆ ಒಂದು ತಿರುವು ಬರುತ್ತದೆ—{text}{road_suffix}, ನಂತರ ಅದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
         )
 
-    def landmark_guidance(state, landmark, steps):
+    async def landmark_guidance(state, landmark, steps):
         name = landmark["name"]
-        return message(
+        return await message(
             state, f"{name} is our next marker. Stay with this road for now—I'll guide you through the turns as they come.",
             f"ठीक है, अगला पहचान-स्थल {name} है। अभी इसी रास्ते पर चलते रहें—आने वाले मोड़ों पर मैं आपको बताता रहूँगा।",
             f"ಸರಿ, ನಮ್ಮ ಮುಂದಿನ ಗುರುತು {name}. ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಸಾಗಿರಿ—ತಿರುವುಗಳು ಬಂದಂತೆ ನಾನು ದಾರಿ ಹೇಳುತ್ತೇನೆ.",
@@ -494,7 +505,7 @@ def build_graph(tools, model, saver):
 
     async def navigation_start(state):
         destination = state["destination"]["name"]
-        reply = message(
+        reply = await message(
             state, f"Let's go to {destination}.",
             f"चलिए {destination} चलते हैं।", f"{destination}ಗೆ ಹೋಗೋಣ.",
         )
@@ -541,22 +552,22 @@ def build_graph(tools, model, saver):
         instruction = (progress.nextManeuver or {}).get("instruction")
         speech_segments = []
         if progress.arrived:
-            fallback = message(state, f"You have reached {state['destination']['name']}. Navigation is complete.",
+            fallback = await message(state, f"You have reached {state['destination']['name']}. Navigation is complete.",
                                f"आप {state['destination']['name']} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
                                f"ನೀವು {state['destination']['name']} ತಲುಪಿದ್ದೀರಿ. ನ್ಯಾವಿಗೇಶನ್ ಪೂರ್ಣಗೊಂಡಿದೆ.")
         elif progress.offRoute:
-            fallback = message(state, "You seem to be off the route. Please return toward the marked route.",
+            fallback = await message(state, "You seem to be off the route. Please return toward the marked route.",
                                "आप मार्ग से बाहर लग रहे हैं। चिह्नित मार्ग की ओर लौटें।",
                                "ನೀವು ಮಾರ್ಗದಿಂದ ಹೊರಗಿರುವಂತೆ ಕಾಣುತ್ತಿದೆ. ಗುರುತಿಸಿದ ಮಾರ್ಗಕ್ಕೆ ಮರಳಿ.")
         elif progress.event == "maneuver_approaching":
-            fallback = maneuver_text(state, progress.nextManeuver or {}, prefix=True)
+            fallback = await maneuver_text(state, progress.nextManeuver or {}, prefix=True)
         elif progress.event == "checkpoint_next" and progress.nextLandmark:
-            fallback = landmark_guidance(state, progress.nextLandmark, progress.directionsToNextLandmark)
+            fallback = await landmark_guidance(state, progress.nextLandmark, progress.directionsToNextLandmark)
         elif progress.event == "checkpoint_approaching" and next_name:
             nearby_turn = progress.checkpointManeuver
             if nearby_turn:
-                turn_text = maneuver_text(state, nearby_turn)
-                fallback = message(
+                turn_text = await maneuver_text(state, nearby_turn)
+                fallback = await message(
                     state, f"You should be coming up on {next_name} now. {turn_text.capitalize()} there, then stay with that road.",
                     f"अब {next_name} पास आना चाहिए। वहाँ {turn_text}, फिर उसी रास्ते पर चलते रहें।",
                     f"ಈಗ {next_name} ಹತ್ತಿರ ಬರುತ್ತಿರಬೇಕು. ಅಲ್ಲಿ {turn_text}, ನಂತರ ಅದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
@@ -564,22 +575,22 @@ def build_graph(tools, model, saver):
             else:
                 variation = sum(ord(character) for character in next_name) % 4
                 options = [
-                    message(state, f"We're getting close to {next_name} now.",
+                    await message(state, f"We're getting close to {next_name} now.",
                             f"अब हम {next_name} के करीब पहुँच रहे हैं।",
                             f"ಈಗ ನಾವು {next_name} ಹತ್ತಿರ ಬರುತ್ತಿದ್ದೇವೆ."),
-                    message(state, f"{next_name} should be coming up along this stretch.",
+                    await message(state, f"{next_name} should be coming up along this stretch.",
                             f"इसी रास्ते पर अब {next_name} आने वाला है।",
                             f"ಈ ದಾರಿಯಲ್ಲಿ ಈಗ {next_name} ಸಿಗಬೇಕು."),
-                    message(state, f"We're nearly at {next_name}—keep an eye out for it now.",
+                    await message(state, f"We're nearly at {next_name}—keep an eye out for it now.",
                             f"हम लगभग {next_name} पहुँच गए हैं—अब उस पर नज़र रखें।",
                             f"ನಾವು ಬಹುತೇಕ {next_name} ತಲುಪಿದ್ದೇವೆ—ಈಗ ಅದನ್ನು ಗಮನಿಸಿ."),
-                    message(state, f"{next_name} is coming up now; we're almost there.",
+                    await message(state, f"{next_name} is coming up now; we're almost there.",
                             f"अब {next_name} आने वाला है; हम लगभग वहाँ पहुँच गए हैं।",
                             f"ಈಗ {next_name} ಬರುತ್ತಿದೆ; ನಾವು ಬಹುತೇಕ ಅಲ್ಲಿಗೆ ತಲುಪಿದ್ದೇವೆ."),
                 ]
                 fallback = options[variation]
         else:
-            fallback = instruction or message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            fallback = instruction or await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
         landmark_cue = progress.event in {"checkpoint_next", "checkpoint_approaching"}
         warning = state.get("credential_warning", "")
         try:
