@@ -5,6 +5,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from .directions import localized
+from .language import CredentialError
 from .models import Place, Route, Turn
 from .tools import ToolError, logger, trace_id
 
@@ -233,15 +234,18 @@ def build_graph(tools, model, saver):
             "area": choice.get("locality") or choice.get("address"),
             "landmarks": [item["name"] for item in choice.get("nearby", [])],
         } for choice in choices]
-        intent = await model.interpret(
-            state["pending_text"], labels, state.get("query"), state["turn"]["language"],
-            context={"recent": state.get("history", []),
-                     "destination": (state.get("destination") or {}).get("name"),
-                     "directions": state.get("last_reply") or None,
-                     "routeReady": bool(state.get("route")),
-                     "navigationActive": bool(state.get("navigation_active")),
-                     "trip": trip_context(state)},
-        )
+        try:
+            intent = await model.interpret(
+                state["pending_text"], labels, state.get("query"), state["turn"]["language"],
+                context={"recent": state.get("history", []),
+                         "destination": (state.get("destination") or {}).get("name"),
+                         "directions": state.get("last_reply") or None,
+                         "routeReady": bool(state.get("route")),
+                         "navigationActive": bool(state.get("navigation_active")),
+                         "trip": trip_context(state)},
+            )
+        except CredentialError as exc:
+            return respond(str(exc), "recoverable_failure", retry="")
         cleared = {"pending_text": ""}
         if intent is None:
             return respond(message(state, "I couldn't interpret that. Try again.", "फिर से कोशिश करें।",
