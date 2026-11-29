@@ -4,9 +4,9 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import type { Coordinates } from '@/types';
 import { disposeObject3D } from '@/lib/map/disposeThree';
 import { createVehicleTransform, type VehicleTuning } from '@/lib/map/vehicleTransform';
-import { createPedestrian, pedestrianTuning } from '@/lib/map/pedestrian';
-
-export type NavigationAvatar = 'car' | 'pedestrian';
+import { createPedestrian } from '@/lib/map/pedestrian';
+import { avatarTuning, createCyclist, createSportsCar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
+export type { NavigationAvatar } from '@/lib/map/navigationAvatars';
 export type VehicleLayerStatus = 'loading' | 'ready' | 'fallback';
 
 type SharedRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'render' | 'resetState' | 'dispose'>;
@@ -69,7 +69,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   private readonly camera = new THREE.Camera();
   private readonly vehicleRoot = new THREE.Group();
   private readonly loadingVehicle: THREE.Group;
-  private readonly pedestrian: ReturnType<typeof createPedestrian> | null;
+  private readonly animatedAvatar: ReturnType<typeof createPedestrian> | null;
   private readonly abortController = new AbortController();
   private renderer: SharedRenderer | null = null;
   private map: MapLibreMap | null = null;
@@ -84,8 +84,8 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.location = options.location;
     this.heading = options.heading;
     this.tuning = options.tuning;
-    this.pedestrian = options.avatar === 'pedestrian' ? createPedestrian() : null;
-    this.loadingVehicle = this.pedestrian?.root ?? createLoadingVehicle();
+    this.animatedAvatar = options.avatar === 'pedestrian' ? createPedestrian() : options.avatar === 'cyclist' ? createCyclist() : options.avatar === 'sports-car' ? createSportsCar() : null;
+    this.loadingVehicle = this.animatedAvatar?.root ?? createLoadingVehicle();
     this.vehicleRoot.add(this.loadingVehicle);
     this.scene.add(this.vehicleRoot);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x355247, 2.1));
@@ -106,7 +106,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.location = location;
     this.heading = heading;
     this.tuning = tuning;
-    if (this.pedestrian && gait) this.pedestrian.pose(gait.distance, pedestrianTuning(tuning).modelScale, gait.moving);
+    if (this.animatedAvatar && gait) this.animatedAvatar.pose(gait.distance, avatarTuning(this.options.avatar ?? 'car', tuning).modelScale, gait.moving);
     this.map?.triggerRepaint();
   }
 
@@ -124,7 +124,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
       this.fail(cause);
       return;
     }
-    if (this.pedestrian) {
+    if (this.animatedAvatar) {
       this.setStatus('ready');
       this.map?.triggerRepaint();
       return;
@@ -149,7 +149,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
     if (!this.visible || !this.renderer || this.status === 'fallback') return;
-    const transform = createVehicleTransform(this.location, this.heading, this.pedestrian ? pedestrianTuning(this.tuning) : this.tuning);
+    const transform = createVehicleTransform(this.location, this.heading, avatarTuning(this.options.avatar ?? 'car', this.tuning));
     const local = new THREE.Matrix4()
       .makeTranslation(transform.mercator.x, transform.mercator.y, transform.mercator.z)
       .multiply(new THREE.Matrix4().makeRotationZ(transform.rotationZRadians))
