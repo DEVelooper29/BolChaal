@@ -11,6 +11,10 @@ const AUTO_OPTION = {
   locale: 'en-IN',
 };
 
+// Keep the MVP language picker intentionally small even when the backend
+// catalogue contains additional planned or newly enabled languages.
+const MVP_LANGUAGE_CODES = new Set(['en', 'hi', 'kn']);
+
 export default function LanguageMenu({
   value,
   onChange,
@@ -21,8 +25,7 @@ export default function LanguageMenu({
   languages?: LanguageOption[];
 }) {
   const catalogue = languages.length ? languages : FALLBACK_LANGUAGES;
-  const available = catalogue.filter(item => item.enabled);
-  const comingSoon = catalogue.filter(item => !item.enabled);
+  const available = catalogue.filter(item => MVP_LANGUAGE_CODES.has(item.code) && item.enabled);
   const selectable = [AUTO_OPTION, ...available];
   const selected = Math.max(0, selectable.findIndex(item => item.value === value));
   const current = selectable[selected] ?? AUTO_OPTION;
@@ -136,28 +139,6 @@ export default function LanguageMenu({
           {item.value === value && <Check size={15} aria-hidden="true" />}
         </button>
       ))}
-
-      {comingSoon.length > 0 && <>
-        <div className="language-menu-caption" aria-hidden="true">Coming soon</div>
-        {comingSoon.map(item => (
-          <button
-            type="button"
-            key={item.code}
-            role="menuitemradio"
-            aria-checked="false"
-            aria-disabled="true"
-            disabled
-            tabIndex={-1}
-            style={{ opacity: 0.62, cursor: 'not-allowed' }}
-          >
-            <span className="language-option-copy">
-              <strong lang={item.locale}>{item.nativeName}</strong>
-              {item.nativeName !== item.value && <small>{item.value}</small>}
-            </span>
-            <small>Coming soon</small>
-          </button>
-        ))}
-      </>}
     </div>}
   </div>;
 }
