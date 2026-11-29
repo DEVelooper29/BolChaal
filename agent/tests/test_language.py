@@ -119,3 +119,23 @@ async def test_auto_detect_mode_asks_model_to_identify_each_utterance_language()
     assert intent.responseLanguage == "Hindi"
     assert captured["data"]["autoDetectLanguage"] is True
     assert "infer the language" in captured["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_static_localization_is_cached_and_preserves_target_language():
+    calls = []
+
+    class Localizer(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            calls.append(data)
+            return schema(text="डावीकडे वळा")
+
+    async with httpx.AsyncClient() as http:
+        model = Localizer(http, Settings())
+        first = await model.localize("Turn left", "Marathi")
+        second = await model.localize("Turn left", "Marathi")
+
+    assert first == "डावीकडे वळा"
+    assert second == first
+    assert len(calls) == 1
+    assert calls[0]["language"] == "Marathi"
