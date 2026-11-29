@@ -145,3 +145,20 @@ def test_auto_detection_does_not_force_a_language_hint(monkeypatch) -> None:
     call = fake.transcriptions.calls[0]
     assert "language" not in call
     assert call["model"] == "whisper-large-v3-turbo"
+
+
+def test_multilingual_tts_reports_unconfigured_without_bhashini_credentials(monkeypatch) -> None:
+    client, _ = make_client(monkeypatch)
+
+    status = client.get("/api/speech/tts-status")
+    synthesis = client.post(
+        "/api/synthesize",
+        json={"text": "Turn left", "language": "en"},
+    )
+
+    assert status.status_code == 200
+    assert status.json() == {"configured": False, "provider": None}
+    assert synthesis.status_code == 503
+    assert synthesis.json() == {
+        "error": "Multilingual speech synthesis is not configured."
+    }
