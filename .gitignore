@@ -23,3 +23,7 @@ agent/logs/*.txt*
 
 /agent/*.sqlite3*
 /agent/*.egg-info/
+
+# Generated files
+*.egg-info/
+/package-lock.json
