@@ -586,3 +586,58 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .navigation-header-actions .home-console-toggle { min-width:36px; padding:0 8px; }
   .navigation-header-actions .home-console-toggle span { display:none; }
 }
+
+/* Prototype coverage ticker: a narrow, unobtrusive strip above the map. */
+.prototype-banner {
+  position:relative; z-index:6; flex:none; display:flex; align-items:center; gap:12px;
+  min-height:34px; padding:5px 18px; overflow:hidden;
+  background:linear-gradient(100deg,#e3eee6,#f0f6ee 55%,#e5f0e8);
+  border-bottom:1px solid #d7e6da; color:#365e49;
+  font-size:11px; line-height:1.5; font-weight:550;
+}
+.prototype-badge {
+  flex:none; display:flex; align-items:center; gap:5px; padding:3px 8px;
+  border:1px solid #bcd9c6; border-radius:999px; color:#176448; background:#f6fbf5;
+  font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase;
+}
+.prototype-banner-window {
+  min-width:0; flex:1; overflow:hidden;
+  mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 12px),transparent);
+}
+.prototype-banner-track { display:flex; width:max-content; min-width:200%; animation:prototype-scroll 32s linear infinite; }
+.prototype-banner-repeat {
+  flex:1 0 50%; display:flex; align-items:center; justify-content:center;
+  gap:10px; padding:0 38px; white-space:nowrap;
+}
+.prototype-banner-repeat svg { color:#39845c; flex:none; }
+.prototype-banner-dot { flex:none; width:5px; height:5px; border-radius:50%; background:#7cae90; margin-left:16px; }
+.prototype-banner-toggle { flex:none; display:grid; place-items:center; width:24px; height:24px; border-radius:8px; color:#427557; }
+.prototype-banner-toggle:hover { background:#d5e8d8; }
+.prototype-banner:hover .prototype-banner-track,.prototype-banner:focus-within .prototype-banner-track { animation-play-state:paused; }
+.prototype-banner[data-paused="true"] .prototype-banner-window { mask-image:none; }
+.prototype-banner[data-paused="true"] .prototype-banner-track { animation:none; width:100%; min-width:0; }
+.prototype-banner[data-paused="true"] .prototype-banner-repeat { white-space:normal; flex:1; padding:0; text-align:center; }
+.prototype-banner[data-paused="true"] .prototype-banner-repeat:nth-child(2),.prototype-banner[data-paused="true"] .prototype-banner-dot { display:none; }
+@keyframes prototype-scroll { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+.shared-navigation-page .prototype-banner { pointer-events:none; opacity:1; transition:opacity 180ms ease; }
+.shared-navigation[data-phase="navigating"] .navigation-layout > .prototype-banner { pointer-events:auto; }
+.shared-navigation[data-phase="entering"] .navigation-layout > .prototype-banner { animation:navigation-overlay-enter 240ms var(--map-motion) 460ms both; }
+.shared-navigation[data-phase="exiting"] .navigation-layout > .prototype-banner { opacity:0; }
+.home-layout > .prototype-banner { flex:none; }
+.home-layout > .floating-dev-panel,.home-layout > .floating-dev-reopen { top:120px; }
+.home-layout > .floating-dev-panel { max-height:calc(100dvh - 136px); }
+.navigation-layout > .floating-dev-panel,.navigation-layout > .floating-dev-reopen { top:116px; }
+.navigation-layout > .floating-dev-panel { max-height:calc(100dvh - 132px); }
+@media (max-width:700px) {
+  .prototype-banner { padding-inline:10px; gap:6px; }
+  .prototype-banner-repeat { padding-inline:18px; }
+  .home-layout > .floating-dev-panel,.home-layout > .floating-dev-reopen,
+  .navigation-layout > .floating-dev-panel,.navigation-layout > .floating-dev-reopen { top:106px; }
+  .home-layout > .floating-dev-panel,.navigation-layout > .floating-dev-panel { max-height:calc(100dvh - 122px); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .prototype-banner-window { mask-image:none; }
+  .prototype-banner-track { animation:none !important; width:100%; min-width:0; }
+  .prototype-banner-repeat { flex:1; padding:0; white-space:normal; text-align:center; }
+  .prototype-banner-repeat:nth-child(2),.prototype-banner-dot,.prototype-banner-toggle { display:none; }
+}

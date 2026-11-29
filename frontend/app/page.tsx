@@ -6,6 +6,7 @@ import { ArrowUp, AudioLines, ChevronDown, Keyboard, LocateFixed, MapPin, Mic, N
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
+import PrototypeBanner from '@/components/PrototypeBanner';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
@@ -344,6 +345,7 @@ export default function Home() {
         </div>
       </div>
     </header>
+    <PrototypeBanner/>
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
       <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
         <div className="voice-pane-body">

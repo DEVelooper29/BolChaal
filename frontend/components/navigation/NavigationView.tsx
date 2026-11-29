@@ -6,6 +6,7 @@ import type { useNavigation } from '@/hooks/useNavigation';
 import type { LocationProviderMode, NavigationState } from '@/lib/navigation/types';
 import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
 import InstructionBanner from './InstructionBanner';
+import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
 
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
@@ -17,6 +18,7 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
     <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> {mode === 'simulation' ? 'Simulation' : 'Live GPS'}</span>{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}{mode === 'simulation' && <button type="button" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} onClick={() => setConsoleOpen(open => !open)}><Terminal size={17}/><span>Dev tools</span></button>}</div></header>
+    <PrototypeBanner/>
     <div className="navigation-map-shell" ref={mapSlotRef}>
       <InstructionBanner step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
         <div className="navigation-trip"><div><strong>{state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—'}<small> min</small></strong><span>Remaining</span></div><div><strong>{state.activeRoute ? distance(state.remainingDistance) : '—'}</strong><span>Distance</span></div></div>
