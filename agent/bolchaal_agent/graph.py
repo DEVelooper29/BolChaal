@@ -181,12 +181,10 @@ def build_graph(tools, model, saver):
             "what's nearby", "what is nearby", "what places are nearby",
         }:
             return start_discovery(state, start, text)
-        simple_choice_reply = (
-            bool(re.fullmatch(r"(?:option |the )?(?:[0-9]+(?:st|nd|rd|th)?(?: one)?|one|two|three)", normalized))
-            or normalized in {
-                "first", "second", "third", "पहला", "दूसरा", "ಮೊದಲನೆಯದು", "ಎರಡನೆಯದು",
-                "yes", "हाँ", "ಹೌದು", "no", "नहीं", "ಇಲ್ಲ",
-            }
+        # Numeric option labels carry no conversational language signal, so they
+        # can use the fast path without suppressing language detection for spoken replies.
+        simple_choice_reply = bool(
+            re.fullmatch(r"(?:option |the )?[0-9]+(?:st|nd|rd|th)?(?: one)?", normalized)
         )
         if choices and (not auto_detect_text or simple_choice_reply):
             ordinal = re.fullmatch(r"(?:option |the )?(\d+)(?:st|nd|rd|th)?(?: one)?", normalized)
