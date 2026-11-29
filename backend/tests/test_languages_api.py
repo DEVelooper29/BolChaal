@@ -15,6 +15,7 @@ def test_language_catalog_lists_all_scheduled_languages_and_current_capabilities
     assert enabled["Hindi"]["locale"] == "hi-IN"
     planned = next(item for item in languages if item["value"] == "Marathi")
     assert planned["nativeName"] == "मराठी"
+    assert planned["sttCode"] == "mr"  # ISO-639-1 hint is recorded but not yet enabled.
     assert planned["enabled"] is False
     assert planned["capabilities"]["speechToText"] == "planned"
     assert planned["capabilities"]["textToSpeech"] == "unverified"
