@@ -2,9 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
+import { ArrowUp, AudioLines, Bike, CarFront, Footprints, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
-import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
+import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult, TravelMode } from '@/types';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
@@ -36,17 +36,8 @@ export default function Home() {
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
-  const [liveAvatar, setLiveAvatar] = useState<Exclude<NavigationAvatar, 'sports-car'>>('car');
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('bolchaal-live-avatar');
-      if (saved === 'car' || saved === 'cyclist' || saved === 'pedestrian') setLiveAvatar(saved);
-    } catch {}
-  }, []);
-  const chooseLiveAvatar = (avatar: Exclude<NavigationAvatar, 'sports-car'>) => {
-    setLiveAvatar(avatar);
-    try { localStorage.setItem('bolchaal-live-avatar', avatar); } catch {}
-  };
+  const [changingTravelMode, setChangingTravelMode] = useState(false);
+  const travelModeChanging = useRef(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -56,6 +47,8 @@ export default function Home() {
   const [tourReplay, setTourReplay] = useState(0);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
+  const travelMode: TravelMode = route?.travelMode ?? 'car';
+  const liveAvatar: Exclude<NavigationAvatar, 'sports-car'> = travelMode === 'walking' ? 'pedestrian' : travelMode === 'cycling' ? 'cyclist' : 'car';
   const [spoken, setSpoken] = useState(false);
   const [error, setError] = useState('');
   const [choices, setChoices] = useState<AgentResponse['choices']>([]);
@@ -382,7 +375,11 @@ export default function Home() {
       }
       const result: AgentResponse = await response.json();
       if (sequence !== requestSequence.current) return null;
-      if (backgroundUpdate && (arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
+      if (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
+      if (event.event === 'travel_mode_change' && (result.route?.travelMode !== event.travelMode || !['route_ready','navigation_active'].includes(result.status))) {
+        const message = result.reply || 'Could not change travel mode. Your previous route is unchanged.';
+        setError(message); setStatus(message); return result;
+      }
       lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
       if (result.language) setDetectedLanguage(result.language);
@@ -417,7 +414,7 @@ export default function Home() {
       if (event.event === 'text') setTranscript('');
       return result;
     } catch (cause) {
-      if (sequence !== requestSequence.current || (backgroundUpdate && (arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting'))) return null;
+      if (sequence !== requestSequence.current || (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting'))) return null;
       const message = cause instanceof Error && cause.message.startsWith('API credentials for ')
         ? cause.message : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.';
       setError(message); setStatus(message);
@@ -632,6 +629,7 @@ export default function Home() {
     void (async () => {
       try {
         while (pendingNavigationLocation.current) {
+          if (travelModeChanging.current) { pendingNavigationLocation.current = null; break; }
           if (sending.current) {
             await new Promise(resolve => window.setTimeout(resolve, 100));
             continue;
@@ -671,7 +669,7 @@ export default function Home() {
       return;
     }
     if (event.type !== 'LOCATION_UPDATED' && event.type !== 'DESTINATION_REACHED') return;
-    if (!event.location || (arrivalAnnounced.current && event.type !== 'DESTINATION_REACHED')) return;
+    if (travelModeChanging.current || !event.location || (arrivalAnnounced.current && event.type !== 'DESTINATION_REACHED')) return;
     const interval = navigationMode === 'simulation' ? 1000 : Number(process.env.NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS || 10000);
     const now = Date.now();
     if (event.type !== 'DESTINATION_REACHED' && now - lastNavigationUpdate.current < interval) return;
@@ -697,9 +695,52 @@ export default function Home() {
     if (phase === 'exiting') controls.stop(false);
   }, [phase, navigationRoute, controls.start, controls.stop]);
   const endNavigation = () => {
-    if (!exitNavigation()) return;
+    if (travelModeChanging.current || !exitNavigation()) return;
     pendingNavigationLocation.current = null;
     controls.stop();
+  };
+  const changeTravelMode = async (next: TravelMode) => {
+    if (next === travelMode || travelModeChanging.current || !route || !destination || listening || busy || arrivalAnnounced.current) return;
+    const navigating = phase === 'navigating';
+    if (phase !== 'home' && !navigating) return;
+    const origin = navigating ? navState.currentLocation : start ?? route.snappedStart;
+    if (!origin) { setError('Waiting for your current location. Try again.'); return; }
+    travelModeChanging.current = true;
+    setChangingTravelMode(true);
+    pendingNavigationLocation.current = null;
+    stopSpeaking();
+    setError('');
+    setStatus('Finding a route for your selected travel mode…');
+    try {
+      // Let any in-flight progress request finish before changing the agent route.
+      while (sending.current) await new Promise(resolve => window.setTimeout(resolve, 100));
+      if (phaseRef.current !== phase || arrivalAnnounced.current) return;
+      const coordinates = { latitude: origin.latitude, longitude: origin.longitude };
+      if (destination.id === 'simulation-destination') {
+        const response = await fetch('/api/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({start: coordinates, destination: { latitude: destination.latitude, longitude: destination.longitude }, travelMode: next}) });
+        if (!response.ok) throw new Error('Could not calculate the new route.');
+        const result: RouteResult = await response.json();
+        if (result.travelMode !== next) throw new Error('The routing service did not return the selected mode.');
+        setRoute(result); setStart(coordinates); setStatus('Route updated.');
+      } else {
+        const result = await submit({ event: 'travel_mode_change', travelMode: next }, coordinates);
+        if (!result || result.route?.travelMode !== next || !['route_ready','navigation_active'].includes(result.status)) {
+          setError(result?.reply || 'Could not change travel mode. Your previous route is unchanged.');
+          return;
+        }
+      }
+      lastNavigationUpdate.current = Date.now();
+    } catch {
+      setError('Could not change travel mode. Your previous route is unchanged.');
+      setStatus('Travel mode change failed.');
+    } finally {
+      pendingNavigationLocation.current = null;
+      travelModeChanging.current = false;
+      setChangingTravelMode(false);
+    }
+  };
+  const chooseLiveAvatar = (avatar: Exclude<NavigationAvatar, 'sports-car'>) => {
+    void changeTravelMode(avatar === 'pedestrian' ? 'walking' : avatar === 'cyclist' ? 'cycling' : 'car');
   };
   const previewPose = navigationRoute?.geometry.length && navigationRoute.cumulativeDistances.length === navigationRoute.geometry.length
     ? samplePresentationPose(navigationRoute.geometry, navigationRoute.cumulativeDistances, navState.distanceTravelled) : null;
@@ -794,9 +835,11 @@ export default function Home() {
               <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
               <div><b>{formatDistance(route.distanceMeters)}</b><span>Estimated journey</span></div>
             </div>
+            <div className="travel-mode-picker" role="group" aria-label="Travel mode">{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
+            {changingTravelMode && <p role="status" className="travel-mode-status">Calculating route…</p>}
             <div data-tour="start">
-            <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
-            {simulationEnabled && !demoLocation && <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            <button type="button" disabled={busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
+            {simulationEnabled && !demoLocation && <button type="button" disabled={busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
             </div>
             <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
@@ -824,14 +867,14 @@ export default function Home() {
   <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
     <MapView start={route?.snappedStart ?? start} destination={route?.snappedDestination ?? destination}
       geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
-      avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed) : navigationMode === 'gps' ? liveAvatar : 'car'}
+      avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed ?? (travelMode === 'walking' ? 1.389 : travelMode === 'cycling' ? 4.167 : 8.333)) : navigationMode === 'gps' ? liveAvatar : 'car'}
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
       currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
       developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
-    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} changingTravelMode={changingTravelMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
       conversation={{
         value: transcript, busy: busy || listening,

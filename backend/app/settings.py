@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     max_route_landmarks: int = Field(default=2000, ge=1, le=10000)
     landmark_rpc_page_size: int = Field(default=1000, ge=1, le=1000)
     osrm_base_url: str = "https://router.project-osrm.org"
+    osrm_walking_base_url: str = "https://routing.openstreetmap.de/routed-foot"
+    osrm_cycling_base_url: str = "https://routing.openstreetmap.de/routed-bike"
     nearby_landmark_radius_meters: float = Field(default=250, gt=0, le=5000)
     landmark_turn_tolerance_meters: float = Field(default=20, gt=0, le=80)
     agent_landmark_cluster_meters: float = Field(default=120, gt=0, le=1000)

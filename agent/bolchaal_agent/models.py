@@ -20,7 +20,8 @@ class Turn(BaseModel):
     coordinates: Coordinates | None = None
     text: str = Field(default="", max_length=1000)
     event: Literal["text", "choice", "location", "confirm", "retry", "restore",
-                   "navigation_start", "navigation_update", "navigation_stop"] = "text"
+                   "navigation_start", "navigation_update", "navigation_stop", "travel_mode_change"] = "text"
+    travelMode: Literal["car", "walking", "cycling"] | None = None
     accuracy: float | None = Field(default=None, ge=0)
     speed: float | None = Field(default=None, ge=0)
     updateIntervalSeconds: float | None = Field(default=None, gt=0, le=120)

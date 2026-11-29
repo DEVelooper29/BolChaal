@@ -68,9 +68,13 @@ class NarrationLandmark(ApiModel):
     side: str
 
 
+TravelMode = Literal["car", "walking", "cycling"]
+
+
 class RouteRequest(ApiModel):
     start: Coordinates
     destination: Coordinates
+    travel_mode: TravelMode = Field(default="car", alias="travelMode")
 
 
 class UnderstandRequest(ApiModel):
@@ -96,6 +100,7 @@ class NarrateRequest(ApiModel):
 
 
 class RouteResult(ApiModel):
+    travel_mode: TravelMode = Field(default="car", alias="travelMode")
     route_id: str = Field(alias="routeId")
     distance_meters: float = Field(alias="distanceMeters")
     duration_seconds: float = Field(alias="durationSeconds")

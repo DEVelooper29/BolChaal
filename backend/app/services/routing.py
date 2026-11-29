@@ -1,4 +1,6 @@
+import asyncio
 import math
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -7,6 +9,23 @@ import httpx
 from ..errors import ApiError
 from ..models import Coordinates, LandmarkDiagnostics, RouteRequest, RouteResult, RouteStep
 from .landmarks import fetch_route_landmarks
+
+
+DEFAULT_WALKING_OSRM_URL = "https://routing.openstreetmap.de/routed-foot"
+DEFAULT_CYCLING_OSRM_URL = "https://routing.openstreetmap.de/routed-bike"
+_public_routing_lock = asyncio.Lock()
+_last_public_routing_request = 0.0
+
+
+async def _get_osrm(http, url, **kwargs):
+    # Public FOSSGIS service: at most one request/second per backend process.
+    if url.startswith("https://routing.openstreetmap.de/") or url.startswith("https://router.project-osrm.org/"):
+        global _last_public_routing_request
+        async with _public_routing_lock:
+            await asyncio.sleep(max(0, 1.0 - (monotonic() - _last_public_routing_request)))
+            _last_public_routing_request = monotonic()
+            return await http.get(url, headers={"User-Agent": "BolChaal/1.0 (https://github.com/DEVelooper29/BolChaal)"}, **kwargs)
+    return await http.get(url, **kwargs)
 
 
 EARTH_RADIUS_METERS = 6_371_000
@@ -129,15 +148,19 @@ async def calculate_route(
     landmark_rpc_page_size: int = 1000,
     include_landmark_diagnostics: bool = False,
     osrm_base_url: str = "https://router.project-osrm.org",
+    osrm_walking_base_url: str = DEFAULT_WALKING_OSRM_URL,
+    osrm_cycling_base_url: str = DEFAULT_CYCLING_OSRM_URL,
 ) -> RouteResult:
     start = route_request.start
     destination = route_request.destination
+    base_url = {"car": osrm_base_url, "walking": osrm_walking_base_url, "cycling": osrm_cycling_base_url}[route_request.travel_mode]
+    # OSRM chooses the travel profile via its preprocessed graph, not this URL token.
     url = (
-        f"{osrm_base_url.rstrip('/')}/route/v1/driving/"
+        f"{base_url.rstrip('/')}/route/v1/driving/"
         f"{start.longitude},{start.latitude};{destination.longitude},{destination.latitude}"
     )
     try:
-        response = await http.get(
+        response = await _get_osrm(http,
             url,
             params={"overview": "full", "geometries": "geojson", "steps": "true"},
             timeout=20.0,
@@ -184,6 +207,7 @@ async def calculate_route(
         segment = min(9, max(0, int(landmark.route_progress * 10)))
         progress_segments[segment] += 1
     return RouteResult(
+        travelMode=route_request.travel_mode,
         routeId=str(uuid4()),
         distanceMeters=float(route.get("distance") or 0.0),
         durationSeconds=float(route.get("duration") or 0.0),

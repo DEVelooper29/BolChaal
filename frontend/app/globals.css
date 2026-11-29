@@ -958,3 +958,11 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 .navigation-arrival-title { font-size:20px; font-weight:750; line-height:1.15; letter-spacing:-.025em; }
 .navigation-mobile-end[data-arrived="true"] { color:#176448; background:#e5eee2; }
 @media (max-width:1023px) { .navigation-arrival-title { font-size:20px; } .navigation-arrived .navigation-maneuver-text { color:#e2f0e7; } }
+
+.travel-mode-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:10px 0; }
+.travel-mode-picker button { display:flex; align-items:center; justify-content:center; gap:5px; min-height:40px; border:1px solid #dce7dc; border-radius:10px; font-size:12px; font-weight:650; background:#fff; color:#456355; }
+.travel-mode-picker button[aria-pressed="true"] { background:#e4f2e8; color:#176448; border-color:#8abb9b; }
+.travel-mode-picker button:disabled { opacity:.65; }
+.travel-mode-status { font-size:12px; color:var(--muted); }
+.navigation-reroute-status { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:21; padding:8px 14px; border-radius:999px; background:#173f32; color:white; font-size:12px; font-weight:650; white-space:nowrap; }
+@media(max-width:1023px) { .navigation-reroute-status { top:calc(122px + env(safe-area-inset-top)); } }

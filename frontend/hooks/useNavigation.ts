@@ -21,7 +21,7 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   useEffect(() => {
     providerRef.current?.stop(); providerRef.current = null; startedRef.current = false;
     if (!options.route) return;
-    const provider = mode === 'simulation' ? new MockLocationProvider(options.route) : new GPSLocationProvider();
+    const provider = mode === 'simulation' ? new MockLocationProvider(options.route, { speedMps: options.route.travelMode === 'walking' ? 5 / 3.6 : options.route.travelMode === 'cycling' ? 15 / 3.6 : 30 / 3.6 }) : new GPSLocationProvider();
     providerRef.current = provider;
     const unsubscribe = provider.subscribe(location => { dispatch({ type: 'LOCATION', location }); emitEvent('LOCATION_UPDATED', location); const mock = provider instanceof MockLocationProvider ? provider.getState() : null; if (mock?.status === 'arrived') { startedRef.current = false; dispatch({ type: 'ARRIVE' }); emitEvent('DESTINATION_REACHED', location); } });
     const unsubscribeErrors = provider.subscribeToErrors(error => dispatch({ type: 'ERROR', message: error.message }));

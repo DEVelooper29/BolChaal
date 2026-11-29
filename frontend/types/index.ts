@@ -49,7 +49,9 @@ export type RouteLandmark = {
   routeProgress: number;
   side: 'left' | 'right' | 'near route';
 };
+export type TravelMode = 'car' | 'walking' | 'cycling';
 export type RouteResult = {
+  travelMode?: TravelMode;
   routeId: string;
   distanceMeters: number;
   durationSeconds: number;
@@ -71,7 +73,8 @@ export type RouteResult = {
 };
 
 export type AgentEvent = {
-  event: 'text' | 'choice' | 'location' | 'retry' | 'restore' | 'navigation_start' | 'navigation_update' | 'navigation_stop';
+  event: 'text' | 'choice' | 'location' | 'retry' | 'restore' | 'navigation_start' | 'navigation_update' | 'navigation_stop' | 'travel_mode_change';
+  travelMode?: TravelMode;
   text?: string;
   candidateId?: string;
   choiceSetId?: string;

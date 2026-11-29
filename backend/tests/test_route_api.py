@@ -78,6 +78,8 @@ def route_client(
         max_route_landmarks=max_landmarks,
         landmark_rpc_page_size=page_size,
         osrm_base_url="https://router.test",
+        osrm_walking_base_url="https://router.test/routed-foot",
+        osrm_cycling_base_url="https://router.test/routed-bike",
     )
     return TestClient(app), http
 
@@ -370,3 +372,16 @@ def test_missing_privileged_client_returns_route_with_unavailable_landmarks() ->
     response = client.post("/api/route", json=valid_body())
     assert response.status_code == 200
     assert response.json()["landmarkStatus"] == "unavailable"
+
+
+def test_transport_modes_select_distinct_osrm_graphs():
+    client, http = route_client(FakeResponse(payload=osrm_route()))
+    for mode, prefix in [("car", "https://router.test/"), ("walking", "https://router.test/routed-foot/"), ("cycling", "https://router.test/routed-bike/")]:
+        for endpoint in ("/api/route", "/api/routes"):
+            response = client.post(endpoint, json=valid_body() | {"travelMode": mode})
+            assert response.status_code == 200
+            assert response.json()["travelMode"] == mode
+            assert http.calls[-1]["url"].startswith(prefix + "route/v1/driving/")
+    count = len(http.calls)
+    assert client.post("/api/route", json=valid_body() | {"travelMode": "invalid"}).status_code in (400, 422)
+    assert len(http.calls) == count

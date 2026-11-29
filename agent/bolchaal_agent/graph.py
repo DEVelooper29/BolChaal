@@ -156,6 +156,10 @@ def build_graph(tools, model, saver):
         text = turn.text.strip()
         auto_detect_text = turn.autoDetectLanguage and turn.event == "text"
         normalized = text.casefold().strip(" .!?")
+        if turn.event == "travel_mode_change":
+            if not turn.travelMode or not turn.coordinates or not state.get("destination") or not state.get("route"):
+                return respond("Choose a destination and travel mode first.", "recoverable_failure")
+            return {"next": "travel_mode_change"}
         if turn.event == "navigation_start":
             if not state.get("route"):
                 return respond(await message(state, "Let's create a route first.", "पहले मार्ग बनाते हैं।",
@@ -398,6 +402,36 @@ def build_graph(tools, model, saver):
                                    "ಗುರುತು ಸ್ಥಳಗಳು ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="nearby")
         return await offer(state, [p | {"nearby": [item.model_dump() for item in landmarks.get(p["id"], [])]}
                              for p in choices])
+
+    async def travel_mode_change(state):
+        # Keep the current route and navigation checkpoint state intact until
+        # routing AND landmark enrichment for the replacement have succeeded.
+        turn = Turn.model_validate(state["turn"])
+        destination = state["destination"]
+        origin = turn.coordinates.model_dump()
+        active = bool(state.get("navigation_active"))
+        try:
+            result = await tools.calculate_route(origin, Place.model_validate(destination), turn.travelMode)
+            if result.model_dump().get("travelMode") != turn.travelMode:
+                raise ToolError("/api/routes")
+            enriched = await tools.get_route_landmarks(result)
+            result.landmarks = [
+                landmark for landmark in enriched.landmarks
+                if landmark.id != destination["id"]
+                and landmark.name.casefold().strip() != destination["name"].casefold().strip()
+            ]
+        except ToolError:
+            return respond(await message(state, "Could not change travel mode. Your previous route is unchanged.",
+                "यात्रा का तरीका नहीं बदल सका। पुराना रास्ता वही है।",
+                "ಪ್ರಯಾಣದ ವಿಧಾನ ಬದಲಾಯಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಹಿಂದಿನ ಮಾರ್ಗ ಬದಲಾಗಿಲ್ಲ."), "recoverable_failure")
+        reply = await message(state, "Route updated for your selected travel mode.",
+            "आपके चुने हुए यात्रा के तरीके के लिए रास्ता बदल दिया गया है।",
+            "ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಪ್ರಯಾಣದ ವಿಧಾನಕ್ಕೆ ಮಾರ್ಗವನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.")
+        return respond(reply, "navigation_active" if active else "route_ready",
+            route=result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+            start=origin, navigation_active=active, navigation_distance=0,
+            passed_checkpoint_ids=[], announced_navigation_ids=[], off_route_count=0,
+            landmark_deadline=None, credential_warning="", retry="", last_reply=reply)
 
     async def route(state):
         destination = state["destination"]
@@ -644,7 +678,8 @@ def build_graph(tools, model, saver):
     graph = StateGraph(State)
     for name, node in {"begin": begin, "interpret": interpret, "search": search, "nearby": nearby,
                        "discover": discover, "route": route, "enrich": enrich, "narrate": narrate,
-                       "navigation_start": navigation_start, "navigation_update": navigation_update}.items():
+                       "navigation_start": navigation_start, "navigation_update": navigation_update,
+                       "travel_mode_change": travel_mode_change}.items():
         graph.add_node(name, log_node(name, node))
         graph.add_conditional_edges(name, transition(name))
     graph.add_edge(START, "begin")

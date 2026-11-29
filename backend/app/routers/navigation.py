@@ -12,7 +12,7 @@ from ..services.destinations import (
     normalize_destination_query, search_destinations,
 )
 from ..services.landmarks import cluster_route_landmarks, fetch_route_landmarks
-from ..services.routing import calculate_route, cumulative_geometry_distances, haversine, route_projections
+from ..services.routing import DEFAULT_WALKING_OSRM_URL, DEFAULT_CYCLING_OSRM_URL, calculate_route, cumulative_geometry_distances, haversine, route_projections
 from ..services.navigation_progress import evaluate_navigation_progress
 
 
@@ -74,6 +74,8 @@ async def route(
         landmark_rpc_page_size=settings.landmark_rpc_page_size,
         include_landmark_diagnostics=debug_landmarks,
         osrm_base_url=settings.osrm_base_url,
+        osrm_walking_base_url=getattr(settings, 'osrm_walking_base_url', DEFAULT_WALKING_OSRM_URL),
+        osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL),
     )
     api_log(
         "route",
@@ -223,8 +225,11 @@ async def nearby_landmarks(request: Request, body: NearbyRequest):
 
 @router.post("/routes")
 async def agent_route(request: Request, body: RouteRequest):
+    settings = request.app.state.settings
     result = await calculate_route(body, http=request.app.state.http,
-                                   osrm_base_url=request.app.state.settings.osrm_base_url)
+                                   osrm_base_url=settings.osrm_base_url,
+                                   osrm_walking_base_url=getattr(settings, 'osrm_walking_base_url', DEFAULT_WALKING_OSRM_URL),
+                                   osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL))
     return result.model_dump(by_alias=True, exclude_none=True) | {
         "start": body.start.model_dump(), "destination": body.destination.model_dump(),
     }

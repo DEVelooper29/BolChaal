@@ -72,10 +72,11 @@ class NavigationTools:
         return await self.request(dict[str, list[Landmark]], "POST", "/api/places/nearby-landmarks",
                                   "landmarks", json={"candidateIds": candidate_ids})
 
-    async def calculate_route(self, start: dict, destination: Place):
+    async def calculate_route(self, start: dict, destination: Place, travel_mode: str | None = None):
         return await self.request(Route, "POST", "/api/routes", json={
             "start": start,
             "destination": destination.model_dump(include={"latitude", "longitude"}),
+            **({"travelMode": travel_mode} if travel_mode else {}),
         })
 
     async def get_route_landmarks(self, route: Route):
