@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, type Ref } from 'react';
-import { ArrowUp, AudioLines, Bot, LoaderCircle, Mic, Play, Square, Terminal, Volume2 } from 'lucide-react';
+import { useEffect, useRef, useState, type Ref } from 'react';
+import { ArrowUp, AudioLines, Bot, Keyboard, LoaderCircle, Mic, Play, Square, Terminal, Volume2, X } from 'lucide-react';
 import type { useNavigation } from '@/hooks/useNavigation';
 import type { LocationProviderMode, NavigationState } from '@/lib/navigation/types';
 import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
@@ -15,6 +15,13 @@ type ConversationControls = { value: string; busy: boolean; onChange: (value: st
 
 export default function NavigationView({ mode, state, controls, mapSlotRef, developerDockRef, onClose, voice, conversation }: { mode: LocationProviderMode; state: NavigationState; controls: ReturnType<typeof useNavigation>['controls']; mapSlotRef: Ref<HTMLDivElement>; developerDockRef: Ref<HTMLDivElement>; onClose: () => void; voice: VoiceControls; conversation: ConversationControls }) {
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const keyboardRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (typing) inputRef.current?.focus(); }, [typing]);
+  const closeTyping = () => { setTyping(false); keyboardRef.current?.focus(); };
+  const remainingMinutes = state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—';
+  const remainingDistance = state.activeRoute ? distance(state.remainingDistance) : '—';
   const label = voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak';
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
@@ -22,19 +29,25 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
     <PrototypeBanner/>
     <div className="navigation-map-shell" ref={mapSlotRef}>
       <InstructionBanner step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
-        <div className="navigation-trip"><div><strong>{state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—'}<small> min</small></strong><span>Remaining</span></div><div><strong>{state.activeRoute ? distance(state.remainingDistance) : '—'}</strong><span>Distance</span></div></div>
-        <button className="navigation-end" type="button" onClick={onClose}>End navigation</button>
+        <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> min</small></strong><span>Remaining</span></div><div><strong>{remainingDistance}</strong><span>Distance</span></div></div>
+        <button className="navigation-end navigation-desktop-trip" type="button" onClick={onClose}>End navigation</button>
       </InstructionBanner>
       <div className="navigation-speed app-card" aria-label="Current speed"><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>km/h</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
         {voice.error && <p className="navigation-voice-error" role="alert">{voice.error}</p>}
-        <form className="navigation-conversation app-card" onSubmit={event => { event.preventDefault(); conversation.onSend(); }}>
-          <input aria-label="Ask BolChaal during navigation" value={conversation.value} maxLength={1000} onChange={event => conversation.onChange(event.target.value)} placeholder="Ask something along the way…"/>
+        <form id="navigation-text-composer" className="navigation-conversation app-card" data-expanded={typing} onKeyDown={event => { if (event.key === 'Escape' && typing) closeTyping(); }} onSubmit={event => { event.preventDefault(); if (conversation.busy || !conversation.value.trim()) return; conversation.onSend(); if (typing) closeTyping(); }}>
+          <input ref={inputRef} aria-label="Ask BolChaal during navigation" value={conversation.value} maxLength={1000} onChange={event => conversation.onChange(event.target.value)} placeholder="Ask something along the way…"/>
           <button type="submit" aria-label="Send navigation question" disabled={conversation.busy || !conversation.value.trim()}><ArrowUp size={17}/></button>
+          <button type="button" className="navigation-close-composer" aria-label="Close keyboard input" onClick={closeTyping}><X size={18}/></button>
         </form>
+        <div className="navigation-action-row">
+          <div className="navigation-mobile-trip" aria-label="Remaining journey"><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} remaining</span></div>
+          <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label="Type a navigation question" aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : setTyping(true)}><Keyboard size={20} aria-hidden="true"/></button>
         <button type="button" className="navigation-voice app-card" aria-label={voice.listening ? 'Stop recording' : voice.speaking && !voice.busy ? 'Stop speaking' : 'Start recording'} disabled={voice.busy} onClick={voice.speaking && !voice.listening ? voice.onStopSpeaking : voice.onToggle}>
           <span className="navigation-mic-icon"><VoiceIcon size={19} className={voice.busy ? 'animate-spin' : undefined}/></span><span aria-live="polite">{label}</span><AudioLines size={22} className={voice.listening || voice.speaking ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}/>
         </button>
+          <button type="button" className="navigation-mobile-end" aria-label="End navigation" title="End navigation" onClick={onClose}><X size={21} aria-hidden="true"/></button>
+        </div>
       </div>
     </div>
     {mode === 'simulation' && <DeveloperConsoleDock open={consoleOpen} onOpenChange={setConsoleOpen} subtitle={state.status === 'navigating' ? 'Simulation active' : state.status === 'paused' ? 'Simulation paused' : 'Simulation ready'} mapToolsRef={developerDockRef} diagnostics={<SimulationDiagnostics state={state}/>}><SimulationControls state={state} controls={controls}/></DeveloperConsoleDock>}
