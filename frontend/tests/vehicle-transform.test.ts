@@ -20,6 +20,8 @@ describe('vehicle Mercator transform', () => {
 
     expect(equator.meterScale).toBeCloseTo(2.4981121214570498e-8, 12);
     expect(latitude60.meterScale / equator.meterScale).toBeCloseTo(2, 5);
+    expect(DEFAULT_VEHICLE_TUNING.modelScale).toBe(2.5);
+    expect(equator.modelScale / equator.meterScale).toBeCloseTo(2.5, 10);
   });
 
   it('defaults a missing heading to north and composes the asset yaw correction', () => {

@@ -8,7 +8,7 @@ export type VehicleTuning = {
 };
 
 export const DEFAULT_VEHICLE_TUNING: VehicleTuning = {
-  modelScale: 1,
+  modelScale: 2.5,
   yawDegrees: 90,
   altitudeMeters: 0,
 };
