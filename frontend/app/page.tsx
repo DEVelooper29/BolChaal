@@ -29,7 +29,9 @@ type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'convers
 type SpeechJob = { text: string; locale: string; priority: SpeechPriority; deadline?: number | null };
 
 export default function Home() {
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState('Auto-detect');
+  const [detectedLanguage, setDetectedLanguage] = useState('English');
+  const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -181,7 +183,7 @@ export default function Home() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const speak = useCallback((text: string, replyLanguage = language, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
+  const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
     if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
@@ -204,7 +206,7 @@ export default function Home() {
     speechQueue.current.push(...jobs);
     speechQueue.current.sort((left, right) => ranks[left.priority] - ranks[right.priority]);
     drainSpeech.current();
-  }, [language, languageOptions]);
+  }, [currentLanguage, languageOptions]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
@@ -224,7 +226,14 @@ export default function Home() {
     if (!backgroundUpdate) { setBusy(true); setError(''); }
     const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
     sessionStorage.setItem('bolchaal-session', sessionId);
-    const turn = existing || { ...event, sessionId, turnId: traceId || crypto.randomUUID(), language, coordinates };
+    const turn = existing || {
+      ...event,
+      sessionId,
+      turnId: traceId || crypto.randomUUID(),
+      language: currentLanguage,
+      autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
+      coordinates,
+    };
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
     try {
       const response = await fetch('/agent/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) });
@@ -238,6 +247,7 @@ export default function Home() {
       if (sequence !== requestSequence.current) return null;
       lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
+      if (result.language) setDetectedLanguage(result.language);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
       // A progress response repeats the saved route. Replacing it would make
       // useNavigation recreate and stop the simulation provider every tick.
@@ -273,13 +283,13 @@ export default function Home() {
       setError(message); setStatus(message);
       if (!backgroundUpdate) setRetryTurn(turn);
       if (!backgroundUpdate || lastAgentFailure.current !== message) {
-        speak(message, language, undefined, 'critical');
+        speak(message, currentLanguage, undefined, 'critical');
         lastAgentFailure.current = message;
       }
       clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, speak, exitNavigation, phase]);
+  }, [language, currentLanguage, speak, exitNavigation, phase]);
 
   useEffect(() => {
     let active = true;
@@ -298,7 +308,8 @@ export default function Home() {
           if (preferredLanguage && catalogue.some(item => item.value === preferredLanguage && item.enabled)) {
             return preferredLanguage;
           }
-          return catalogue.some(item => item.value === current && item.enabled) ? current : 'English';
+          return current === 'Auto-detect' || catalogue.some(item => item.value === current && item.enabled)
+            ? current : 'Auto-detect';
         });
       })
       .catch(() => clientError('language_catalog_unavailable'));
@@ -318,8 +329,12 @@ export default function Home() {
     setBusy(true); setError('');
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
-      const selectedLanguage = languageOptions.find(item => item.value === language && item.enabled);
-      const form = new FormData(); form.append('audio', blob, 'bolchaal-recording.webm'); form.append('language', selectedLanguage?.sttCode ?? '');
+      const selectedLanguage = language === 'Auto-detect'
+        ? null
+        : languageOptions.find(item => item.value === language && item.enabled);
+      const form = new FormData();
+      form.append('audio', blob, 'bolchaal-recording.webm');
+      if (selectedLanguage?.sttCode) form.append('language', selectedLanguage.sttCode);
       setStatus('Understanding your voice…');
       const transcription = await fetch('/api/transcribe', { method: 'POST', body: form });
       const transcriptionData = await transcription.json();
@@ -495,7 +510,11 @@ export default function Home() {
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
               <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
             </div>
-            <LanguageMenu value={language} languages={languageOptions} onChange={value => { setLanguage(value); sessionStorage.setItem('bolchaal-language', value); }}/>
+            <LanguageMenu value={language} languages={languageOptions} onChange={value => {
+              setLanguage(value);
+              if (value === 'Auto-detect') sessionStorage.removeItem('bolchaal-language');
+              else sessionStorage.setItem('bolchaal-language', value);
+            }}/>
           </div>
 
           <div className="voice-intro">
