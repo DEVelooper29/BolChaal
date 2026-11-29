@@ -1,4 +1,5 @@
 import type { Coordinates } from '@/types';
+import type { NavigationAvatar } from './navigationAvatars';
 import type { NavigationStatus } from '@/lib/navigation/types';
 import {
   advancePresentationDistance,
@@ -32,17 +33,28 @@ export const DEFAULT_CHASE_TUNING: ChaseTuning = {
   transitionDurationMs: 1400,
 };
 
+export const PEDESTRIAN_CHASE_PITCH = 78;
+export const PEDESTRIAN_CHASE_ZOOM = 20;
+
+// Walking has a closer, more horizontal view; never mutate car/cycle tuning.
+export function chaseTuningForAvatar(tuning: ChaseTuning, avatar: NavigationAvatar): ChaseTuning {
+  return avatar === 'pedestrian' ? { ...tuning, pitch: PEDESTRIAN_CHASE_PITCH, zoom: PEDESTRIAN_CHASE_ZOOM, cameraLookaheadMeters: 0, bearingLookaheadMeters: 6 } : tuning;
+}
+
 // Shared by the native overview-to-chase transition and the frame controller.
-export function chaseCameraTarget(geometry: Coordinates[], cumulativeDistances: number[], distance: number, tuning: ChaseTuning, viewportHeight: number, viewportWidth = Infinity) {
+export function chaseCameraTarget(geometry: Coordinates[], cumulativeDistances: number[], distance: number, tuning: ChaseTuning, viewportHeight: number, viewportWidth = Infinity, avatar: NavigationAvatar = 'car') {
+  tuning = chaseTuningForAvatar(tuning, avatar);
+  const pedestrian = avatar === 'pedestrian';
   const mobile = viewportWidth > 0 && viewportWidth < 1024;
   // On mobile, anchor the actual vehicle rather than an ahead-of-vehicle
   // coordinate. MapLibre places the camera center at the padded viewport center:
   // positive top/left padding moves that point down/right.
-  const center = samplePresentationPose(geometry, cumulativeDistances, distance + (mobile ? 0 : tuning.cameraLookaheadMeters)).coordinate;
+  const center = samplePresentationPose(geometry, cumulativeDistances, distance + (mobile || pedestrian ? 0 : tuning.cameraLookaheadMeters)).coordinate;
   const bearing = samplePresentationPose(geometry, cumulativeDistances, distance + tuning.bearingLookaheadMeters).heading;
   return { center: [center.longitude, center.latitude] as [number, number], bearing, pitch: tuning.pitch, zoom: tuning.zoom,
     padding: mobile
       ? { top: Math.max(0, viewportHeight * 0.50), right: 0, bottom: 0, left: viewportWidth * 0.12 }
+      : pedestrian ? { top: Math.max(0, viewportHeight * 0.46), right: 0, bottom: 0, left: 0 }
       : { top: 0, right: 0, bottom: Math.max(0, viewportHeight * (Math.min(0.9, Math.max(0.5, tuning.screenY)) * 2 - 1)), left: 0 } };
 }
 
@@ -100,6 +112,7 @@ export class NavigationPresentationController {
   private readonly interaction = (event: InteractionEvent) => { if (event.originalEvent) this.explore(); };
   private snapshot: NavigationPresentationSnapshot | null = null;
   private tuning = DEFAULT_CHASE_TUNING;
+  private avatar: NavigationAvatar = 'car';
   private frameId: number | null = null;
   private lastFrameTime = 0;
   private presentationDistance = 0;
@@ -142,8 +155,18 @@ export class NavigationPresentationController {
     }
   }
 
-  updateTuning(tuning: ChaseTuning) {
-    this.tuning = tuning;
+  updateTuning(tuning: ChaseTuning, avatar: NavigationAvatar = 'car') {
+    const profileChanged = (this.avatar === 'pedestrian') !== (avatar === 'pedestrian');
+    const previous = this.tuning;
+    this.avatar = avatar;
+    this.tuning = chaseTuningForAvatar(tuning, avatar);
+    if (profileChanged && this.snapshot?.status === 'navigating' && this.cameraState !== 'exploring' && !this.options.reducedMotion) {
+      this.transitionPitch = this.options.map.getPitch?.() ?? previous.pitch;
+      this.transitionZoom = this.options.map.getZoom?.() ?? previous.zoom;
+      this.transitionStartedAt = this.now();
+      this.setCameraState('transitioning');
+      this.startFrame();
+    }
     if (this.snapshot) this.renderPose(0);
   }
 
@@ -204,7 +227,7 @@ export class NavigationPresentationController {
       this.snapshot.routeLength,
     );
     this.renderPose(elapsed);
-    if (this.presentationDistance < this.snapshot.routeLength || this.cameraState === 'recentering') this.startFrame();
+    if (this.presentationDistance < this.snapshot.routeLength || this.cameraState === 'recentering' || this.cameraState === 'transitioning') this.startFrame();
   };
 
   private renderPose(elapsed: number) {
@@ -225,11 +248,11 @@ export class NavigationPresentationController {
     const snapshot = this.snapshot!;
     const { clientWidth, clientHeight } = this.options.map.getContainer();
     const mobile = clientWidth > 0 && clientWidth < 1024;
-    const target = chaseCameraTarget(snapshot.geometry, snapshot.cumulativeDistances, pose.distance, this.tuning, clientHeight, clientWidth);
+    const target = chaseCameraTarget(snapshot.geometry, snapshot.cumulativeDistances, pose.distance, this.tuning, clientHeight, clientWidth, this.avatar);
     const centerTarget = { coordinate: { longitude: target.center[0], latitude: target.center[1] } };
     const bearingTarget = target.bearing;
     const smoothing = this.cameraState === 'recentering' ? this.tuning.cameraSmoothing * 1.5 : this.tuning.cameraSmoothing;
-    if (mobile || !this.cameraCenter || this.options.reducedMotion) this.cameraCenter = centerTarget.coordinate;
+    if (mobile || this.avatar === 'pedestrian' || !this.cameraCenter || this.options.reducedMotion) this.cameraCenter = centerTarget.coordinate;
     else this.cameraCenter = {
       latitude: dampNumber(this.cameraCenter.latitude, centerTarget.coordinate.latitude, smoothing, elapsed),
       longitude: dampNumber(this.cameraCenter.longitude, centerTarget.coordinate.longitude, smoothing, elapsed),

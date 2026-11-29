@@ -19,7 +19,7 @@ import MapBuildings from './map/MapBuildings';
 import VehicleTuningControls from './map/VehicleTuningControls';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
 import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavigationTransition';
-import { chaseCameraTarget, DEFAULT_CHASE_TUNING, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
+import { chaseCameraTarget, DEFAULT_CHASE_TUNING, PEDESTRIAN_CHASE_PITCH, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
@@ -32,6 +32,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   const mapRef = useRef<MapLibreMap | null>(null);
   const clickHandler = useRef(onMapClick);
   const cameraPhase = useRef<NavigationPhase | undefined>(undefined);
+  const originalMaxPitch = useRef<number | null>(null);
   const overview = useRef<{ center: ReturnType<MapLibreMap['getCenter']>; zoom: number; pitch: number; bearing: number; padding: ReturnType<MapLibreMap['getPadding']>; geometry: Coordinates[] } | null>(null);
   const chaseActive = phase ? phase === 'navigating' : navigating;
   const canFitOverview = phase ? phase === 'home' : navigationStatus !== 'navigating' && navigationStatus !== 'paused';
@@ -131,6 +132,21 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     fitOverview(returningFromNavigation || reduced ? 0 : 600);
   }, [map, ready, canFitOverview, fitOverview]);
 
+  // Lift the map's pitch ceiling only for walking; restore the original
+  // ceiling when the user leaves walking mode or returns to the overview.
+  useEffect(() => {
+    if (!map || !ready) return;
+    const walking = avatar === 'pedestrian' && (phase ? phase === 'entering' || phase === 'navigating' : navigating);
+    if (walking && originalMaxPitch.current === null) {
+      originalMaxPitch.current = map.getMaxPitch();
+      if (originalMaxPitch.current < PEDESTRIAN_CHASE_PITCH) map.setMaxPitch(PEDESTRIAN_CHASE_PITCH);
+    } else if (!walking && originalMaxPitch.current !== null) {
+      const previous = originalMaxPitch.current;
+      originalMaxPitch.current = null;
+      if (map.getMaxPitch() !== previous) map.setMaxPitch(previous);
+    }
+  }, [map, ready, avatar, phase, navigating]);
+
   // Only this effect owns the camera while entering/exiting. The frame
   // controller is installed after entry and destroyed before exit.
   useEffect(() => {
@@ -142,7 +158,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     if (phase === 'entering' && geometry.length && cumulativeDistances.length === geometry.length) {
       map.stop();
       overview.current = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding(), geometry };
-      const target = chaseCameraTarget(geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight?.() || map.getContainer().clientHeight, map.getContainer().clientWidth);
+      const target = chaseCameraTarget(geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight?.() || map.getContainer().clientHeight, map.getContainer().clientWidth, avatar);
       map.easeTo({ ...target, pitch: Math.min(target.pitch, map.getMaxPitch()), zoom: Math.max(map.getMinZoom(), Math.min(target.zoom, map.getMaxZoom())), duration, easing: t => t * t * (3 - 2 * t) });
       setCameraState('transitioning');
     } else if (phase === 'exiting') {
@@ -156,7 +172,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
       map.stop();
       setCameraState('following');
     }
-  }, [map, ready, phase, geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight]);
+  }, [map, ready, phase, geometry, cumulativeDistances, travelledDistance, chaseTuning, getNavigationHeight, avatar]);
 
   useEffect(() => {
     if (!map || !ready || !chaseActive || !geometry.length || cumulativeDistances.length !== geometry.length) return;
@@ -171,6 +187,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
       onDiagnostics: setDiagnostics,
       onCameraStateChange: setCameraState,
     });
+    controller.updateTuning(chaseTuning, avatar);
     presentation.current = controller;
     return () => { controller.destroy(); if (presentation.current === controller) presentation.current = null; };
   }, [map, ready, chaseActive, geometry, cumulativeDistances, phase]);
@@ -180,7 +197,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     presentation.current?.updateSnapshot({ geometry, cumulativeDistances, routeLength: cumulativeDistances.at(-1) ?? 0, authoritativeDistance: travelledDistance, speedMps: currentLocation?.speed ?? 0, multiplier: simulationMultiplier, status: navigationStatus ?? 'navigating' });
   }, [cumulativeDistances, currentLocation?.speed, geometry, chaseActive, navigationStatus, simulationMultiplier, travelledDistance]);
 
-  useEffect(() => { presentation.current?.updateTuning(chaseTuning); }, [chaseTuning, vehicleTuning, chaseActive]);
+  useEffect(() => { presentation.current?.updateTuning(chaseTuning, avatar); }, [chaseTuning, vehicleTuning, chaseActive, avatar]);
 
   useEffect(() => {
     if (!map || !ready) return;

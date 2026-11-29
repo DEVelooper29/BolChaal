@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cumulativeRouteDistances } from '@/lib/navigation/geo';
 import {
   chaseCameraTarget,
+  chaseTuningForAvatar,
   DEFAULT_CHASE_TUNING,
   NavigationPresentationController,
   type NavigationPresentationSnapshot,
@@ -107,6 +108,22 @@ describe('NavigationPresentationController', () => {
     expect((390 + target.padding.left - target.padding.right) / 2 / 390).toBeCloseTo(0.56);
     expect((844 + target.padding.top - target.padding.bottom) / 2 / 844).toBeCloseTo(0.75);
     expect(target.bearing).toBeCloseTo(0);
+  });
+
+  it('uses a closer horizon-facing walking profile without mutating car or cycle tuning', () => {
+    const walking = chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'pedestrian');
+    expect(walking).toMatchObject({ pitch: 78, zoom: 20, cameraLookaheadMeters: 0, bearingLookaheadMeters: 6 });
+    expect(chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'car')).toBe(DEFAULT_CHASE_TUNING);
+    expect(chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'cyclist')).toBe(DEFAULT_CHASE_TUNING);
+    const target = chaseCameraTarget(geometry, cumulativeDistances, 0, DEFAULT_CHASE_TUNING, 844, 390, 'pedestrian');
+    expect(target).toMatchObject({ pitch: 78, zoom: 20, center: [geometry[0].longitude, geometry[0].latitude], padding: { top: 422, bottom: 0 } });
+    const h = harness(true);
+    h.controller.updateSnapshot(snapshot()); h.step(16);
+    h.controller.updateTuning(DEFAULT_CHASE_TUNING, 'pedestrian');
+    expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 78, zoom: 20 });
+    h.controller.updateTuning(DEFAULT_CHASE_TUNING, 'cyclist');
+    expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 70, zoom: 18.5 });
+    h.controller.destroy();
   });
 
   it('hands off directly to following after the shared-element transition', () => {
