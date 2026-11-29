@@ -18,3 +18,23 @@ def test_language_catalog_lists_all_scheduled_languages_and_current_capabilities
     assert planned["enabled"] is False
     assert planned["capabilities"]["speechToText"] == "planned"
     assert planned["capabilities"]["textToSpeech"] == "unverified"
+
+
+def test_language_is_not_selectable_until_every_required_capability_is_ready():
+    from app.languages import is_selectable
+
+    partial = {
+        "speechToText": "available",
+        "intentUnderstanding": "available",
+        "navigationText": "planned",
+        "textToSpeech": "device-dependent",
+    }
+    complete = {
+        "speechToText": "available",
+        "intentUnderstanding": "available",
+        "navigationText": "available",
+        "textToSpeech": "device-dependent",
+    }
+
+    assert is_selectable(partial) is False
+    assert is_selectable(complete) is True
