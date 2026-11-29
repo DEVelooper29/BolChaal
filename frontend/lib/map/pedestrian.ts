@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import type { VehicleTuning } from './vehicleTransform';
 
 // Pedestrian geometry faces +X. The car GLB uses the opposite convention.
-// Give the smaller human silhouette its own presentation multiplier.
-export const PEDESTRIAN_SCALE_MULTIPLIER = 2.4;
+// Human geometry is authored in meters; render it at its native 1× scale,
+// independently of the larger car/cycle presentation tuning.
+export const PEDESTRIAN_MODEL_SCALE = 1;
 export function pedestrianTuning(tuning: VehicleTuning): VehicleTuning {
-  return { ...tuning, modelScale: tuning.modelScale * PEDESTRIAN_SCALE_MULTIPLIER, yawDegrees: tuning.yawDegrees + 180 };
+  return { ...tuning, modelScale: PEDESTRIAN_MODEL_SCALE, yawDegrees: tuning.yawDegrees + 180 };
 }
 const CYCLE_METERS = 1.25;
 const UPPER = .43;

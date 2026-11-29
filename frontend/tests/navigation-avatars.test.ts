@@ -9,6 +9,7 @@ describe('navigation avatars', () => {
   it('preserves car tuning and corrects procedural model heading', () => {
     const tuning={modelScale:2.5,yawDegrees:90,altitudeMeters:0};
     expect(avatarTuning('car',tuning)).toEqual(tuning);
+    expect(avatarTuning('pedestrian',tuning)).toEqual({...tuning,modelScale:1,yawDegrees:270});
     expect(avatarTuning('sports-car',tuning)).toEqual({...tuning,yawDegrees:270});
     expect(avatarTuning('cyclist',tuning).modelScale).toBeCloseTo(5.25);
   });

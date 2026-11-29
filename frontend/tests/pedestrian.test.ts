@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createPedestrian, pedestrianTuning, walkingFoot, walkingPhase } from '@/lib/map/pedestrian';
 
 describe('distance-driven pedestrian gait', () => {
-  it('enlarges only the pedestrian and corrects the reversed heading', () => {
+  it('uses native 1× pedestrian scale independently of car scale and preserves heading correction', () => {
     const car = { modelScale: 2.5, yawDegrees: 90, altitudeMeters: 0 };
-    expect(pedestrianTuning(car)).toEqual({ modelScale: 6, yawDegrees: 270, altitudeMeters: 0 });
+    expect(pedestrianTuning(car)).toEqual({ modelScale: 1, yawDegrees: 270, altitudeMeters: 0 });
+    expect(pedestrianTuning({ ...car, modelScale: .4 }).modelScale).toBe(1);
     expect(car.modelScale).toBe(2.5);
   });
   it('keeps a planted foot fixed relative to the ground during stance', () => {
