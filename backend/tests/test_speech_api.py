@@ -93,6 +93,17 @@ def test_successful_transcription_passes_language_and_named_file(
     assert "private transcript" not in caplog.text
 
 
+def test_invalid_groq_credentials_identified(monkeypatch) -> None:
+    class Unauthorized(Exception):
+        status_code = 401
+
+    client, _ = make_client(monkeypatch, Unauthorized('private authentication details'))
+    response = client.post('/api/transcribe', files={'audio': ('voice.webm', b'audio', 'audio/webm')})
+    assert response.status_code == 502
+    assert 'GROQ_API_KEY' in response.json()['error']
+    assert 'private authentication details' not in response.text
+
+
 def test_transcription_provider_failure_returns_gateway_error(monkeypatch) -> None:
     client, _ = make_client(monkeypatch, RuntimeError("provider unavailable"))
 
