@@ -29,3 +29,20 @@ export function selectLandmarksForMap(
     .sort((a, b) => b.distanceAlongRoute - a.distanceAlongRoute);
   return [...upcoming, ...recentlyPassed].slice(0, maxMarkers);
 }
+
+/** Route progress is monotonic for landmark completion, even if a GPS fix jitters backwards. */
+export function advanceLandmarkProgress(
+  landmarks: RouteLandmark[],
+  previousDistance: number,
+  travelledDistance: number,
+  passedIds: ReadonlySet<string>,
+): { distance: number; crossed: RouteLandmark[] } {
+  const distance = Number.isFinite(travelledDistance) ? Math.max(previousDistance, travelledDistance) : previousDistance;
+  if (distance <= previousDistance) return { distance, crossed: [] };
+  const crossed = landmarks.filter(landmark =>
+    !passedIds.has(landmark.id) &&
+    landmark.distanceAlongRoute >= previousDistance &&
+    landmark.distanceAlongRoute <= distance
+  ).sort((a, b) => a.distanceAlongRoute - b.distanceAlongRoute);
+  return { distance, crossed };
+}
