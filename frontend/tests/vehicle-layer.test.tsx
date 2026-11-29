@@ -48,6 +48,17 @@ describe('VehicleLayer React lifecycle', () => {
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ longitude: 77.62 }), 10, DEFAULT_VEHICLE_TUNING);
   });
 
+  it('keeps the same Three.js layer when changing visibility across screens', () => {
+    const map = fakeMap();
+    const props = { map: map as never, ready: true, location: firstLocation, tuning: DEFAULT_VEHICLE_TUNING, onStatusChange: () => {} };
+    const view = render(<VehicleLayer {...props} visible={false} />);
+    const first = map.getLayer('bolchaal-3d-vehicle');
+    view.rerender(<VehicleLayer {...props} visible />);
+    view.rerender(<VehicleLayer {...props} visible={false} />);
+    expect(map.getLayer('bolchaal-3d-vehicle')).toBe(first);
+    expect(map.addLayer).toHaveBeenCalledOnce();
+  });
+
   it('recreates the layer after a style load and removes it on unmount', () => {
     const map = fakeMap();
     const view = render(<VehicleLayer map={map as never} ready location={firstLocation} tuning={DEFAULT_VEHICLE_TUNING} onStatusChange={() => {}} />);

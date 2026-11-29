@@ -13,6 +13,7 @@ vi.mock('maplibre-gl', () => {
     canvas = document.createElement('canvas');
     constructor() { handlers.clear(); lifecycle.push('map'); }
     on(name: string, handler: Handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); }
+    off(name: string, handler: Handler) { handlers.set(name, (handlers.get(name) ?? []).filter(item => item !== handler)); }
     addControl() {}
     remove() { this.layers.forEach(layer => layer.onRemove?.()); this.layers.clear(); }
     getSource(name: string) { return this.sources.get(name); }
@@ -23,8 +24,18 @@ vi.mock('maplibre-gl', () => {
     triggerRepaint() {}
     addLayer(layer: { id: string; onAdd?: (map: FakeMap, gl: WebGL2RenderingContext) => void }) { this.layers.set(layer.id, layer); layer.onAdd?.(this, {} as WebGL2RenderingContext); }
     removeLayer(name: string) { const layer = this.layers.get(name); this.layers.delete(name); layer?.onRemove?.(); }
-    easeTo() {}
-    fitBounds() {}
+    easeTo() { lifecycle.push('ease'); }
+    fitBounds() { lifecycle.push('fit'); }
+    stop() { lifecycle.push('stop'); }
+    getCenter() { return { lng: 77.61, lat: 12.93 }; }
+    getZoom() { return 16; }
+    getPitch() { return 45; }
+    getBearing() { return 0; }
+    getPadding() { return { top: 0, right: 0, bottom: 0, left: 0 }; }
+    getMinZoom() { return 0; }
+    getMaxZoom() { return 22; }
+    getMaxPitch() { return 85; }
+    getContainer() { return { clientHeight: 500 }; }
   }
   class FakeMarker {
     constructor(options?: { element?: HTMLElement }) { if (options?.element?.ariaLabel) markerLabels.push(options.element.ariaLabel); }
@@ -59,12 +70,22 @@ describe('MapView loading errors', () => {
   });
 
   it('keeps the same MapLibre instance through screen prop changes', () => {
-    const { rerender } = render(<MapView start={null} destination={null} geometry={[]} phase="home" />);
-    rerender(<MapView start={null} destination={null} geometry={[]} phase="entering" navigating />);
-    rerender(<MapView start={null} destination={null} geometry={[]} phase="navigating" navigating />);
-    rerender(<MapView start={null} destination={null} geometry={[]} phase="exiting" navigating />);
-    rerender(<MapView start={null} destination={null} geometry={[]} phase="home" />);
-    expect(lifecycle.filter(event => event === 'map')).toHaveLength(1);
+    const geometry = [{ latitude: 12.93, longitude: 77.61 }, { latitude: 12.931, longitude: 77.61 }];
+    const cumulativeDistances = [0, 111];
+    const props = { start: geometry[0], destination: geometry[1], geometry, cumulativeDistances };
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender, unmount } = render(<MapView {...props} phase="home" />);
+    try {
+      act(() => handlers.get('load')?.forEach(handler => handler({})));
+      rerender(<MapView {...props} phase="entering" navigating />);
+      expect(lifecycle.filter(event => event === 'ease')).toHaveLength(1);
+      expect(lifecycle.filter(event => event === 'fit')).toHaveLength(1);
+      rerender(<MapView {...props} phase="exiting" navigating />);
+      rerender(<MapView {...props} phase="home" />);
+      expect(lifecycle.filter(event => event === 'map')).toHaveLength(1);
+      expect(lifecycle.filter(event => event === 'ease')).toHaveLength(2);
+      expect(lifecycle.filter(event => event === 'fit')).toHaveLength(1);
+    } finally { unmount(); warning.mockRestore(); }
   });
 
   it('configures the MapLibre worker before constructing the map', () => {

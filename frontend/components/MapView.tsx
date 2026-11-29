@@ -34,6 +34,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   const cameraPhase = useRef<NavigationPhase | undefined>(undefined);
   const overview = useRef<{ center: ReturnType<MapLibreMap['getCenter']>; zoom: number; pitch: number; bearing: number; padding: ReturnType<MapLibreMap['getPadding']>; geometry: Coordinates[] } | null>(null);
   const chaseActive = phase ? phase === 'navigating' : navigating;
+  const canFitOverview = phase ? phase === 'home' : navigationStatus !== 'navigating' && navigationStatus !== 'paused';
   const vehicleHandle = useRef<VehiclePresentationHandle | null>(null);
   const presentation = useRef<NavigationPresentationController | null>(null);
   const vehicleTuningRef = useRef<VehicleTuning>(DEFAULT_VEHICLE_TUNING);
@@ -82,7 +83,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   useEffect(() => { onReadyChange?.(ready); }, [ready, onReadyChange]);
 
   useEffect(() => {
-    if (!map || !ready || (phase && phase !== 'home') || navigationStatus === 'navigating' || navigationStatus === 'paused' || !points.length) return;
+    if (!map || !ready || !canFitOverview || !points.length) return;
     if (overview.current) {
       const sameRoute = overview.current.geometry === geometry;
       overview.current = null;
@@ -91,7 +92,7 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     if (points.length === 1) { map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration: 500 }); return; }
     const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
     map.fitBounds(bounds, { padding: 36, maxZoom: 17, duration: 600 });
-  }, [map, navigationStatus, points, ready, phase, geometry]);
+  }, [map, canFitOverview, points, ready, geometry]);
 
   // Only this effect owns the camera while entering/exiting. The frame
   // controller is installed after entry and destroyed before exit.

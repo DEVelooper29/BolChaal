@@ -7,13 +7,14 @@ import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/typ
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import HomeSidebar from '@/components/home/HomeSidebar';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
+import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
 import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
 import { samplePresentationPose } from '@/lib/navigation/presentation';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
-const NavigationView = dynamic(() => import('@/components/navigation/NavigationView'), { ssr: false });
+
 const EMPTY_GEOMETRY: Coordinates[] = [];
 const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
@@ -63,6 +64,8 @@ export default function Home() {
   useEffect(() => {
     if (phase === 'home' && mapReady && route && pendingVoiceStart) {
       setPendingVoiceStart(false);
+      lastNavigationUpdate.current = 0;
+      pendingNavigationLocation.current = null;
       enterNavigation('gps');
     }
   }, [phase, mapReady, route, pendingVoiceStart, enterNavigation]);
@@ -119,12 +122,12 @@ export default function Home() {
       // A progress response repeats the saved route. Replacing it would make
       // useNavigation recreate and stop the simulation provider every tick.
       if (!backgroundUpdate) {
-        setDestination(result.destination);
-        setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route);
+        setDestination(previous => result.destination ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
+        setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
         if (result.start) setStart(result.start);
       }
       if (result.reply) { setStatus(result.reply); if (event.event !== 'restore') speak(result.reply, result.language); }
-      if (result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
+      if (phase === 'home' && result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
       if (result.status === 'arrived') {
         setStatus(result.reply || `You have reached ${result.destination?.name ?? 'your destination'}.`);
         pendingNavigationLocation.current = null;
@@ -139,7 +142,7 @@ export default function Home() {
       setError(message); setStatus(message); setRetryTurn(turn); clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, speak, exitNavigation]);
+  }, [language, speak, exitNavigation, phase]);
 
   const restore = useRef(submit);
   useEffect(() => {
@@ -244,6 +247,7 @@ export default function Home() {
   }, [submit]);
 
   const onNavigationEvent = useCallback((event: NavigationEvent) => {
+    if (navigationMode === 'simulation' && destination?.id === 'simulation-destination') return;
     if (event.type === 'NAVIGATION_STOPPED') {
       pendingNavigationLocation.current = null;
       void (async () => {
@@ -259,7 +263,7 @@ export default function Home() {
     if (event.type !== 'DESTINATION_REACHED' && now - lastNavigationUpdate.current < interval) return;
     lastNavigationUpdate.current = now;
     queueNavigationUpdate(event.location);
-  }, [navigationMode, queueNavigationUpdate, submit]);
+  }, [navigationMode, destination?.id, queueNavigationUpdate, submit]);
 
   const navigationRoute = navigationMode ? route : null;
   const { state: navState, controls } = useNavigation({ route: navigationRoute, mode: navigationMode ?? undefined, onEvent: onNavigationEvent });
