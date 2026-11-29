@@ -2,11 +2,13 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, ChevronDown, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
+import OnboardingTour from '@/components/home/OnboardingTour';
+import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
@@ -30,6 +32,8 @@ export default function Home() {
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
+  const [demoLocation, setDemoLocation] = useState(false);
+  const [tourReplay, setTourReplay] = useState(0);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [spoken, setSpoken] = useState(false);
@@ -115,9 +119,9 @@ export default function Home() {
       setPendingVoiceStart(false);
       lastNavigationUpdate.current = 0;
       pendingNavigationLocation.current = null;
-      enterNavigation('gps');
+      enterNavigation(demoLocation ? 'simulation' : 'gps');
     }
-  }, [phase, mapReady, route, pendingVoiceStart, enterNavigation]);
+  }, [phase, mapReady, route, pendingVoiceStart, enterNavigation, demoLocation]);
   useEffect(() => {
     if (phase === 'home') return;
     const previous = document.body.style.overflow;
@@ -145,7 +149,7 @@ export default function Home() {
     if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
     clientLog('geolocation_started');
     navigator.geolocation.getCurrentPosition(
-      p => { const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude }; clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) }); setStart(coords); resolve(coords); },
+      p => { const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude }; clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) }); setStart(coords); setDemoLocation(false); sessionStorage.removeItem('bolchaal-demo-location'); resolve(coords); },
       e => { clientError('geolocation_failed', { code: e.code }); reject(new Error(e.code === 1 ? 'Please allow location access to start navigation.' : 'Could not get your location. Try again in an open area.')); },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
     );
@@ -197,7 +201,9 @@ export default function Home() {
   useEffect(() => {
     const preferredLanguage = sessionStorage.getItem('bolchaal-language');
     if (preferredLanguage && preferredLanguage in languageCodes) setLanguage(preferredLanguage);
-    if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' });
+    const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
+    if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
+    if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
   }, []);
 
   const processAudio = useCallback(async (blob: Blob) => {
@@ -244,12 +250,26 @@ export default function Home() {
   const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus('Processing your voice…'); };
 
   const requestLocation = async () => {
-    try { setStatus('Getting your current location…'); const coordinates = await getLocation(); if (needsLocation) await submit({ event: 'location' }, coordinates); else setStatus('Your location is ready. Tell me your destination.'); }
+    try { setError(''); setStatus('Getting your current location…'); const coordinates = await getLocation(); if (needsLocation) await submit({ event: 'location' }, coordinates); else { if (route) { setRoute(null); setDestination(null); } setStatus('Your location is ready. Tell me your destination.'); } }
     catch (e) { const m = e instanceof Error ? e.message : 'Location unavailable.'; setError(m); setStatus(m); }
   };
 
+  const useDemoLocation = async () => {
+    if (busy || listening || sending.current) return;
+    setError('');
+    setDemoLocation(true);
+    sessionStorage.setItem('bolchaal-demo-location', 'true');
+    setStart(SIDDAPURA_DEMO_LOCATION);
+    if (needsLocation) await submit({ event: 'location' }, SIDDAPURA_DEMO_LOCATION);
+    else {
+      setRoute(null); setDestination(null);
+      setStatus('Siddapura demo location is ready. Tell me where you want to go.');
+    }
+  };
+  const useExample = (text: string) => { setTranscript(text); document.getElementById('heard-input')?.focus(); };
   const simulationEnabled = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_ENABLE_SIMULATION === 'true';
   const acceptSimulationRoute = (simulationRoute: RouteResult, source: Coordinates, target: Coordinates) => {
+    setDemoLocation(false); sessionStorage.removeItem('bolchaal-demo-location');
     setStart(source);
     setDestination({ id: 'simulation-destination', name: 'Simulation destination', ...target, source: 'bolchaal' });
     setRoute(simulationRoute);
@@ -258,6 +278,7 @@ export default function Home() {
 
   const beginNavigation = async (mode: LocationProviderMode) => {
     if (startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
+    if (demoLocation) mode = 'simulation';
     startPending.current = true;
     lastNavigationUpdate.current = 0;
     pendingNavigationLocation.current = null;
@@ -338,7 +359,8 @@ export default function Home() {
           <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
         </div>
         <div className="home-header-actions">
-          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>Bengaluru</span></span>
+          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : 'Bengaluru'}</span></span>
+          <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
           {simulationEnabled && <button type="button" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
           </button>}
@@ -349,6 +371,7 @@ export default function Home() {
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
       <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
         <div className="voice-pane-body">
+          <div data-tour="speak">
           <div className="voice-pane-header">
             <div className="voice-pane-identity">
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
@@ -375,17 +398,24 @@ export default function Home() {
               <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
             </div>
             <div className="voice-hero-label" aria-live="polite">{listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : 'Tap to speak'}</div>
-            <p className="voice-hero-example">“Take me to Nexus Whitefield”</p>
+            <p className="voice-hero-example">“{DEMO_DESTINATION_EXAMPLE}”</p>
           </div>
 
-          <form className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
+          </div>
+          <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
             <Keyboard size={17} aria-hidden="true"/>
             <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} placeholder="Or type a destination…"/>
             <button type="submit" aria-label="Send request" title="Send request" disabled={busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
           </form>
+          <div data-tour="location">
           <div className="voice-quick-actions">
             <button type="button" onClick={requestLocation} disabled={busy || listening}><LocateFixed size={16} aria-hidden="true"/>{needsLocation ? 'Share location' : 'My location'}</button>
             <button type="button" onClick={() => { window.speechSynthesis?.cancel(); setSpoken(false); }}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
+          </div>
+          <div className="demo-location-notice" data-selected={demoLocation}>
+            <MapPin size={17} aria-hidden="true"/><div><strong>{demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura'}</strong><p>{demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.'}</p></div>
+            <button type="button" disabled={busy || listening || demoLocation} onClick={() => void useDemoLocation()}>{demoLocation ? 'Set ✓' : 'Use Siddapura'}</button>
+          </div>
           </div>
           <div className="voice-assistant">
             <Sparkles size={17} className="voice-assistant-icon" aria-hidden="true"/>
@@ -407,13 +437,18 @@ export default function Home() {
               <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
               <div><b>{formatDistance(route.distanceMeters)}</b><span>Estimated journey</span></div>
             </div>
-            <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>Start navigation<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
-            {simulationEnabled && <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            <div data-tour="start">
+            <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
+            {simulationEnabled && !demoLocation && <button type="button" disabled={busy || listening || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            </div>
+            <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
               <summary><Route size={16} aria-hidden="true"/><span>Route landmarks</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
               <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{i + 1}</span>{l.name}</li>)}</ol>
             </details>}
+            {route.landmarks.length === 0 && <p className="voice-route-attribution">No reference landmarks available for this route.</p>}
             <p className="voice-route-attribution">{route.attribution}</p>
+            </div>
           </section>}
         </div>
       </section>
@@ -442,5 +477,6 @@ export default function Home() {
     <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: () => { window.speechSynthesis?.cancel(); setSpoken(false); } }}/>
   </main>}
+  <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   </div>;
 }
