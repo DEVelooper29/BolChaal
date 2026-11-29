@@ -94,13 +94,13 @@ describe('NavigationPresentationController', () => {
 
   it('hands off directly to following after the shared-element transition', () => {
     const h = harness();
-    let frame: FrameRequestCallback | undefined;
+    const frames: FrameRequestCallback[] = [];
     const controller = new NavigationPresentationController({
       map: h.map, setVehiclePose: () => {}, initialFollowing: true,
-      requestFrame: callback => { frame = callback; return 1; }, cancelFrame: () => {}, now: () => 0,
+      requestFrame: callback => { frames.push(callback); return 1; }, cancelFrame: () => {}, now: () => 0,
     });
     controller.updateSnapshot(snapshot({ speedMps: 0 }));
-    frame?.(16);
+    frames[0]?.(16);
     expect(controller.getCameraState()).toBe('following');
     expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 70, zoom: 18.5 });
     controller.destroy();
