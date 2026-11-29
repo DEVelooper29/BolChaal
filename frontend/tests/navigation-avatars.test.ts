@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarTuning, simulationAvatar, createCyclist, createSportsCar, wheelAngle, crankAngle } from '@/lib/map/navigationAvatars';
+import { avatarRenderTuning, avatarTuning, simulationAvatar, createCyclist, createSportsCar, wheelAngle, crankAngle } from '@/lib/map/navigationAvatars';
 
 describe('navigation avatars', () => {
   it('maps the four simulation presets to their respective models', () => {
@@ -9,9 +9,19 @@ describe('navigation avatars', () => {
   it('preserves car tuning and corrects procedural model heading', () => {
     const tuning={modelScale:2.5,yawDegrees:90,altitudeMeters:0};
     expect(avatarTuning('car',tuning)).toEqual(tuning);
-    expect(avatarTuning('pedestrian',tuning)).toEqual({...tuning,modelScale:1,yawDegrees:270});
+    expect(avatarTuning('pedestrian',tuning)).toEqual({...tuning,modelScale:6,yawDegrees:270});
     expect(avatarTuning('sports-car',tuning)).toEqual({...tuning,yawDegrees:270});
     expect(avatarTuning('cyclist',tuning).modelScale).toBeCloseTo(5.25);
+  });
+  it('scales only the visible pedestrian to 65 percent of its original size', () => {
+    const tuning={modelScale:2.5,yawDegrees:90,altitudeMeters:0};
+    const rendered=avatarRenderTuning('pedestrian',tuning);
+    expect(rendered.modelScale).toBeCloseTo(3.9);
+    expect(rendered.yawDegrees).toBe(270);
+    expect(avatarTuning('pedestrian',tuning).modelScale).toBe(6);
+    for (const avatar of ['car','cyclist','sports-car'] as const) {
+      expect(avatarRenderTuning(avatar,tuning)).toEqual(avatarTuning(avatar,tuning));
+    }
   });
   it('rotates wheels proportionally to rendered distance and radius', () => {
     expect(wheelAngle(.34*2, .34, 2)).toBeCloseTo(-1);

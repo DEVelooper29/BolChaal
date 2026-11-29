@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { VehicleTuning } from './vehicleTransform';
-import { pedestrianTuning } from './pedestrian';
+import { PEDESTRIAN_DISPLAY_SCALE, pedestrianTuning } from './pedestrian';
 
 export type NavigationAvatar = 'car' | 'pedestrian' | 'cyclist' | 'sports-car';
 
@@ -17,6 +17,13 @@ export function avatarTuning(avatar: NavigationAvatar, tuning: VehicleTuning): V
   if (avatar === 'cyclist') return { ...tuning, modelScale: tuning.modelScale * 2.1, yawDegrees: tuning.yawDegrees + 180 };
   if (avatar === 'sports-car') return { ...tuning, yawDegrees: tuning.yawDegrees + 180 };
   return tuning;
+}
+
+// Presentation-only scale: preserve the original avatar tuning and coordinates.
+// Use the rendered scale for gait as well, to keep feet planted on the road.
+export function avatarRenderTuning(avatar: NavigationAvatar, tuning: VehicleTuning): VehicleTuning {
+  const base = avatarTuning(avatar, tuning);
+  return avatar === 'pedestrian' ? { ...base, modelScale: base.modelScale * PEDESTRIAN_DISPLAY_SCALE } : base;
 }
 
 // All procedural models face +X, with Y up and Z across the road.
