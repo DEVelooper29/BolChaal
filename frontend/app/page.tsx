@@ -68,6 +68,7 @@ export default function Home() {
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [homeDeveloperDock, setHomeDeveloperDock] = useState<HTMLDivElement | null>(null);
   const lastNavigationUpdate = useRef(0);
+  const lastAgentFailure = useRef('');
   const pendingNavigationLocation = useRef<NonNullable<NavigationEvent['location']> | null>(null);
   const navigationPumpRunning = useRef(false);
   const mapPickerRef = useRef<((point: Coordinates) => void) | null>(null);
@@ -231,10 +232,11 @@ export default function Home() {
         const body = await response.json().catch(() => null);
         const detail = body?.error || body?.detail;
         throw new Error(typeof detail === 'string' && detail.startsWith('API credentials for ')
-          ? detail : 'The navigation assistant is unavailable. Try again.');
+          ? detail : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.');
       }
       const result: AgentResponse = await response.json();
       if (sequence !== requestSequence.current) return null;
+      lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
       // A progress response repeats the saved route. Replacing it would make
@@ -266,10 +268,13 @@ export default function Home() {
       return result;
     } catch (cause) {
       if (sequence !== requestSequence.current) return null;
-      const message = cause instanceof Error ? cause.message : 'The request failed.';
-      if (!backgroundUpdate) {
-        setError(message); setStatus(message); setRetryTurn(turn);
+      const message = cause instanceof Error && cause.message.startsWith('API credentials for ')
+        ? cause.message : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.';
+      setError(message); setStatus(message);
+      if (!backgroundUpdate) setRetryTurn(turn);
+      if (!backgroundUpdate || lastAgentFailure.current !== message) {
         speak(message, language, undefined, 'critical');
+        lastAgentFailure.current = message;
       }
       clientError('agent_failed', { trace: turn.turnId });
       return null;
