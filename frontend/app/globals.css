@@ -703,3 +703,24 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
 .tour-developer b { display:block; font-size:12px; }
 .tour-developer small { display:block; color:#5d7263; font-size:11px; line-height:1.45; margin-top:2px; }
 .tour-developer > button { display:flex; align-items:center; justify-content:center; gap:7px; padding:9px; border-radius:9px; background:#176448; color:#fff; font-size:12px; font-weight:650; }
+
+/* Native-script conversation language picker. */
+.language-menu { z-index: 12; }
+.language-trigger { display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 10px; min-height:32px; border:1px solid #d5e4d5; border-radius:999px; background:#eaf1e8; color:#285c42; font-size:11px; font-weight:700; white-space:nowrap; cursor:pointer; }
+.language-trigger > svg { flex:none; }
+.language-trigger .language-chevron { color:#47705b; transition:transform .18s ease; }
+.language-trigger[aria-expanded="true"] .language-chevron { transform:rotate(180deg); }
+.language-trigger[aria-expanded="true"],.language-trigger:hover { background:#deecdf; border-color:#b9d4c1; }
+.language-options { position:absolute; top:calc(100% + 8px); right:0; width:184px; padding:5px; border:1px solid #d8e5d8; border-radius:14px; background:#fcfefa; box-shadow:0 12px 35px #163d3026,0 3px 9px #163d3012; animation:language-menu-in .16s ease-out both; }
+.language-menu-caption { padding:7px 9px 5px; font-size:9px; color:#728779; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.language-options button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:38px; text-align:left; padding:8px 10px; border-radius:9px; color:#214b37; }
+.language-options button:hover,.language-options button:focus-visible { background:#edf4eb; outline:none; }
+.language-options button[aria-checked="true"] { background:#e3f0e4; color:#176448; }
+.language-option-copy { display:flex; flex-direction:column; gap:1px; }
+.language-option-copy strong { font-size:13px; line-height:1.4; font-weight:650; }
+.language-option-copy small { font-size:10px; color:#718478; }
+.language-menu [lang="hi"] { font-family:"Noto Sans Devanagari","Nirmala UI",Mangal,sans-serif; }
+.language-menu [lang="kn"] { font-family:"Noto Sans Kannada","Nirmala UI",Tunga,sans-serif; }
+.language-trigger:focus-visible { outline:2px solid #39845c; outline-offset:2px; }
+@keyframes language-menu-in { from { opacity:0; transform:translateY(-4px) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
+@media(prefers-reduced-motion:reduce) { .language-options { animation:none; } .language-trigger .language-chevron { transition:none; } }
