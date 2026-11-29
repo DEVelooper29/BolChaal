@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .errors import register_error_handlers
 from .logging import api_error, api_log, configure_file_logging, request_id
 from .routers.language import router as language_router
+from .routers.languages import router as languages_router
 from .routers.navigation import router as navigation_router
 from .routers.speech import router as speech_router
 from .settings import get_settings
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
 
     register_error_handlers(application)
     application.include_router(language_router)
+    application.include_router(languages_router)
     application.include_router(navigation_router)
     application.include_router(speech_router)
 
