@@ -17,7 +17,7 @@ describe('first visit guide',()=>{
     const {rerender}=render(<OnboardingTour {...props}/>);
     click('Get started');click('Use Siddapura location');
     expect(onDemoLocation).toHaveBeenCalledOnce();
-    expect(SIDDAPURA_DEMO_LOCATION).toEqual({latitude:12.93315,longitude:77.71495});
+    expect(SIDDAPURA_DEMO_LOCATION).toEqual({latitude:12.954469183140535,longitude:77.73316211946458});
     click('Next');
     expect(screen.getByText('“'+DEMO_DESTINATION_EXAMPLE+'”')).toBeTruthy();
     click('Next');click(DEMO_DESTINATION_EXAMPLE);
