@@ -148,6 +148,9 @@ def test_auto_detection_does_not_force_a_language_hint(monkeypatch) -> None:
 
 
 def test_multilingual_tts_reports_unconfigured_without_bhashini_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("BHASHINI_USER_ID", "")
+    monkeypatch.setenv("BHASHINI_ULCA_API_KEY", "")
+    monkeypatch.setenv("BHASHINI_INFERENCE_API_KEY", "")
     client, _ = make_client(monkeypatch)
 
     status = client.get("/api/speech/tts-status")
