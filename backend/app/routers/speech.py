@@ -1,6 +1,11 @@
 import time
+from typing import Literal
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile, Response
+from pydantic import BaseModel, Field
+
+from ..bhashini import BhashiniError, is_configured as bhashini_is_configured, synthesize as bhashini_synthesize
+from ..languages import language_catalog
 
 from ..errors import ApiError
 from ..languages import is_enabled_speech_code
@@ -76,3 +81,52 @@ async def transcribe(
     )
     return {"text": text}
 
+
+
+
+class SynthesisRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    language: str = Field(min_length=2, max_length=10)
+    gender: Literal["male", "female"] = "female"
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+@router.get("/speech/tts-status")
+async def tts_status() -> dict[str, object]:
+    """Expose provider availability, never provider credentials."""
+    configured = bhashini_is_configured(get_settings())
+    return {"configured": configured, "provider": "bhashini" if configured else None}
+
+
+@router.post("/synthesize")
+async def synthesize_speech(request: Request, payload: SynthesisRequest) -> Response:
+    settings = get_settings()
+    if not bhashini_is_configured(settings):
+        raise ApiError(503, "Multilingual speech synthesis is not configured.")
+
+    language = next(
+        (item for item in language_catalog() if item["code"] == payload.language),
+        None,
+    )
+    if language is None:
+        raise ApiError(400, "Unsupported speech language.")
+
+    try:
+        audio = await bhashini_synthesize(
+            request.app.state.http,
+            settings,
+            text=payload.text,
+            language_code=payload.language,
+            gender=payload.gender,
+            speed=payload.speed,
+        )
+    except BhashiniError as exc:
+        api_error("synthesize", "bhashini_failed", language=payload.language, reason=str(exc))
+        raise ApiError(502, "Speech synthesis is unavailable for the selected language.") from exc
+
+    api_log("synthesize", "completed", language=payload.language, audio_bytes=len(audio))
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
+    )
