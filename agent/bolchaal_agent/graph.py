@@ -38,6 +38,7 @@ class State(TypedDict, total=False):
     speech_segments: list[str]
     navigation_event: str
     landmark_deadline: float | None
+    credential_warning: str
 
 
 def build_graph(tools, model, saver):
@@ -248,7 +249,7 @@ def build_graph(tools, model, saver):
             return respond(str(exc), "recoverable_failure", retry="")
         cleared = {"pending_text": ""}
         if intent is None:
-            return respond(message(state, "I couldn't interpret that. Try again.", "फिर से कोशिश करें।",
+            return respond(message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
         logger.info("[agent] intent trace=%s action=%s", trace_id.get(), intent.action)
         if intent.action == "start_navigation" and state.get("route"):
@@ -329,7 +330,7 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := credential_error(exc):
                 return error_reply
-            return respond(message(state, "Place search is unavailable. Try again.", "खोज उपलब्ध नहीं है।",
+            return respond(message(state, "Place search is unavailable. Please check the backend logs and verify your API credentials, then try again.", "खोज उपलब्ध नहीं है।",
                                    "ಸ್ಥಳ ಹುಡುಕಾಟ ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="search")
         logger.info("[agent] search_results trace=%s count=%s", trace_id.get(), len(places))
         if not places:
@@ -378,8 +379,9 @@ def build_graph(tools, model, saver):
                 destination = destination | {
                     "nearby": [item.model_dump() for item in nearby.get(destination["id"], [])]
                 }
-            except ToolError:
-                pass
+            except ToolError as exc:
+                if error_reply := credential_error(exc):
+                    return error_reply
         try:
             result = await tools.calculate_route(state["start"], Place.model_validate(destination))
         except ToolError as exc:
@@ -394,7 +396,9 @@ def build_graph(tools, model, saver):
         try:
             enriched = await tools.get_route_landmarks(result)
             result.landmarks = enriched.landmarks
-        except ToolError:
+        except ToolError as exc:
+            if error_reply := credential_error(exc):
+                return error_reply
             return {"next": "narrate", "retry": "enrich"}
         destination = state["destination"]
         result.landmarks = [
@@ -499,8 +503,10 @@ def build_graph(tools, model, saver):
                 passed_ids=state.get("passed_checkpoint_ids", []),
                 announced_ids=state.get("announced_navigation_ids", []),
             )
-        except ToolError:
-            return respond("", "navigation_active", retry="navigation_update")
+        except ToolError as exc:
+            warning = exc.credential_message or "Navigation updates are unavailable. Please check the logs and API credentials."
+            return respond(warning if state.get("credential_warning") != warning else "",
+                           "navigation_active", retry="navigation_update", credential_warning=warning)
         updates = {
             "navigation_distance": progress.distanceAlongRoute,
             "passed_checkpoint_ids": progress.passedIds,
@@ -565,7 +571,15 @@ def build_graph(tools, model, saver):
         else:
             fallback = instruction or message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
         landmark_cue = progress.event in {"checkpoint_next", "checkpoint_approaching"}
-        reply = fallback if landmark_cue else await natural_navigation_reply(state, facts, fallback)
+        warning = state.get("credential_warning", "")
+        try:
+            reply = fallback if landmark_cue or progress.arrived else await natural_navigation_reply(state, facts, fallback)
+        except CredentialError as exc:
+            reply = fallback
+            if warning != str(exc):
+                reply = f"{fallback} {exc} Basic navigation guidance will continue."
+            warning = str(exc)
+        updates["credential_warning"] = warning
         speech_segments = [reply]
         announced = list(dict.fromkeys([
             *announced_base, progress.eventId, *progress.additionalEventIds,
