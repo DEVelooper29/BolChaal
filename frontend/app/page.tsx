@@ -17,7 +17,7 @@ import { useNavigation } from '@/hooks/useNavigation';
 import { useNavigationTransition } from '@/hooks/useNavigationTransition';
 import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
 import { samplePresentationPose } from '@/lib/navigation/presentation';
-import { simulationAvatar } from '@/lib/map/navigationAvatars';
+import { simulationAvatar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 
@@ -35,6 +35,17 @@ export default function Home() {
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
+  const [liveAvatar, setLiveAvatar] = useState<Exclude<NavigationAvatar, 'sports-car'>>('car');
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('bolchaal-live-avatar');
+      if (saved === 'car' || saved === 'cyclist' || saved === 'pedestrian') setLiveAvatar(saved);
+    } catch {}
+  }, []);
+  const chooseLiveAvatar = (avatar: Exclude<NavigationAvatar, 'sports-car'>) => {
+    setLiveAvatar(avatar);
+    try { localStorage.setItem('bolchaal-live-avatar', avatar); } catch {}
+  };
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -780,14 +791,14 @@ export default function Home() {
   <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
     <MapView start={route?.snappedStart ?? start} destination={route?.snappedDestination ?? destination}
       geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
-      avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed) : 'car'}
+      avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed) : navigationMode === 'gps' ? liveAvatar : 'car'}
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
       currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
       developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
-    <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+    <NavigationView mode={navigationMode} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
       conversation={{
         value: transcript, busy: busy || listening,

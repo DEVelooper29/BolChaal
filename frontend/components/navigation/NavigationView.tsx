@@ -2,7 +2,8 @@
 
 import { useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUp, AudioLines, Bot, Keyboard, LoaderCircle, Mic, Play, Square, Terminal, Volume2, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Bike, Bot, CarFront, ChevronDown, Footprints, Keyboard, LoaderCircle, Mic, Play, Square, Terminal, Volume2, X } from 'lucide-react';
+import type { NavigationAvatar } from '@/lib/map/navigationAvatars';
 import type { useNavigation } from '@/hooks/useNavigation';
 import type { LocationProviderMode, NavigationState } from '@/lib/navigation/types';
 import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
@@ -13,12 +14,18 @@ import SimulationControls, { SimulationDiagnostics } from './SimulationControls'
 
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
 type VoiceControls = { listening: boolean; busy: boolean; speaking: boolean; error: string; onToggle: () => void; onStopSpeaking: () => void };
+type LiveAvatar = Exclude<NavigationAvatar, 'sports-car'>;
+const liveAvatars = [{ id: 'car', label: 'Car', Icon: CarFront }, { id: 'cyclist', label: 'Cycle', Icon: Bike }, { id: 'pedestrian', label: 'Human', Icon: Footprints }] as const;
 type ConversationControls = { value: string; busy: boolean; onChange: (value: string) => void; onSend: () => void };
 
-export default function NavigationView({ mode, state, controls, mapSlotRef, developerDockRef, onClose, voice, conversation }: { mode: LocationProviderMode; state: NavigationState; controls: ReturnType<typeof useNavigation>['controls']; mapSlotRef: Ref<HTMLDivElement>; developerDockRef: Ref<HTMLDivElement>; onClose: () => void; voice: VoiceControls; conversation: ConversationControls }) {
+export default function NavigationView({ mode, liveAvatar = 'car', onLiveAvatarChange, state, controls, mapSlotRef, developerDockRef, onClose, voice, conversation }: { mode: LocationProviderMode; liveAvatar?: LiveAvatar; onLiveAvatarChange?: (avatar: LiveAvatar) => void; state: NavigationState; controls: ReturnType<typeof useNavigation>['controls']; mapSlotRef: Ref<HTMLDivElement>; developerDockRef: Ref<HTMLDivElement>; onClose: () => void; voice: VoiceControls; conversation: ConversationControls }) {
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [coverageOpen, setCoverageOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const avatarTrigger = useRef<HTMLButtonElement>(null);
+  const selectedAvatar = liveAvatars.find(item => item.id === liveAvatar) ?? liveAvatars[0];
+  const AvatarIcon = selectedAvatar.Icon;
   const inputRef = useRef<HTMLInputElement>(null);
   const keyboardRef = useRef<HTMLButtonElement>(null);
   const openTyping = () => { flushSync(() => setTyping(true)); inputRef.current?.focus(); };
@@ -28,7 +35,7 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
   const label = voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak';
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
-    <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> {mode === 'simulation' ? 'Simulation' : 'Live GPS'}</span>{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}{mode === 'simulation' && <button type="button" data-tour="navigation-dev" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} onClick={() => setConsoleOpen(open => !open)}><Terminal size={17}/><span>Dev tools</span></button>}</div></header>
+    <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> {mode === 'simulation' ? 'Simulation' : 'Live GPS'}</span>{mode === 'gps' && onLiveAvatarChange && <div className="navigation-avatar-selector" onKeyDown={event => { if (event.key === 'Escape' && avatarOpen) { event.stopPropagation(); setAvatarOpen(false); avatarTrigger.current?.focus(); } }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setAvatarOpen(false); }}><button ref={avatarTrigger} type="button" className="navigation-avatar-trigger" aria-label={`Navigation avatar: ${selectedAvatar.label}`} aria-expanded={avatarOpen} aria-controls="live-avatar-options" onClick={() => setAvatarOpen(value => !value)}><AvatarIcon size={17} aria-hidden="true"/><span>{selectedAvatar.label}</span><ChevronDown size={12} aria-hidden="true"/></button>{avatarOpen && <div id="live-avatar-options" className="navigation-avatar-options" role="group" aria-label="Choose navigation avatar">{liveAvatars.map(({id,label,Icon}) => <button type="button" key={id} aria-pressed={liveAvatar === id} onClick={() => { onLiveAvatarChange(id); setAvatarOpen(false); avatarTrigger.current?.focus(); }}><Icon size={20} aria-hidden="true"/><span>{label}</span></button>)}<small>Changes the map character only.</small></div>}</div>}{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}{mode === 'simulation' && <button type="button" data-tour="navigation-dev" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} onClick={() => setConsoleOpen(open => !open)}><Terminal size={17}/><span>Dev tools</span></button>}</div></header>
     <div className="navigation-desktop-prototype"><PrototypeBanner/></div>
     <div className="navigation-map-shell" ref={mapSlotRef}>
       <InstructionBanner step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
