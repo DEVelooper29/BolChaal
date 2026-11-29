@@ -45,6 +45,11 @@ def build_graph(tools, model, saver):
                 "speech_segments": speech_segments or [],
                 "navigation_event": navigation_event, **updates}
 
+    def credential_error(exc):
+        if exc.credential_message:
+            return respond(exc.credential_message, "recoverable_failure", retry="")
+        return None
+
     def message(state, en, hi, kn):
         return localized(state["turn"]["language"], en, hi, kn)
 
@@ -298,7 +303,9 @@ def build_graph(tools, model, saver):
     async def discover(state):
         try:
             places = await tools.discover_places(state["start"])
-        except ToolError:
+        except ToolError as exc:
+            if error_reply := credential_error(exc):
+                return error_reply
             return respond(message(state, "I couldn't look up places nearby. Try again.",
                                    "पास की जगहें नहीं ढूँढ पाया। फिर कोशिश करें।",
                                    "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."),
@@ -315,7 +322,9 @@ def build_graph(tools, model, saver):
             places = await tools.search_destination(
                 state["query"], state["locality"], state.get("start"), state.get("exclude_ids"),
             )
-        except ToolError:
+        except ToolError as exc:
+            if error_reply := credential_error(exc):
+                return error_reply
             return respond(message(state, "Place search is unavailable. Try again.", "खोज उपलब्ध नहीं है।",
                                    "ಸ್ಥಳ ಹುಡುಕಾಟ ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="search")
         logger.info("[agent] search_results trace=%s count=%s", trace_id.get(), len(places))
@@ -349,7 +358,9 @@ def build_graph(tools, model, saver):
         choices = state["choices"]
         try:
             landmarks = await tools.get_nearby_landmarks([p["id"] for p in choices])
-        except ToolError:
+        except ToolError as exc:
+            if error_reply := credential_error(exc):
+                return error_reply
             return respond(message(state, "Landmarks are unavailable. Try again.", "पहचान स्थल उपलब्ध नहीं हैं।",
                                    "ಗುರುತು ಸ್ಥಳಗಳು ಲಭ್ಯವಿಲ್ಲ."), "recoverable_failure", retry="nearby")
         return offer(state, [p | {"nearby": [item.model_dump() for item in landmarks.get(p["id"], [])]}
@@ -367,7 +378,9 @@ def build_graph(tools, model, saver):
                 pass
         try:
             result = await tools.calculate_route(state["start"], Place.model_validate(destination))
-        except ToolError:
+        except ToolError as exc:
+            if error_reply := credential_error(exc):
+                return error_reply
             return respond(message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
         return {"next": "enrich", "route": result.model_dump(), "destination": destination}
