@@ -129,3 +129,19 @@ def test_unreleased_speech_language_is_rejected_before_provider_call(monkeypatch
         "error": "Speech recognition is not enabled for the selected language yet."
     }
     assert fake.transcriptions.calls == []
+
+
+
+def test_auto_detection_does_not_force_a_language_hint(monkeypatch) -> None:
+    client, fake = make_client(monkeypatch, "मुझे मराठल्ली ले चलो")
+
+    response = client.post(
+        "/api/transcribe",
+        files={"audio": ("voice.webm", b"audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"text": "मुझे मराठल्ली ले चलो"}
+    call = fake.transcriptions.calls[0]
+    assert "language" not in call
+    assert call["model"] == "whisper-large-v3-turbo"
