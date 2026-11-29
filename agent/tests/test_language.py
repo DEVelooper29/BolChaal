@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from bolchaal_agent.language import LanguageModel, Settings
+from bolchaal_agent.tools import NavigationTools, ToolError
 
 
 @pytest.mark.asyncio
@@ -42,3 +43,15 @@ async def test_narration_preserves_route_cues(text, expected):
             "the mall", ["turn left", "you'll reach the mall"], "English",
         )
     assert reply == expected
+
+
+@pytest.mark.asyncio
+async def test_backend_credential_error_is_preserved():
+    def reply(request):
+        return httpx.Response(503, json={'error': 'API credentials for SUPABASE_SECRET_KEY are missing. Please fix this key and try again.'})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+        tools = NavigationTools(http)
+        with pytest.raises(ToolError) as error:
+            await tools.search_destination('mall', '')
+    assert 'SUPABASE_SECRET_KEY' in error.value.credential_message
