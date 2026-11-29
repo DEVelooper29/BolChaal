@@ -12,7 +12,7 @@ async def test_provider_accepts_null_slots_and_falls_back(primary_succeeds):
 
     def reply(request):
         hosts.append(request.url.host)
-        data = '{"action":"navigate","destination":"Market","locality":null,"candidateId":null}'
+        data = '{"action":"navigate","responseLanguage":"English","destination":"Market","locality":null,"candidateId":null}'
         if request.url.host == "api.groq.com":
             if primary_succeeds:
                 return httpx.Response(200, json={"choices": [{"message": {"content": data}}]})
@@ -87,7 +87,7 @@ async def test_intent_parser_preserves_user_language_and_normalizes_place_name_s
         async def generate(self, schema, prompt, data):
             captured["prompt"] = prompt
             captured["data"] = data
-            return schema(action="navigate", destination="Marathalli")
+            return schema(action="navigate", responseLanguage="Hindi", destination="Marathalli")
 
     async with httpx.AsyncClient() as http:
         model = IntentParser(http, Settings())
@@ -96,3 +96,26 @@ async def test_intent_parser_preserves_user_language_and_normalizes_place_name_s
     assert intent.destination == "Marathalli"
     assert captured["data"]["text"] == "मुझे मराठल्ली ले चलो"
     assert "Latin/Roman script" in captured["prompt"]
+
+
+
+@pytest.mark.asyncio
+async def test_auto_detect_mode_asks_model_to_identify_each_utterance_language():
+    captured = {}
+
+    class AutoLanguageParser(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            captured["prompt"] = prompt
+            captured["data"] = data
+            return schema(action="chat", responseLanguage="Hindi", reply="नमस्ते!")
+
+    async with httpx.AsyncClient() as http:
+        model = AutoLanguageParser(http, Settings())
+        intent = await model.interpret(
+            "मुझे मराठल्ली ले चलो", [], None, "English",
+            auto_detect_language=True,
+        )
+
+    assert intent.responseLanguage == "Hindi"
+    assert captured["data"]["autoDetectLanguage"] is True
+    assert "infer the language" in captured["prompt"]
