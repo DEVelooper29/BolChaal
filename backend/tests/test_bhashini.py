@@ -83,4 +83,8 @@ async def test_bhashini_tts_rejects_language_missing_from_selected_pipeline():
 
 
 def test_bhashini_is_not_configured_without_all_server_keys():
-    assert not is_configured(Settings())
+    assert not is_configured(Settings(
+        bhashini_user_id=None,
+        bhashini_ulca_api_key=None,
+        bhashini_inference_api_key=None,
+    ))
