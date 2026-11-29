@@ -7,6 +7,7 @@ import type { useNavigation } from '@/hooks/useNavigation';
 import type { LocationProviderMode, NavigationState } from '@/lib/navigation/types';
 import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
 import InstructionBanner from './InstructionBanner';
+import MobileLandmarkCard from './MobileLandmarkCard';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
 
@@ -17,6 +18,7 @@ type ConversationControls = { value: string; busy: boolean; onChange: (value: st
 export default function NavigationView({ mode, state, controls, mapSlotRef, developerDockRef, onClose, voice, conversation }: { mode: LocationProviderMode; state: NavigationState; controls: ReturnType<typeof useNavigation>['controls']; mapSlotRef: Ref<HTMLDivElement>; developerDockRef: Ref<HTMLDivElement>; onClose: () => void; voice: VoiceControls; conversation: ConversationControls }) {
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [coverageOpen, setCoverageOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const keyboardRef = useRef<HTMLButtonElement>(null);
   const openTyping = () => { flushSync(() => setTyping(true)); inputRef.current?.focus(); };
@@ -27,12 +29,13 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
     <header className="navigation-header"><div className="navigation-brand"><span className="home-sidebar-mark"><Bot size={21}/></span><strong>BolChaal<span className="text-[var(--accent)]">.</span></strong></div><div className="navigation-header-actions"><span className="navigation-mode"><i/> {mode === 'simulation' ? 'Simulation' : 'Live GPS'}</span>{(state.status === 'route_ready' || state.status === 'paused' || state.status === 'stopped') && <button type="button" className="navigation-start" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={14}/>{state.status === 'paused' ? 'Resume' : 'Start'}</button>}{mode === 'simulation' && <button type="button" data-tour="navigation-dev" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} onClick={() => setConsoleOpen(open => !open)}><Terminal size={17}/><span>Dev tools</span></button>}</div></header>
-    <PrototypeBanner/>
+    <div className="navigation-desktop-prototype"><PrototypeBanner/></div>
     <div className="navigation-map-shell" ref={mapSlotRef}>
       <InstructionBanner step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
         <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> min</small></strong><span>Remaining</span></div><div><strong>{remainingDistance}</strong><span>Distance</span></div></div>
         <button className="navigation-end navigation-desktop-trip" type="button" onClick={onClose}>End navigation</button>
       </InstructionBanner>
+      <div className="navigation-mobile-meta"><button type="button" className="navigation-coverage-toggle" aria-expanded={coverageOpen} aria-controls="navigation-coverage" onClick={() => setCoverageOpen(value => !value)}>Prototype · 10 km</button>{coverageOpen && <div id="navigation-coverage" className="navigation-coverage-note" role="status">Landmark coverage is currently limited to a 10 km radius around Siddapura, Bengaluru. Always verify directions.</div>}</div>
       <div className="navigation-speed app-card" aria-label="Current speed"><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>km/h</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
         {voice.error && <p className="navigation-voice-error" role="alert">{voice.error}</p>}
@@ -41,6 +44,7 @@ export default function NavigationView({ mode, state, controls, mapSlotRef, deve
           <button type="submit" aria-label="Send navigation question" disabled={conversation.busy || !conversation.value.trim()}><ArrowUp size={17}/></button>
           <button type="button" className="navigation-close-composer" aria-label="Close keyboard input" onClick={closeTyping}><X size={18}/></button>
         </form>
+        {!typing && <MobileLandmarkCard landmark={state.nextLandmark} distance={state.distanceToNextLandmark}/>}
         <div className="navigation-action-row">
           <div className="navigation-mobile-trip" aria-label="Remaining journey"><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} remaining</span></div>
           <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label="Type a navigation question" aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : openTyping()}><Keyboard size={20} aria-hidden="true"/></button>
