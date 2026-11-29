@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import AliasChoices, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from ..errors import ApiError
+from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..logging import api_error, api_log
 from ..models import Coordinates, RouteRequest
 from ..services.destinations import (
@@ -99,9 +99,8 @@ async def rows(build_query):
             if offset and getattr(exc, "code", None) == "PGRST103":
                 return result
             api_error("places", "database_query_failed", reason=type(exc).__name__, code=getattr(exc, "code", None))
-            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-            if str(status) in {"401", "403", "PGRST301"}:
-                raise ApiError(502, "API credentials for SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing or incorrect. Please fix the key and try again.") from exc
+            if supabase_auth_error(exc):
+                raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
             raise ApiError(502, "Place database query failed.") from exc
         if not page.data:
             return result
@@ -284,7 +283,7 @@ async def navigation_progress(body: NavigationProgressRequest):
 
 @router.post("/routes/landmarks")
 async def route_landmarks(request: Request, body: EnrichmentRequest):
-    client = getattr(request.app.state, "landmark_supabase", None)
+    client = landmark_client(request)
     if len(body.geometry) < 2:
         return {"landmarks": [], "landmarkStatus": "available" if client is not None else "unavailable"}
     settings = request.app.state.settings
