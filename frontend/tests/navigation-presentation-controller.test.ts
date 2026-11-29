@@ -92,6 +92,20 @@ describe('NavigationPresentationController', () => {
     expect(compact.map.jumpTo.mock.lastCall![0].padding.bottom).toBeCloseTo(800 * 0.46, 5);
   });
 
+  it('hands off directly to following after the shared-element transition', () => {
+    const h = harness();
+    const frames: FrameRequestCallback[] = [];
+    const controller = new NavigationPresentationController({
+      map: h.map, setVehiclePose: () => {}, initialFollowing: true,
+      requestFrame: callback => { frames.push(callback); return 1; }, cancelFrame: () => {}, now: () => 0,
+    });
+    controller.updateSnapshot(snapshot({ speedMps: 0 }));
+    frames[0]?.(16);
+    expect(controller.getCameraState()).toBe('following');
+    expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 70, zoom: 18.5 });
+    controller.destroy();
+  });
+
   it('transitions cinematically and anticipates a turn without rotating the vehicle early', () => {
     const h = harness();
     h.controller.updateSnapshot(snapshot({ authoritativeDistance: cumulativeDistances[1] - 10, speedMps: 0 }));

@@ -19,7 +19,7 @@ export default function VehicleTuningControls({ tuning, chaseTuning, status, dia
   onTuningChange: (tuning: VehicleTuning) => void;
   onChaseTuningChange: (tuning: ChaseTuning) => void;
 }) {
-  if (process.env.NODE_ENV === 'production') return null;
+  if (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_ENABLE_SIMULATION !== 'true') return null;
   const chase = <K extends keyof ChaseTuning>(key: K, value: ChaseTuning[K]) => onChaseTuningChange({ ...chaseTuning, [key]: value });
   const reset = () => { onTuningChange(DEFAULT_VEHICLE_TUNING); onChaseTuningChange(DEFAULT_CHASE_TUNING); };
   return <details open={docked || undefined} className={docked ? "vehicle-tuning vehicle-tuning-docked text-white" : "vehicle-tuning absolute left-3 top-28 z-20 max-h-[calc(100%-8rem)] overflow-auto rounded-xl bg-slate-950/90 text-white shadow-xl backdrop-blur"}>
@@ -35,11 +35,11 @@ export default function VehicleTuningControls({ tuning, chaseTuning, status, dia
       <Slider label="Heading smoothing" value={chaseTuning.headingSmoothing} min={0} max={30} step={0.5} onChange={value => chase('headingSmoothing', value)}/>
       <Slider label="Camera smoothing" value={chaseTuning.cameraSmoothing} min={0} max={20} step={0.5} onChange={value => chase('cameraSmoothing', value)}/>
       <Slider label="Transition duration" value={chaseTuning.transitionDurationMs} min={0} max={4000} step={100} display={`${chaseTuning.transitionDurationMs.toFixed(0)} ms`} onChange={value => chase('transitionDurationMs', value)}/>
-      <div className="border-t border-white/15 pt-2 font-mono text-[10px] leading-4 text-slate-300">
+      {!docked && <div className="border-t border-white/15 pt-2 font-mono text-[10px] leading-4 text-slate-300">
         <p>FPS {diagnostics?.fps.toFixed(1) ?? '—'} · Heading {diagnostics?.heading.toFixed(1) ?? '—'}°</p>
         <p>Position {diagnostics ? `${diagnostics.position.latitude.toFixed(5)}, ${diagnostics.position.longitude.toFixed(5)}` : '—'}</p>
         <p>Distance {diagnostics?.distance.toFixed(1) ?? '—'} m · Camera {diagnostics?.cameraState ?? 'preview'}</p>
-      </div>
+      </div>}
       <button type="button" aria-label="Reset camera tuning" onClick={reset} className="w-full rounded-lg bg-white/10 px-2 py-2 font-bold hover:bg-white/20">Reset defaults</button>
     </div>
   </details>;

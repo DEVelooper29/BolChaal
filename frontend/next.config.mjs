@@ -1,11 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Never let `next build` overwrite a running `next dev` server's manifests.
-  // Both commands otherwise share `.next`, which can produce missing React
-  // Client Manifest modules and intermittent webpack runtime failures.
-  distDir:
-    process.env.NEXT_DIST_DIR ||
-    (process.env.NODE_ENV === "production" ? ".next-build" : ".next"),
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // Keep local Windows builds deterministic on low-memory developer machines.
   experimental: { cpus: 1, webpackBuildWorker: false },
   async rewrites() {

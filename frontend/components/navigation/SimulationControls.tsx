@@ -1,6 +1,40 @@
-import { Pause, Play, RotateCcw } from 'lucide-react';
+'use client';
+
+import { Bike, CarFront, Footprints, Pause, Play, RotateCcw } from 'lucide-react';
 import type { NavigationState } from '@/lib/navigation/types';
 
+const speeds = [
+  { value: 8.333, label: 'Driving', detail: '30 km/h', Icon: CarFront },
+  { value: 1.389, label: 'Walking', detail: '5 km/h', Icon: Footprints },
+  { value: 4.167, label: 'Cycling', detail: '15 km/h', Icon: Bike },
+  { value: 16.667, label: 'Fast', detail: '60 km/h', Icon: CarFront },
+];
+
 export default function SimulationControls({ state, controls }: { state: NavigationState; controls: { start(): void; pause(): void; resume(): void; reset(): void; setSpeed(value: number): void; setMultiplier(value: number): void; seek(value: number): void; setNoise(value: number): void; startDeviation(value?: number): void; returnToRoute(): void } }) {
-  return <aside className="navigation-simulation-panel text-sm text-white"><p className="mb-3 text-xs font-black uppercase tracking-widest text-amber-300">Developer simulation</p><div className="flex gap-2"><button aria-label="Play or resume" onClick={state.status === 'paused' ? controls.resume : controls.start} className="sim-button"><Play size={16}/></button><button aria-label="Pause" onClick={controls.pause} className="sim-button"><Pause size={16}/></button><button aria-label="Reset" onClick={controls.reset} className="sim-button"><RotateCcw size={16}/></button></div><label className="sim-label">Physical speed<select defaultValue="8.333" onChange={e => controls.setSpeed(Number(e.target.value))}><option value="1.389">Walking · 5 km/h</option><option value="4.167">Cycling · 15 km/h</option><option value="8.333">Urban · 30 km/h</option><option value="16.667">Fast · 60 km/h</option></select></label><label className="sim-label">Time multiplier<select value={state.simulationMultiplier} onChange={e => controls.setMultiplier(Number(e.target.value))}>{[1,2,5,10,20].map(v => <option key={v} value={v}>{v}×</option>)}</select></label><label className="sim-label">GPS noise<select defaultValue="0" onChange={e => controls.setNoise(Number(e.target.value))}>{[0,5,15,30].map(v => <option key={v} value={v}>{v ? `≈ ${v} m` : 'Disabled'}</option>)}</select></label><label className="sim-label">Route progress<input type="range" min="0" max="1" step=".001" value={state.routeProgress} onChange={e => controls.seek(Number(e.target.value))}/></label><div className="mt-3 flex gap-2"><button onClick={() => controls.startDeviation(30)} className="sim-small">Deviate 30 m</button><button onClick={controls.returnToRoute} className="sim-small">Return</button></div><div className="mt-3 border-t border-white/20 pt-3 font-mono text-[11px] text-slate-300"><p>Status: {state.status}</p><p>Off route: {state.distanceFromRoute.toFixed(1)} m</p><p>Accuracy: {state.locationAccuracy?.toFixed(0) ?? '—'} m</p><p>Physical ETA: {Math.ceil(state.estimatedRemainingDuration / 60)} min</p><p>Playback: {state.simulationMultiplier}×</p><p>Progress: {Math.round(state.routeProgress * 100)}%</p>{state.error && <p role="alert">{state.error}</p>}</div></aside>;
+  const speed = state.currentSpeed ?? 8.333;
+  const selected = speeds.reduce((best, next) => Math.abs(next.value - speed) < Math.abs(best.value - speed) ? next : best);
+  return <section className="dev-simulation-controls" aria-label="Simulation controls">
+    <div className="dev-section-label">Playback</div>
+    <div className="dev-playback">
+      <button type="button" aria-label="Play or resume" title="Play or resume" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={17}/></button>
+      <button type="button" aria-label="Pause" title="Pause" onClick={controls.pause}><Pause size={17}/></button>
+      <button type="button" aria-label="Reset" title="Reset" onClick={controls.reset}><RotateCcw size={17}/></button>
+    </div>
+    <div className="dev-section-label">Physical speed</div>
+    <div className="dev-speed-options">{speeds.map(({ value, label, detail, Icon }) => <button key={value} type="button" aria-pressed={selected.value === value} onClick={() => controls.setSpeed(value)}><Icon size={18}/><strong>{label}</strong><small>{detail}</small></button>)}</div>
+    <div className="dev-value-row"><span>Playback speed</span><b>{state.simulationMultiplier}×</b></div>
+    <div className="dev-multiplier">{[1,2,5,10,20].map(value => <button key={value} type="button" aria-pressed={state.simulationMultiplier === value} onClick={() => controls.setMultiplier(value)}>{value}×</button>)}</div>
+    <label className="dev-range-label"><span>Route progress</span><b>{Math.round(state.routeProgress * 100)}%</b><input type="range" aria-label="Route progress" min="0" max="1" step=".001" value={state.routeProgress} onChange={e => controls.seek(Number(e.target.value))}/></label>
+    <label className="dev-select-label">GPS noise<select defaultValue="0" onChange={e => controls.setNoise(Number(e.target.value))}>{[0,5,15,30].map(v => <option key={v} value={v}>{v ? `≈ ${v} m` : 'Disabled'}</option>)}</select></label>
+    <div className="dev-deviation"><button type="button" onClick={() => controls.startDeviation(30)}>Deviate 30 m</button><button type="button" onClick={controls.returnToRoute}>Return to route</button></div>
+    <div className="dev-metric-grid"><div><span>Current speed</span><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)} <small>km/h</small></strong></div><div><span>Remaining ETA</span><strong>{Math.ceil(state.estimatedRemainingDuration / 60)} <small>min</small></strong></div></div>
+  </section>;
+}
+
+export function SimulationDiagnostics({ state }: { state: NavigationState }) {
+  return <section className="dev-diagnostic-block" aria-label="Simulation diagnostics">
+    <h3>Simulation</h3>
+    <dl><div><dt>Status</dt><dd>{state.status}</dd></div><div><dt>Off route</dt><dd>{state.distanceFromRoute.toFixed(1)} m</dd></div><div><dt>GPS accuracy</dt><dd>{state.locationAccuracy?.toFixed(0) ?? '—'} m</dd></div><div><dt>Progress</dt><dd>{Math.round(state.routeProgress * 100)}%</dd></div></dl>
+    {state.error && <p role="alert">{state.error}</p>}
+  </section>;
 }

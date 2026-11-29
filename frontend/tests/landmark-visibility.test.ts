@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { landmarkProgressSegments, selectLandmarksForMap } from '@/lib/navigation/landmarks';
+import { advanceLandmarkProgress, landmarkProgressSegments, selectLandmarksForMap } from '@/lib/navigation/landmarks';
 import type { RouteLandmark } from '@/types';
 
 const landmarks = Array.from({ length: 200 }, (_, index): RouteLandmark => ({
@@ -21,5 +21,27 @@ describe('landmark map visibility', () => {
     expect(visible).toHaveLength(40);
     expect(visible[0].distanceAlongRoute).toBeGreaterThanOrEqual(5000);
     expect(visible.every(item => item.distanceAlongRoute >= 3000)).toBe(true);
+  });
+});
+
+describe('landmark completion progress', () => {
+  it('detects a crossing including exact equality and multiple skipped points', () => {
+    const passed = new Set<string>();
+    const first = advanceLandmarkProgress(landmarks, 0, 25, passed);
+    expect(first.crossed.map(item => item.id)).toEqual(['node:0']);
+    first.crossed.forEach(item => passed.add(item.id));
+    const next = advanceLandmarkProgress(landmarks, first.distance, 150, passed);
+    expect(next.crossed.map(item => item.id)).toEqual(['node:1', 'node:2', 'node:3']);
+  });
+
+  it('ignores backward jitter, repeated fixes and already completed boundary points', () => {
+    const passed = new Set(['node:0', 'node:1', 'node:2']);
+    expect(advanceLandmarkProgress(landmarks, 100, 95, passed)).toEqual({ distance: 100, crossed: [] });
+    expect(advanceLandmarkProgress(landmarks, 100, 100, passed).crossed).toEqual([]);
+    expect(advanceLandmarkProgress(landmarks, 100, 150, passed).crossed.map(item => item.id)).toEqual(['node:3']);
+  });
+
+  it('allows a new navigation session to complete the same landmarks', () => {
+    expect(advanceLandmarkProgress(landmarks, 0, 50, new Set()).crossed.map(item => item.id)).toEqual(['node:0', 'node:1']);
   });
 });

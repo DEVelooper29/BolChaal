@@ -4,7 +4,9 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import type { Coordinates } from '@/types';
 import { disposeObject3D } from '@/lib/map/disposeThree';
 import { createVehicleTransform, type VehicleTuning } from '@/lib/map/vehicleTransform';
-
+import { createPedestrian } from '@/lib/map/pedestrian';
+import { avatarTuning, createCyclist, createSportsCar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
+export type { NavigationAvatar } from '@/lib/map/navigationAvatars';
 export type VehicleLayerStatus = 'loading' | 'ready' | 'fallback';
 
 type SharedRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'render' | 'resetState' | 'dispose'>;
@@ -16,6 +18,7 @@ type VehicleCustomLayerOptions = {
   heading: number | null | undefined;
   tuning: VehicleTuning;
   modelUrl?: string;
+  avatar?: NavigationAvatar;
   onStatusChange?: (status: VehicleLayerStatus) => void;
   onFailure?: (error: Error) => void;
   rendererFactory?: RendererFactory;
@@ -65,11 +68,13 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly vehicleRoot = new THREE.Group();
-  private readonly loadingVehicle = createLoadingVehicle();
+  private readonly loadingVehicle: THREE.Group;
+  private readonly animatedAvatar: ReturnType<typeof createPedestrian> | null;
   private readonly abortController = new AbortController();
   private renderer: SharedRenderer | null = null;
   private map: MapLibreMap | null = null;
   private active = false;
+  private visible = true;
   private status: VehicleLayerStatus = 'loading';
   private location: Coordinates;
   private heading: number | null | undefined;
@@ -79,6 +84,8 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.location = options.location;
     this.heading = options.heading;
     this.tuning = options.tuning;
+    this.animatedAvatar = options.avatar === 'pedestrian' ? createPedestrian() : options.avatar === 'cyclist' ? createCyclist() : options.avatar === 'sports-car' ? createSportsCar() : null;
+    this.loadingVehicle = this.animatedAvatar?.root ?? createLoadingVehicle();
     this.vehicleRoot.add(this.loadingVehicle);
     this.scene.add(this.vehicleRoot);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x355247, 2.1));
@@ -89,10 +96,17 @@ export class VehicleCustomLayer implements CustomLayerInterface {
 
   getStatus() { return this.status; }
 
-  update(location: Coordinates, heading: number | null | undefined, tuning: VehicleTuning) {
+  setVisible(visible: boolean) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.map?.triggerRepaint();
+  }
+
+  update(location: Coordinates, heading: number | null | undefined, tuning: VehicleTuning, gait?: { distance: number; moving: boolean }) {
     this.location = location;
     this.heading = heading;
     this.tuning = tuning;
+    if (this.animatedAvatar && gait) this.animatedAvatar.pose(gait.distance, avatarTuning(this.options.avatar ?? 'car', tuning).modelScale, gait.moving);
     this.map?.triggerRepaint();
   }
 
@@ -108,6 +122,11 @@ export class VehicleCustomLayer implements CustomLayerInterface {
       this.renderer.autoClear = false;
     } catch (cause) {
       this.fail(cause);
+      return;
+    }
+    if (this.animatedAvatar) {
+      this.setStatus('ready');
+      this.map?.triggerRepaint();
       return;
     }
     this.setStatus('loading');
@@ -129,8 +148,8 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   }
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
-    if (!this.renderer || this.status === 'fallback') return;
-    const transform = createVehicleTransform(this.location, this.heading, this.tuning);
+    if (!this.visible || !this.renderer || this.status === 'fallback') return;
+    const transform = createVehicleTransform(this.location, this.heading, avatarTuning(this.options.avatar ?? 'car', this.tuning));
     const local = new THREE.Matrix4()
       .makeTranslation(transform.mercator.x, transform.mercator.y, transform.mercator.z)
       .multiply(new THREE.Matrix4().makeRotationZ(transform.rotationZRadians))

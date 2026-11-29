@@ -32,6 +32,14 @@ export const DEFAULT_CHASE_TUNING: ChaseTuning = {
   transitionDurationMs: 1400,
 };
 
+// Shared by the native overview-to-chase transition and the frame controller.
+export function chaseCameraTarget(geometry: Coordinates[], cumulativeDistances: number[], distance: number, tuning: ChaseTuning, viewportHeight: number) {
+  const center = samplePresentationPose(geometry, cumulativeDistances, distance + tuning.cameraLookaheadMeters).coordinate;
+  const bearing = samplePresentationPose(geometry, cumulativeDistances, distance + tuning.bearingLookaheadMeters).heading;
+  return { center: [center.longitude, center.latitude] as [number, number], bearing, pitch: tuning.pitch, zoom: tuning.zoom,
+    padding: { top: 0, right: 0, bottom: Math.max(0, viewportHeight * (Math.min(0.9, Math.max(0.5, tuning.screenY)) * 2 - 1)), left: 0 } };
+}
+
 export type NavigationPresentationSnapshot = {
   geometry: Coordinates[];
   cumulativeDistances: number[];
@@ -70,6 +78,7 @@ type ControllerOptions = {
   cancelFrame?: (id: number) => void;
   now?: () => number;
   reducedMotion?: boolean;
+  initialFollowing?: boolean;
   onDiagnostics?: (diagnostics: PresentationDiagnostics) => void;
   onCameraStateChange?: (state: ChaseCameraState) => void;
 };
@@ -103,6 +112,7 @@ export class NavigationPresentationController {
     this.requestFrame = options.requestFrame ?? globalThis.requestAnimationFrame.bind(globalThis);
     this.cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame.bind(globalThis);
     this.now = options.now ?? (() => performance.now());
+    if (options.initialFollowing) this.cameraState = 'following';
     interactionEvents.forEach(name => options.map.on(name, this.interaction));
   }
 
@@ -207,8 +217,9 @@ export class NavigationPresentationController {
 
   private updateCamera(pose: PresentationPose, elapsed: number) {
     const snapshot = this.snapshot!;
-    const centerTarget = samplePresentationPose(snapshot.geometry, snapshot.cumulativeDistances, pose.distance + this.tuning.cameraLookaheadMeters);
-    const bearingTarget = samplePresentationPose(snapshot.geometry, snapshot.cumulativeDistances, pose.distance + this.tuning.bearingLookaheadMeters).heading;
+    const target = chaseCameraTarget(snapshot.geometry, snapshot.cumulativeDistances, pose.distance, this.tuning, this.options.map.getContainer().clientHeight);
+    const centerTarget = { coordinate: { longitude: target.center[0], latitude: target.center[1] } };
+    const bearingTarget = target.bearing;
     const smoothing = this.cameraState === 'recentering' ? this.tuning.cameraSmoothing * 1.5 : this.tuning.cameraSmoothing;
     if (!this.cameraCenter || this.options.reducedMotion) this.cameraCenter = centerTarget.coordinate;
     else this.cameraCenter = {
@@ -230,9 +241,7 @@ export class NavigationPresentationController {
       if (progress >= 1) this.setCameraState('following');
     }
 
-    const container = this.options.map.getContainer();
-    const screenY = clamp(this.tuning.screenY, 0.5, 0.9);
-    const bottomPadding = Math.max(0, container.clientHeight * (screenY * 2 - 1));
+    const bottomPadding = target.padding.bottom;
     this.options.map.jumpTo({
       center: [this.cameraCenter.longitude, this.cameraCenter.latitude],
       bearing: this.cameraBearing,

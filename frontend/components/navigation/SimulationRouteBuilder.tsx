@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import type { Coordinates, RouteResult } from '@/types';
+import { SIDDAPURA_DEMO_LOCATION } from '@/lib/navigation/demoLocation';
 
 const presets = {
-  short: { label: 'Short · Siddapura', start: { latitude: 12.93315, longitude: 77.71495 }, destination: { latitude: 12.935, longitude: 77.7162 } },
-  koramangala: { label: 'Siddapura → Koramangala', start: { latitude: 12.93315, longitude: 77.71495 }, destination: { latitude: 12.9352, longitude: 77.6245 } },
-  whitefield: { label: 'Siddapura → Whitefield', start: { latitude: 12.93315, longitude: 77.71495 }, destination: { latitude: 12.9698, longitude: 77.75 } },
+  short: { label: 'Short · Siddapura', start: SIDDAPURA_DEMO_LOCATION, destination: { latitude: 12.935, longitude: 77.7162 } },
+  koramangala: { label: 'Siddapura → Koramangala', start: SIDDAPURA_DEMO_LOCATION, destination: { latitude: 12.9352, longitude: 77.6245 } },
+  whitefield: { label: 'Siddapura → Whitefield', start: SIDDAPURA_DEMO_LOCATION, destination: { latitude: 12.9698, longitude: 77.75 } },
 } as const;
 const routeApiUrl = process.env.NODE_ENV === 'production' ? '/api/route' : '/api/route?debugLandmarks=true';
 

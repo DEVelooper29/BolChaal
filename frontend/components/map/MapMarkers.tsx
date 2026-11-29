@@ -5,6 +5,8 @@ import { Marker, Popup, type Map as MapLibreMap } from 'maplibre-gl';
 import type { LocationUpdate } from '@/lib/location/LocationProvider';
 import type { Coordinates, RouteLandmark } from '@/types';
 import { toLngLat } from '@/lib/map/geojson';
+import { createLandmarkPopupContent } from '@/lib/map/landmarkPopup';
+import { advanceLandmarkProgress, selectLandmarksForMap } from '@/lib/navigation/landmarks';
 
 const categoryIcon = (category: string | null) => {
   const value = (category ?? '').toLowerCase();
@@ -19,8 +21,26 @@ const categoryIcon = (category: string | null) => {
 
 function endpointElement(kind: 'start' | 'destination') {
   const element = document.createElement('div');
-  element.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
+  element.className = 'bolchaal-endpoint-anchor';
   element.setAttribute('aria-label', kind === 'start' ? 'Route start' : 'Route destination');
+  const pin = document.createElement('div');
+  pin.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
+  pin.setAttribute('aria-hidden', 'true');
+  if (kind === 'destination') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    const flag = document.createElementNS(ns, 'path');
+    flag.setAttribute('d', 'M6 20V4m0 1c4-4 8 4 12 0v9c-4 4-8-4-12 0');
+    flag.setAttribute('stroke', 'currentColor');
+    flag.setAttribute('stroke-width', '2');
+    flag.setAttribute('stroke-linecap', 'round');
+    flag.setAttribute('stroke-linejoin', 'round');
+    svg.append(flag);
+    pin.append(svg);
+  }
+  element.append(pin);
   return element;
 }
 
@@ -28,35 +48,125 @@ export function EndpointMarkers({ map, start, destination }: { map: MapLibreMap 
   useEffect(() => {
     if (!map) return;
     const markers: Marker[] = [];
-    if (start) markers.push(new Marker({ element: endpointElement('start'), anchor: 'bottom' }).setLngLat(toLngLat(start)).addTo(map));
-    if (destination) markers.push(new Marker({ element: endpointElement('destination'), anchor: 'bottom' }).setLngLat(toLngLat(destination)).addTo(map));
+    if (start) markers.push(new Marker({ element: endpointElement('start'), anchor: 'center' }).setLngLat(toLngLat(start)).addTo(map));
+    if (destination) markers.push(new Marker({ element: endpointElement('destination'), anchor: 'center' }).setLngLat(toLngLat(destination)).addTo(map));
     return () => markers.forEach(marker => marker.remove());
   }, [destination, map, start]);
   return null;
 }
 
-export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string }) {
+type LandmarkEntry = {
+  marker: Marker;
+  button: HTMLButtonElement;
+  popup: Popup;
+  highlighted: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
+const PASS_ANIMATION_MS = 1000;
+
+function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark): LandmarkEntry {
+  // MapLibre owns the outer element's transform; only animate the inner button.
+  const element = document.createElement('div');
+  element.className = 'bolchaal-landmark-anchor';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'bolchaal-landmark';
+  button.textContent = categoryIcon(landmark.category);
+  button.setAttribute('aria-label', `Landmark: ${landmark.name}`);
+  element.append(button);
+  const popup = new Popup({
+    offset: 22,
+    closeButton: true,
+    className: 'bolchaal-landmark-popup',
+    maxWidth: '280px',
+  }).setDOMContent(createLandmarkPopupContent(landmark));
+  const marker = new Marker({ element }).setLngLat([landmark.longitude, landmark.latitude]).setPopup(popup).addTo(map);
+  return { marker, button, popup, highlighted: false };
+}
+
+function updateHighlight(entry: LandmarkEntry, landmark: RouteLandmark, highlighted: boolean) {
+  if (entry.highlighted === highlighted) return;
+  entry.highlighted = highlighted;
+  entry.button.classList.toggle('bolchaal-landmark-highlighted', highlighted);
+  entry.button.textContent = categoryIcon(landmark.category);
+  if (highlighted) {
+    const name = document.createElement('span');
+    name.textContent = landmark.name;
+    entry.button.append(name);
+  }
+}
+
+function removeLandmark(entry: LandmarkEntry) {
+  if (entry.timer !== undefined) clearTimeout(entry.timer);
+  entry.popup.remove();
+  entry.marker.remove();
+}
+
+export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId, active = false }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string; active?: boolean }) {
+  const entries = useRef(new Map<string, LandmarkEntry>());
+  const passed = useRef(new Set<string>());
+  const previousDistance = useRef(0);
+
+  // A new route/map or an unmount invalidates all marker and animation state.
+  useEffect(() => () => {
+    entries.current.forEach(removeLandmark);
+    entries.current.clear();
+    passed.current.clear();
+    previousDistance.current = 0;
+  }, [map, landmarks]);
+
   useEffect(() => {
     if (!map) return;
-    const markers = landmarks.map(landmark => {
-      const passed = landmark.distanceAlongRoute < travelledDistance;
-      const element = document.createElement('button');
-      element.type = 'button';
-      element.className = `bolchaal-landmark${passed ? ' passed' : ''}`;
-      element.textContent = categoryIcon(landmark.category);
-      if (landmark.id === highlightedId && !passed) {
-        element.classList.add('bolchaal-landmark-highlighted');
-        const name = document.createElement('span');
-        name.textContent = landmark.name;
-        element.append(name);
+    const registry = entries.current;
+    if (!active) {
+      for (const [id, entry] of registry) {
+        if (entry.timer !== undefined) { removeLandmark(entry); registry.delete(id); }
       }
-      element.setAttribute('aria-label', `Landmark: ${landmark.name}`);
-      const aliases = landmark.aliases.length ? `<br><small>Also: ${landmark.aliases.map(value => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)).join(', ')}</small>` : '';
-      const popup = new Popup({ offset: 18, closeButton: true }).setHTML(`<strong>${landmark.name.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)}</strong><br><span>${landmark.category ?? 'Other landmark'}</span>${aliases}`);
-      return new Marker({ element }).setLngLat([landmark.longitude, landmark.latitude]).setPopup(popup).addTo(map);
-    });
-    return () => markers.forEach(marker => marker.remove());
-  }, [highlightedId, landmarks, map, travelledDistance]);
+      passed.current.clear();
+      previousDistance.current = 0;
+    } else {
+      const advance = advanceLandmarkProgress(landmarks, previousDistance.current, travelledDistance, passed.current);
+      previousDistance.current = advance.distance;
+      for (const landmark of advance.crossed) {
+        passed.current.add(landmark.id);
+        const entry = registry.get(landmark.id) ?? createLandmarkMarker(map, landmark);
+        registry.set(landmark.id, entry);
+        entry.popup.remove();
+        entry.marker.setPopup(null);
+        entry.button.disabled = true;
+        entry.button.setAttribute('aria-label', `Passed landmark: ${landmark.name}`);
+        entry.button.classList.add('bolchaal-landmark-completed');
+        entry.button.textContent = '✓';
+        entry.marker.getElement().classList.add('bolchaal-landmark-completing');
+        const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : PASS_ANIMATION_MS;
+        entry.timer = setTimeout(() => {
+          if (registry.get(landmark.id) !== entry) return;
+          removeLandmark(entry);
+          registry.delete(landmark.id);
+        }, duration);
+      }
+    }
+
+    const visible = selectLandmarksForMap(
+      active ? landmarks.filter(landmark => !passed.current.has(landmark.id)) : landmarks,
+      { navigating: active, travelledDistance: previousDistance.current, nearbyBehindMeters: 0 },
+    );
+    const visibleIds = new Set(visible.map(landmark => landmark.id));
+    for (const [id, entry] of registry) {
+      // A crossing animation owns its marker until completion, even outside the cap.
+      if (entry.timer === undefined && !visibleIds.has(id)) {
+        removeLandmark(entry);
+        registry.delete(id);
+      }
+    }
+    for (const landmark of visible) {
+      const entry = registry.get(landmark.id) ?? createLandmarkMarker(map, landmark);
+      registry.set(landmark.id, entry);
+      updateHighlight(entry, landmark, active && landmark.id === highlightedId);
+    }
+  }, [active, highlightedId, landmarks, map, travelledDistance]);
+
   return null;
 }
 
