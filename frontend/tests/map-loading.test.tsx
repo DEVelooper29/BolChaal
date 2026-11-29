@@ -4,14 +4,22 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Handler = (...args: Array<{ originalEvent?: Event }>) => void;
-const { handlers, lifecycle, markerLabels, fittedPoints, fitOptions } = vi.hoisted(() => ({ handlers: new Map<string, Handler[]>(), lifecycle: [] as string[], markerLabels: [] as string[], fittedPoints: [] as [number, number][], fitOptions: [] as Record<string, unknown>[] }));
+const { handlers, lifecycle, markerLabels, fittedPoints, fitOptions, mapOptions, cameraMoves } = vi.hoisted(() => ({
+  handlers: new Map<string, Handler[]>(),
+  lifecycle: [] as string[],
+  markerLabels: [] as string[],
+  fittedPoints: [] as [number, number][],
+  fitOptions: [] as Record<string, unknown>[],
+  mapOptions: [] as Record<string, unknown>[],
+  cameraMoves: [] as Record<string, unknown>[],
+}));
 
 vi.mock('maplibre-gl', () => {
   class FakeMap {
     sources = new Map<string, { setData(): void }>();
     layers = new Map<string, { id: string; onAdd?: (map: FakeMap, gl: WebGL2RenderingContext) => void; onRemove?: () => void }>();
     canvas = document.createElement('canvas');
-    constructor() { handlers.clear(); lifecycle.push('map'); }
+    constructor(options: Record<string, unknown>) { handlers.clear(); mapOptions.push(options); lifecycle.push('map'); }
     on(name: string, handler: Handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); }
     off(name: string, handler: Handler) { handlers.set(name, (handlers.get(name) ?? []).filter(item => item !== handler)); }
     addControl() {}
@@ -24,7 +32,7 @@ vi.mock('maplibre-gl', () => {
     triggerRepaint() {}
     addLayer(layer: { id: string; onAdd?: (map: FakeMap, gl: WebGL2RenderingContext) => void }) { this.layers.set(layer.id, layer); layer.onAdd?.(this, {} as WebGL2RenderingContext); }
     removeLayer(name: string) { const layer = this.layers.get(name); this.layers.delete(name); layer?.onRemove?.(); }
-    easeTo() { lifecycle.push('ease'); }
+    easeTo(options: Record<string, unknown>) { lifecycle.push('ease'); cameraMoves.push(options); }
     fitBounds(_bounds: unknown, options: Record<string, unknown>) { lifecycle.push('fit'); fitOptions.push(options); }
     jumpTo() { lifecycle.push('jump'); }
     resize() {}
@@ -53,7 +61,7 @@ vi.mock('maplibre-gl', () => {
 import MapView from '@/components/MapView';
 
 describe('MapView loading errors', () => {
-  beforeEach(() => { handlers.clear(); lifecycle.length = 0; markerLabels.length = 0; fittedPoints.length = 0; fitOptions.length = 0; vi.stubGlobal('React', React); });
+  beforeEach(() => { handlers.clear(); lifecycle.length = 0; markerLabels.length = 0; fittedPoints.length = 0; fitOptions.length = 0; mapOptions.length = 0; cameraMoves.length = 0; vi.stubGlobal('React', React); });
 
   it('renders landmark diagnostics only inside a supplied developer dock', () => {
     const diagnostics = { supabaseFetched: 2, backendReturned: 1, pagesFetched: 1, progressSegments: [1] };
@@ -112,6 +120,25 @@ describe('MapView loading errors', () => {
       expect(fittedPoints).toEqual([[77.60, 12.93], [77.61, 12.931], [77.63, 12.945], [77.65, 12.94]]);
       expect(fitOptions.at(-1)).toMatchObject({ pitch: 0, bearing: 0, padding: { top: 76, bottom: 60, left: 72, right: 72 } });
     } finally { unmount(); }
+  });
+
+  it('waits at a neutral map view, then centers and marks the verified GPS location', () => {
+    const position = { latitude: 12.9716, longitude: 77.5946 };
+    const gps = { ...position, heading: null, speed: null, accuracy: 18, timestamp: 1234 };
+    const { rerender, unmount } = render(<MapView start={null} destination={null} geometry={[]} phase="home" />);
+
+    try {
+      expect(mapOptions.at(-1)).toMatchObject({ center: [0, 20], zoom: 2 });
+      act(() => handlers.get('load')?.forEach(handler => handler({})));
+
+      rerender(<MapView start={position} destination={null} geometry={[]} currentLocation={gps} phase="home" />);
+
+      expect(cameraMoves).toContainEqual(expect.objectContaining({ center: [position.longitude, position.latitude], zoom: 15 }));
+      expect(markerLabels).toContain('Current location');
+      expect(markerLabels).not.toContain('Route start');
+    } finally {
+      unmount();
+    }
   });
 
   it('configures the MapLibre worker before constructing the map', () => {

@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
+import type { LocationUpdate } from '@/lib/location/LocationProvider';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult } from '@/types';
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
@@ -40,6 +41,7 @@ export default function Home() {
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
+  const [gpsLocation, setGpsLocation] = useState<LocationUpdate | null>(null);
   const [demoLocation, setDemoLocation] = useState(false);
   const [tourReplay, setTourReplay] = useState(0);
   const [destination, setDestination] = useState<Destination | null>(null);
@@ -307,6 +309,14 @@ export default function Home() {
         if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') {
           hasFreshLocation.current = true;
           setStart(coords);
+          setGpsLocation({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            heading: null,
+            speed: p.coords.speed,
+            accuracy: p.coords.accuracy,
+            timestamp: p.timestamp || Date.now(),
+          });
           setDemoLocation(false);
           setLocationError(false);
           sessionStorage.removeItem('bolchaal-demo-location');
@@ -320,7 +330,7 @@ export default function Home() {
           ? 'Please allow location access to start navigation.'
           : 'Could not get your location. Try again in an open area.'));
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+      { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }
     );
   }), []);
 
@@ -435,13 +445,15 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
-  const restore = useRef(submit);
   useEffect(() => {
     const preferredLanguage = sessionStorage.getItem('bolchaal-language');
     if (preferredLanguage && FALLBACK_LANGUAGES.some(item => item.value === preferredLanguage)) setLanguage(preferredLanguage);
-    const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
-    if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
-    if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
+
+    // Every fresh app load starts with live GPS. A demo selection lasts only
+    // for the current visit, and a previous agent session must not supply an
+    // old route/start coordinate that can be mistaken for the user's location.
+    sessionStorage.removeItem('bolchaal-demo-location');
+    sessionStorage.removeItem('bolchaal-session');
   }, []);
 
   // Automatically use the visitor's GPS position as the default start point.
@@ -464,6 +476,13 @@ export default function Home() {
     void getLocation()
       .then(() => {
         if (sessionStorage.getItem('bolchaal-demo-location') === 'true') return;
+        // A prior route must never determine the initial map extent. Start
+        // this visit from the freshly acquired GPS position only.
+        setRoute(null);
+        setDestination(null);
+        setChoices([]);
+        setChoiceSetId(null);
+        setNeedsLocation(false);
         setLocationError(false);
         setError('');
         setStatus('Your location is ready. Tell me your destination.');
@@ -560,6 +579,7 @@ export default function Home() {
     if (busy || listening || sending.current) return;
     setError('');
     setDemoLocation(true);
+    setGpsLocation(null);
     sessionStorage.setItem('bolchaal-demo-location', 'true');
     setStart(SIDDAPURA_DEMO_LOCATION);
     if (needsLocation) await submit({ event: 'location' }, SIDDAPURA_DEMO_LOCATION);
@@ -660,6 +680,8 @@ export default function Home() {
   const previewPose = navigationRoute?.geometry.length && navigationRoute.cumulativeDistances.length === navigationRoute.geometry.length
     ? samplePresentationPose(navigationRoute.geometry, navigationRoute.cumulativeDistances, navState.distanceTravelled) : null;
   const vehicleLocation = navState.currentLocation ?? (previewPose ? { ...previewPose.coordinate, heading: previewPose.heading, speed: 0, accuracy: 0, timestamp: 0 } : null);
+  const mapStart = route?.snappedStart ?? (demoLocation ? start : gpsLocation ? { latitude: gpsLocation.latitude, longitude: gpsLocation.longitude } : null);
+  const mapCurrentLocation = phase === 'home' ? (demoLocation ? null : gpsLocation) : vehicleLocation;
 
   return <div className="shared-navigation" data-phase={phase}>
   <main className="home-layout min-h-screen" inert={phase !== 'home'}>
@@ -778,13 +800,16 @@ export default function Home() {
         />}
   </main>
   <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
-    <MapView start={route?.snappedStart ?? start} destination={route?.snappedDestination ?? destination}
+    {mapStart || route || destination ? <MapView start={mapStart} destination={route?.snappedDestination ?? destination}
       geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
       avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed) : 'car'}
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
-      currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
+      currentLocation={mapCurrentLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
       developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
+      : <div className="grid h-full min-h-[360px] w-full place-items-center bg-slate-100 px-5 text-center text-sm text-slate-500" role="status">
+          {locationPending ? 'Finding your current location…' : locationError ? 'Your location is unavailable. Allow location access or choose Siddapura demo.' : 'Waiting for your current location…'}
+        </div>}
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
     <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
