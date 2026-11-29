@@ -33,7 +33,7 @@ describe('conversation language menu', () => {
     expect(change).toHaveBeenCalledWith('Auto-detect');
   });
 
-  it('shows planned languages in the dropdown but keeps them disabled', () => {
+  it('shows only the three MVP languages even when the backend catalogue has more', () => {
     const catalogue = [
       ...FALLBACK_LANGUAGES,
       {
@@ -44,17 +44,26 @@ describe('conversation language menu', () => {
           navigationText: 'planned', textToSpeech: 'unverified',
         } as const,
       },
+      {
+        value: 'Telugu', code: 'te', nativeName: 'తెలుగు', locale: 'te-IN', script: 'Telu',
+        sttCode: 'te', enabled: true,
+        capabilities: {
+          speechToText: 'available', intentUnderstanding: 'available',
+          navigationText: 'available', textToSpeech: 'available',
+        } as const,
+      },
     ];
-    const change = vi.fn();
-    render(<LanguageMenu value="Auto-detect" languages={catalogue} onChange={change} />);
+    render(<LanguageMenu value="Auto-detect" languages={catalogue} onChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Conversation language: Auto-detect' }));
 
-    const marathi = screen.getByRole('menuitemradio', { name: /मराठी/ });
-    expect(marathi).toBeTruthy();
-    expect((marathi as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(1);
-    fireEvent.click(marathi);
-    expect(change).not.toHaveBeenCalled();
+    const options = screen.getAllByRole('menuitemradio');
+    expect(options).toHaveLength(4);
+    expect(screen.getByRole('menuitemradio', { name: /English/ })).toBeTruthy();
+    expect(screen.getByRole('menuitemradio', { name: /हिन्दी/ })).toBeTruthy();
+    expect(screen.getByRole('menuitemradio', { name: /ಕನ್ನಡ/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitemradio', { name: /मराठी/ })).toBeNull();
+    expect(screen.queryByRole('menuitemradio', { name: /తెలుగు/ })).toBeNull();
+    expect(screen.queryByText('Coming soon')).toBeNull();
   });
 
   it('supports keyboard navigation and Escape', () => {
