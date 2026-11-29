@@ -670,7 +670,7 @@ export default function Home() {
           <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
         </div>
         <div className="home-header-actions">
-          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…'}</span></span>
+          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : locationPending ? 'Locating…' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…'}</span></span>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
           {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
