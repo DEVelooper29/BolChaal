@@ -44,6 +44,13 @@ export default function Home() {
   const [pendingVoiceStart, setPendingVoiceStart] = useState(false);
   const startPending = useRef(false);
   const homeMapSlot = useRef<HTMLDivElement>(null);
+  const homeFloatingPane = useRef<HTMLElement>(null);
+  const getOverviewLeftInset = useCallback(() => {
+    if (!window.matchMedia('(min-width: 1024px)').matches) return 0;
+    const pane = homeFloatingPane.current?.getBoundingClientRect();
+    const slot = homeMapSlot.current?.getBoundingClientRect();
+    return pane && slot ? Math.max(0, pane.right - slot.left) : 0;
+  }, []);
   const navigationMapSlot = useRef<HTMLDivElement>(null);
   const bounds = useSharedMapBounds(phase, homeMapSlot, navigationMapSlot);
   const getNavigationHeight = useCallback(() => navigationMapSlot.current?.clientHeight ?? 0, []);
@@ -295,8 +302,8 @@ export default function Home() {
         </div>
       </div>
     </header>
-    <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section id="voice-navigation" className="order-2 space-y-4 lg:order-1">
+    <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
+      <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane order-2 space-y-4 lg:order-1">
         <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="mb-4 flex items-center justify-between"><div><p className="text-sm font-semibold text-emerald-700">VOICE NAVIGATION</p><h1 className="mt-1 text-2xl font-bold">Where to?</h1></div><div className="rounded-2xl bg-mint p-3 text-emerald-800"><Navigation size={24}/></div></div>
           <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="language">Conversation language</label>
@@ -339,7 +346,7 @@ export default function Home() {
           <p className="mt-4 text-xs text-slate-400">{route.attribution}</p>
         </div>}
       </section>
-      <section className="order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
+      <section className="home-map-shell order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
     </div>
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
     {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
@@ -357,7 +364,7 @@ export default function Home() {
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
       currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
       developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
-      onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight}/>
+      onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
     <NavigationView mode={navigationMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}

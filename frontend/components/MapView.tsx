@@ -25,9 +25,9 @@ const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
 const DEFAULT_CENTER_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
 
-type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number };
+type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number };
 
-export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight }: MapViewProps) {
+export default function MapView({ start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight, getOverviewLeftInset }: MapViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const clickHandler = useRef(onMapClick);
@@ -54,22 +54,24 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
     if (!map || !ready || !canFitOverview || !points.length) return;
     const { clientWidth: width, clientHeight: height } = map.getContainer();
     if (!width || !height) return;
+    const horizontalPadding = Math.min(72, Math.floor(width * .20));
+    const leftInset = Math.max(0, getOverviewLeftInset?.() ?? 0);
     const padding = {
       top: Math.min(76, Math.floor(height * .22)),
       bottom: Math.min(60, Math.floor(height * .18)),
-      left: Math.min(72, Math.floor(width * .20)),
-      right: Math.min(72, Math.floor(width * .20)),
+      left: Math.min(width - horizontalPadding - 1, horizontalPadding + leftInset, width * .70),
+      right: horizontalPadding,
     };
     // fitBounds uses a flat projected rectangle. Reset chase-camera tilt,
     // bearing and persistent padding before fitting to avoid clipping pins.
     map.jumpTo({ pitch: 0, bearing: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 } });
     if (points.length === 1) {
-      map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration });
+      map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration, offset: [(padding.left - padding.right) / 2, 0] });
       return;
     }
     const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
     map.fitBounds(bounds, { padding, maxZoom: 17, pitch: 0, bearing: 0, duration, linear: true });
-  }, [map, ready, canFitOverview, points]);
+  }, [map, ready, canFitOverview, points, getOverviewLeftInset]);
   const fitOverviewRef = useRef(fitOverview);
   fitOverviewRef.current = fitOverview;
   const sections = useMemo(() => geometry.length && cumulativeDistances.length === geometry.length ? splitRouteAtDistance(geometry, cumulativeDistances, travelledDistance) : { travelled: [] as Coordinates[], remaining: geometry }, [cumulativeDistances, geometry, travelledDistance]);

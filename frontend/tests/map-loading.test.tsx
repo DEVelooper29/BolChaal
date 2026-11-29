@@ -91,6 +91,17 @@ describe('MapView loading errors', () => {
     } finally { unmount(); warning.mockRestore(); }
   });
 
+  it('reserves the floating panel width when fitting a home route', () => {
+    const start = { latitude: 12.93, longitude: 77.60 };
+    const destination = { latitude: 12.94, longitude: 77.65 };
+    const geometry = [start, destination];
+    const { unmount } = render(<MapView start={start} destination={destination} geometry={geometry} phase="home" getOverviewLeftInset={() => 340} />);
+    try {
+      act(() => handlers.get('load')?.forEach(handler => handler({})));
+      expect(fitOptions.at(-1)).toMatchObject({ padding: { top: 76, bottom: 60, left: 412, right: 72 } });
+    } finally { unmount(); }
+  });
+
   it('fits both endpoint pins and all route vertices with safe padding and no chase-camera tilt', () => {
     const start = { latitude: 12.93, longitude: 77.60 };
     const destination = { latitude: 12.94, longitude: 77.65 };
