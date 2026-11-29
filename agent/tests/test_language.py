@@ -12,7 +12,7 @@ async def test_provider_accepts_null_slots_and_falls_back(primary_succeeds):
 
     def reply(request):
         hosts.append(request.url.host)
-        data = '{"action":"navigate","destination":"Market","locality":null,"candidateId":null}'
+        data = '{"action":"navigate","responseLanguage":"English","destination":"Market","locality":null,"candidateId":null}'
         if request.url.host == "api.groq.com":
             if primary_succeeds:
                 return httpx.Response(200, json={"choices": [{"message": {"content": data}}]})
@@ -87,7 +87,7 @@ async def test_intent_parser_preserves_user_language_and_normalizes_place_name_s
         async def generate(self, schema, prompt, data):
             captured["prompt"] = prompt
             captured["data"] = data
-            return schema(action="navigate", destination="Marathalli")
+            return schema(action="navigate", responseLanguage="Hindi", destination="Marathalli")
 
     async with httpx.AsyncClient() as http:
         model = IntentParser(http, Settings())
