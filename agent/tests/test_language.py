@@ -42,3 +42,24 @@ async def test_narration_preserves_route_cues(text, expected):
             "the mall", ["turn left", "you'll reach the mall"], "English",
         )
     assert reply == expected
+
+
+@pytest.mark.asyncio
+async def test_hindi_place_names_are_transliterated_for_catalog_search():
+    captured = {}
+
+    class IntentParser(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            captured["prompt"] = prompt
+            captured["data"] = data
+            return schema(action="navigate", destination="Marathalli")
+
+    async with httpx.AsyncClient() as http:
+        model = IntentParser(http, Settings())
+        intent = await model.interpret("मुझे मराठल्ली ले चलो", [], None, "Hindi")
+
+    assert intent.action == "navigate"
+    assert intent.destination == "Marathalli"
+    assert captured["data"]["text"] == "मुझे मराठल्ली ले चलो"
+    assert "Latin/Roman script" in captured["prompt"]
+    assert 'destination "Marathalli"' in captured["prompt"]
