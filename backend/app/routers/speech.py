@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile, Response
 from pydantic import BaseModel, Field
 
 from ..bhashini import BhashiniError, is_configured as bhashini_is_configured, synthesize as bhashini_synthesize
-from ..languages import language_catalog
+from ..languages import is_enabled_speech_code, language_catalog
 
 from ..errors import ApiError
 from ..languages import is_enabled_speech_code
