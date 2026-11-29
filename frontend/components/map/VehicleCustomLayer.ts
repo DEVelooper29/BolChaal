@@ -4,7 +4,7 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import type { Coordinates } from '@/types';
 import { disposeObject3D } from '@/lib/map/disposeThree';
 import { createVehicleTransform, type VehicleTuning } from '@/lib/map/vehicleTransform';
-import { createPedestrian } from '@/lib/map/pedestrian';
+import { createPedestrian, pedestrianTuning } from '@/lib/map/pedestrian';
 
 export type NavigationAvatar = 'car' | 'pedestrian';
 export type VehicleLayerStatus = 'loading' | 'ready' | 'fallback';
@@ -106,7 +106,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.location = location;
     this.heading = heading;
     this.tuning = tuning;
-    if (this.pedestrian && gait) this.pedestrian.pose(gait.distance, tuning.modelScale, gait.moving);
+    if (this.pedestrian && gait) this.pedestrian.pose(gait.distance, pedestrianTuning(tuning).modelScale, gait.moving);
     this.map?.triggerRepaint();
   }
 
@@ -149,7 +149,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
 
   render(_gl: WebGL2RenderingContext, input: CustomRenderMethodInput) {
     if (!this.visible || !this.renderer || this.status === 'fallback') return;
-    const transform = createVehicleTransform(this.location, this.heading, this.tuning);
+    const transform = createVehicleTransform(this.location, this.heading, this.pedestrian ? pedestrianTuning(this.tuning) : this.tuning);
     const local = new THREE.Matrix4()
       .makeTranslation(transform.mercator.x, transform.mercator.y, transform.mercator.z)
       .multiply(new THREE.Matrix4().makeRotationZ(transform.rotationZRadians))
