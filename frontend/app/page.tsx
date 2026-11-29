@@ -9,6 +9,7 @@ import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
 import LanguageMenu from '@/components/home/LanguageMenu';
+import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
@@ -20,16 +21,16 @@ import { simulationAvatar } from '@/lib/map/navigationAvatars';
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 
 const EMPTY_GEOMETRY: Coordinates[] = [];
-const languageCodes: Record<string, string> = { Kannada: 'kn', Hindi: 'hi', English: 'en' };
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 // Browser logs exclude transcript text, destination names, and precise location.
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
-type SpeechJob = { text: string; language: string; priority: SpeechPriority; deadline?: number | null };
+type SpeechJob = { text: string; locale: string; priority: SpeechPriority; deadline?: number | null };
 
 export default function Home() {
   const [language, setLanguage] = useState('English');
+  const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -162,7 +163,7 @@ export default function Home() {
     setSpoken(true);
     const generation = speechGeneration.current;
     const utterance = new SpeechSynthesisUtterance(job.text);
-    const lang = job.language === 'Kannada' ? 'kn-IN' : job.language === 'Hindi' ? 'hi-IN' : 'en-IN';
+    const lang = job.locale;
     utterance.lang = lang;
     utterance.rate = 0.92;
     const voices = window.speechSynthesis.getVoices();
@@ -183,7 +184,8 @@ export default function Home() {
     if (!('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
-    const jobs = segments.map(segment => ({ text: segment, language: replyLanguage, priority, deadline }));
+    const speechLocale = languageOptions.find(item => item.value === replyLanguage)?.locale ?? 'en-IN';
+    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, priority, deadline }));
     const urgent = priority === 'turn' || priority === 'critical';
     const currentIsLowerPriority = currentSpeech.current && !['turn', 'critical'].includes(currentSpeech.current.priority);
     if (urgent) {
@@ -201,7 +203,7 @@ export default function Home() {
     speechQueue.current.push(...jobs);
     speechQueue.current.sort((left, right) => ranks[left.priority] - ranks[right.priority]);
     drainSpeech.current();
-  }, [language]);
+  }, [language, languageOptions]);
 
   const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { clientError('geolocation_unsupported'); return reject(new Error('Geolocation is not supported by this browser.')); }
@@ -274,10 +276,28 @@ export default function Home() {
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
   }, [language, speak, exitNavigation, phase]);
 
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/languages')
+      .then(response => {
+        if (!response.ok) throw new Error('Language catalogue unavailable');
+        return response.json();
+      })
+      .then(payload => {
+        if (!active || !Array.isArray(payload.languages)) return;
+        const catalogue = payload.languages as LanguageOption[];
+        if (!catalogue.some(item => item.enabled)) return;
+        setLanguageOptions(catalogue);
+        setLanguage(current => catalogue.some(item => item.value === current && item.enabled) ? current : 'English');
+      })
+      .catch(() => clientError('language_catalog_unavailable'));
+    return () => { active = false; };
+  }, []);
+
   const restore = useRef(submit);
   useEffect(() => {
     const preferredLanguage = sessionStorage.getItem('bolchaal-language');
-    if (preferredLanguage && preferredLanguage in languageCodes) setLanguage(preferredLanguage);
+    if (preferredLanguage && FALLBACK_LANGUAGES.some(item => item.value === preferredLanguage)) setLanguage(preferredLanguage);
     const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
     if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
     if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
@@ -287,7 +307,8 @@ export default function Home() {
     setBusy(true); setError('');
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
-      const form = new FormData(); form.append('audio', blob, 'bolchaal-recording.webm'); form.append('language', languageCodes[language] || '');
+      const selectedLanguage = languageOptions.find(item => item.value === language && item.enabled);
+      const form = new FormData(); form.append('audio', blob, 'bolchaal-recording.webm'); form.append('language', selectedLanguage?.sttCode ?? '');
       setStatus('Understanding your voice…');
       const transcription = await fetch('/api/transcribe', { method: 'POST', body: form });
       const transcriptionData = await transcription.json();
@@ -303,7 +324,7 @@ export default function Home() {
       clientError('audio_processing_failed', { reason: message });
       setError(message); setStatus(message); speak(message);
     } finally { clientLog('audio_processing_finished'); setBusy(false); }
-  }, [language, start, submit]);
+  }, [language, languageOptions, start, submit]);
 
   const beginRecording = async () => {
     setError('');
@@ -463,7 +484,7 @@ export default function Home() {
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
               <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
             </div>
-            <LanguageMenu value={language} onChange={value => { setLanguage(value); sessionStorage.setItem('bolchaal-language', value); }}/>
+            <LanguageMenu value={language} languages={languageOptions} onChange={value => { setLanguage(value); sessionStorage.setItem('bolchaal-language', value); }}/>
           </div>
 
           <div className="voice-intro">
