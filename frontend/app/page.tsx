@@ -8,6 +8,7 @@ import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, Ro
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
+import LanguageMenu from '@/components/home/LanguageMenu';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
@@ -26,7 +27,7 @@ const clientLog = (event: string, fields: Record<string, string | number | boole
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 
 export default function Home() {
-  const [language, setLanguage] = useState('Kannada');
+  const [language, setLanguage] = useState('English');
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
@@ -377,12 +378,7 @@ export default function Home() {
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
               <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
             </div>
-            <div className="voice-language">
-              <select id="language" aria-label="Conversation language" value={language} onChange={e => { setLanguage(e.target.value); sessionStorage.setItem('bolchaal-language', e.target.value); }}>
-                <option>Kannada</option><option>Hindi</option><option>English</option>
-              </select>
-              <ChevronDown size={12} aria-hidden="true"/>
-            </div>
+            <LanguageMenu value={language} onChange={value => { setLanguage(value); sessionStorage.setItem('bolchaal-language', value); }}/>
           </div>
 
           <div className="voice-intro">
