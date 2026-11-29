@@ -20,8 +20,11 @@ const categoryIcon = (category: string | null) => {
 
 function endpointElement(kind: 'start' | 'destination') {
   const element = document.createElement('div');
-  element.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
+  element.className = 'bolchaal-endpoint-anchor';
   element.setAttribute('aria-label', kind === 'start' ? 'Route start' : 'Route destination');
+  const pin = document.createElement('div');
+  pin.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
+  element.append(pin);
   return element;
 }
 

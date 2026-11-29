@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
@@ -48,7 +48,30 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   const [diagnostics, setDiagnostics] = useState<PresentationDiagnostics | null>(null);
   clickHandler.current = onMapClick;
   vehicleTuningRef.current = vehicleTuning;
-  const points = useMemo(() => geometry.length ? geometry : [start, destination].filter(Boolean) as Coordinates[], [destination, geometry, start]);
+  // Include the actual endpoint pins as well as every vertex of the route.
+  const points = useMemo(() => [...(start ? [start] : []), ...geometry, ...(destination ? [destination] : [])], [destination, geometry, start]);
+  const fitOverview = useCallback((duration: number) => {
+    if (!map || !ready || !canFitOverview || !points.length) return;
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    if (!width || !height) return;
+    const padding = {
+      top: Math.min(76, Math.floor(height * .22)),
+      bottom: Math.min(60, Math.floor(height * .18)),
+      left: Math.min(72, Math.floor(width * .20)),
+      right: Math.min(72, Math.floor(width * .20)),
+    };
+    // fitBounds uses a flat projected rectangle. Reset chase-camera tilt,
+    // bearing and persistent padding before fitting to avoid clipping pins.
+    map.jumpTo({ pitch: 0, bearing: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 } });
+    if (points.length === 1) {
+      map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration });
+      return;
+    }
+    const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
+    map.fitBounds(bounds, { padding, maxZoom: 17, pitch: 0, bearing: 0, duration, linear: true });
+  }, [map, ready, canFitOverview, points]);
+  const fitOverviewRef = useRef(fitOverview);
+  fitOverviewRef.current = fitOverview;
   const sections = useMemo(() => geometry.length && cumulativeDistances.length === geometry.length ? splitRouteAtDistance(geometry, cumulativeDistances, travelledDistance) : { travelled: [] as Coordinates[], remaining: geometry }, [cumulativeDistances, geometry, travelledDistance]);
   const landmarkNavigationActive = navigating && (!navigationStatus || ['navigating', 'paused', 'arrived'].includes(navigationStatus));
   const visibleLandmarks = useMemo(() => selectLandmarksForMap(landmarks, { navigating: landmarkNavigationActive, travelledDistance, nearbyBehindMeters: 0 }), [landmarks, landmarkNavigationActive, travelledDistance]);
@@ -76,24 +99,33 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
 
   useEffect(() => {
     if (!map || !container.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => map.resize());
-    observer.observe(container.current);
+    const element = container.current;
+    let width = element.clientWidth;
+    let height = element.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = element.clientWidth;
+      const nextHeight = element.clientHeight;
+      if (width === nextWidth && height === nextHeight) return;
+      width = nextWidth;
+      height = nextHeight;
+      map.resize();
+      // Refit only in overview mode; never interfere with the chase camera.
+      fitOverviewRef.current(0);
+    });
+    observer.observe(element);
     return () => observer.disconnect();
   }, [map]);
 
   useEffect(() => { onReadyChange?.(ready); }, [ready, onReadyChange]);
 
   useEffect(() => {
-    if (!map || !ready || !canFitOverview || !points.length) return;
-    if (overview.current) {
-      const sameRoute = overview.current.geometry === geometry;
-      overview.current = null;
-      if (sameRoute) return;
-    }
-    if (points.length === 1) { map.easeTo({ center: toLngLat(points[0]), zoom: 15, duration: 500 }); return; }
-    const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
-    map.fitBounds(bounds, { padding: 36, maxZoom: 17, duration: 600 });
-  }, [map, canFitOverview, points, ready, geometry]);
+    if (!map || !ready || !canFitOverview) return;
+    const returningFromNavigation = overview.current !== null;
+    overview.current = null;
+    map.resize();
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    fitOverview(returningFromNavigation || reduced ? 0 : 600);
+  }, [map, ready, canFitOverview, fitOverview]);
 
   // Only this effect owns the camera while entering/exiting. The frame
   // controller is installed after entry and destroyed before exit.

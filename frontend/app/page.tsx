@@ -346,7 +346,7 @@ export default function Home() {
         />}
   </main>
   <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
-    <MapView start={navigationRoute?.snappedStart ?? start} destination={navigationRoute?.snappedDestination ?? destination}
+    <MapView start={route?.snappedStart ?? start} destination={route?.snappedDestination ?? destination}
       geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
       currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
