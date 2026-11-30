@@ -23,7 +23,7 @@ import { chaseCameraTarget, DEFAULT_CHASE_TUNING, PEDESTRIAN_CHASE_PITCH, Naviga
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
-const DEFAULT_CENTER_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
+const DEFAULT_MAP_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
 
 type MapViewProps = { start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
 
@@ -202,14 +202,14 @@ export default function MapView({ start, destination, geometry, cumulativeDistan
   useEffect(() => {
     if (!map || !ready) return;
     if (!map.getSource('location-accuracy')) {
-      map.addSource('location-accuracy', { type: 'geojson', data: accuracyCircle(DEFAULT_CENTER_COORDINATE, 0) });
+      map.addSource('location-accuracy', { type: 'geojson', data: accuracyCircle(DEFAULT_MAP_COORDINATE, 0) });
       map.addLayer({ id: 'location-accuracy-fill', type: 'fill', source: 'location-accuracy', paint: { 'fill-color': '#9ce2c5', 'fill-opacity': 0.18 } });
       map.addLayer({ id: 'location-accuracy-line', type: 'line', source: 'location-accuracy', paint: { 'line-color': '#16825d', 'line-width': 1 } });
     }
-    (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_CENTER_COORDINATE, currentLocation?.accuracy ?? 0));
+    (map.getSource('location-accuracy') as GeoJSONSource).setData(accuracyCircle(currentLocation ?? DEFAULT_MAP_COORDINATE, currentLocation?.accuracy ?? 0));
   }, [currentLocation, map, ready]);
 
-  const layerLocation = phase ? currentLocation ?? { ...(start ?? DEFAULT_CENTER_COORDINATE), heading: null, speed: 0, accuracy: 0, timestamp: 0 } : currentLocation;
+  const layerLocation = phase ? currentLocation ?? { ...(start ?? DEFAULT_MAP_COORDINATE), heading: null, speed: 0, accuracy: 0, timestamp: 0 } : currentLocation;
   const vehiclePanel = <VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning} docked/>;
   const performancePanel = <section className="dev-diagnostic-block" aria-label="Rendering diagnostics"><h3>Rendering</h3><div className="dev-metric-grid"><div><span>Performance</span><strong>{diagnostics?.fps.toFixed(1) ?? '—'} <small>FPS</small></strong></div><div><span>Render status</span><strong className="dev-status-value">{vehicleStatus}</strong></div></div><dl><div><dt>Heading</dt><dd>{diagnostics?.heading.toFixed(1) ?? '—'}°</dd></div><div><dt>Camera</dt><dd>{diagnostics?.cameraState ?? 'preview'}</dd></div><div><dt>Position</dt><dd>{diagnostics ? `${diagnostics.position.latitude.toFixed(5)}, ${diagnostics.position.longitude.toFixed(5)}` : '—'}</dd></div><div><dt>Distance</dt><dd>{diagnostics?.distance.toFixed(1) ?? '—'} m</dd></div></dl></section>;
   const landmarkPanel = landmarkDiagnostics && <div className="navigation-landmark-diagnostics font-mono text-xs leading-5 text-white"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>;
