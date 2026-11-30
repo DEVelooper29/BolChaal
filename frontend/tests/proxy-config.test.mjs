@@ -4,22 +4,31 @@ import test from "node:test";
 import nextConfig from "../next.config.mjs";
 
 
-test("rewrites API paths to the default FastAPI backend", async () => {
+test("uses local service defaults outside production", async () => {
   delete process.env.BACKEND_URL;
   delete process.env.AGENT_URL;
+  process.env.NODE_ENV = "development";
   process.env.NEXT_PUBLIC_API_URL = "https://should-not-be-used.example";
 
   const rewrites = await nextConfig.rewrites();
 
-  assert.deepEqual(rewrites, [
-    { source: "/api/health", destination: "http://127.0.0.1:8000/health" },
-    { source: "/agent-health", destination: "http://127.0.0.1:8001/health" },
-    {
-      source: "/api/:path*",
-      destination: "http://127.0.0.1:8000/api/:path*",
-    },
-    { source: "/agent/:path*", destination: "http://127.0.0.1:8001/agent/:path*" },
-  ]);
+  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "http://127.0.0.1:8000/health");
+  assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "http://127.0.0.1:8001/health");
+  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "http://127.0.0.1:8000/api/:path*");
+  assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "http://127.0.0.1:8001/agent/:path*");
+});
+
+test("uses the deployed Render services as production defaults", async () => {
+  delete process.env.BACKEND_URL;
+  delete process.env.AGENT_URL;
+  process.env.NODE_ENV = "production";
+
+  const rewrites = await nextConfig.rewrites();
+
+  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend.onrender.com/health");
+  assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "https://bolchaal-agent.onrender.com/health");
+  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend.onrender.com/api/:path*");
+  assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "https://bolchaal-agent.onrender.com/agent/:path*");
 });
 
 
