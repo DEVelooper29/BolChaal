@@ -5,13 +5,14 @@ const nextConfig = {
   experimental: { cpus: 1, webpackBuildWorker: false },
   async rewrites() {
     const isProduction = process.env.NODE_ENV === "production";
+    // Production must always target the currently deployed Render services.
+    // This avoids stale Vercel BACKEND_URL / AGENT_URL values routing wake-up
+    // checks to an old service. Local development can still override localhost.
     const backendUrl = (
-      process.env.BACKEND_URL ||
-      (isProduction ? "https://bolchaal-backend-zzvp.onrender.com" : "http://127.0.0.1:8000")
+      isProduction ? "https://bolchaal-backend.onrender.com" : (process.env.BACKEND_URL || "http://127.0.0.1:8000")
     ).replace(/\/$/, "");
     const agentUrl = (
-      process.env.AGENT_URL ||
-      (isProduction ? "https://bolchaal-agent.onrender.com" : "http://127.0.0.1:8001")
+      isProduction ? "https://bolchaal-agent.onrender.com" : (process.env.AGENT_URL || "http://127.0.0.1:8001")
     ).replace(/\/$/, "");
     return [
       // Keep these exact health routes ahead of the API catch-all rewrites.

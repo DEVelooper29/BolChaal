@@ -18,16 +18,16 @@ test("uses local service defaults outside production", async () => {
   assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "http://127.0.0.1:8001/agent/:path*");
 });
 
-test("uses the deployed Render services as production defaults", async () => {
-  delete process.env.BACKEND_URL;
-  delete process.env.AGENT_URL;
+test("uses the supplied Render services in production, even with stale environment overrides", async () => {
+  process.env.BACKEND_URL = "https://old-backend.onrender.com";
+  process.env.AGENT_URL = "https://old-agent.onrender.com";
   process.env.NODE_ENV = "production";
 
   const rewrites = await nextConfig.rewrites();
 
-  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend-zzvp.onrender.com/health");
+  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend.onrender.com/health");
   assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "https://bolchaal-agent.onrender.com/health");
-  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend-zzvp.onrender.com/api/:path*");
+  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend.onrender.com/api/:path*");
   assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "https://bolchaal-agent.onrender.com/agent/:path*");
 });
 
