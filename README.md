@@ -2,6 +2,28 @@
 
 BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into a Next.js frontend, Python FastAPI backend, and LangGraph agent.
 
+## Docker quick start (no API keys or .env files)
+
+Install and start Docker Desktop (or Docker Engine with Compose v2), then run:
+
+```sh
+git clone https://github.com/DEVelooper29/BolChaal.git
+cd BolChaal
+docker compose up --build -d
+```
+
+Open http://localhost:3000. Simulation is enabled. The default Docker setup runs the frontend locally and uses the hosted Render backend and agent; internet access and working hosted services are required. Render may cold-start on the first request.
+
+Stop with `docker compose down`. Inspect logs with `docker compose logs -f`.
+
+For full local development (frontend, backend and agent), configure `backend/.env` and `agent/.env` with your own credentials, then run:
+
+```sh
+docker compose -f docker-compose.local.yml up --build -d
+```
+
+Stop the local stack with `docker compose -f docker-compose.local.yml down` before switching modes. See [Docker quick start](DOCKER-QUICKSTART.md) for details.
+
 ## Repository structure
 
 ```text

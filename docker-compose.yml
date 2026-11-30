@@ -1,0 +1,24 @@
+name: bolchaal
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_URL: https://bolchaal-backend.onrender.com
+        AGENT_URL: https://bolchaal-agent.onrender.com
+        NEXT_PUBLIC_ENABLE_SIMULATION: "true"
+        NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS: "10000"
+    environment:
+      BACKEND_URL: https://bolchaal-backend.onrender.com
+      AGENT_URL: https://bolchaal-agent.onrender.com
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
