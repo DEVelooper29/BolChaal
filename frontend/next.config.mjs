@@ -10,6 +10,9 @@ const nextConfig = {
     );
     const agentUrl = (process.env.AGENT_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
     return [
+      // Keep these exact health routes ahead of the API catch-all rewrites.
+      { source: "/api/health", destination: `${backendUrl}/health` },
+      { source: "/agent-health", destination: `${agentUrl}/health` },
       {
         source: "/api/:path*",
         destination: `${backendUrl}/api/:path*`,

@@ -31,12 +31,41 @@ const clientError = (event: string, fields: Record<string, string | number | boo
 type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
 type SpeechJob = { text: string; locale: string; languageCode: string; priority: SpeechPriority; deadline?: number | null };
 
+const SERVICE_CHECK_INTERVAL_MS = 5000;
+const SERVICE_CHECK_TIMEOUT_MS = 15000;
+
+async function checkServiceHealth(path: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), SERVICE_CHECK_TIMEOUT_MS);
+  try {
+    const response = await fetch(path, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return false;
+    const payload = await response.json().catch(() => null);
+    return payload?.status === 'ok';
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export default function Home() {
   const [language, setLanguage] = useState('Auto-detect');
   const [detectedLanguage, setDetectedLanguage] = useState('English');
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
+  const [backendReady, setBackendReady] = useState(false);
+  const [agentReady, setAgentReady] = useState(false);
+  const [startupAttempts, setStartupAttempts] = useState(0);
+  const servicesReady = backendReady && agentReady;
+  const startupMessage = servicesReady
+    ? 'Navigation services are ready.'
+    : backendReady
+      ? 'Starting the AI navigation assistant…'
+      : agentReady
+        ? 'Connecting to the navigation backend…'
+        : 'Waking up navigation services…';
   const [changingTravelMode, setChangingTravelMode] = useState(false);
   const travelModeChanging = useRef(false);
   const [listening, setListening] = useState(false);
@@ -350,6 +379,10 @@ export default function Home() {
   }, [currentLanguage, speak, stopSpeaking]);
 
   const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string, silentCompletion = false) => {
+    if (!servicesReady) {
+      setStatus(startupMessage);
+      return null;
+    }
     if (sending.current) return null;
     const backgroundUpdate = event.event === 'navigation_update' || silentCompletion;
     const sequence = ++requestSequence.current;
@@ -429,18 +462,53 @@ export default function Home() {
       clientError('agent_failed', { trace: turn.turnId });
       return null;
     } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, currentLanguage, speak, announceArrival, phase]);
+  }, [language, currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage]);
 
   useEffect(() => {
+    let active = true;
+    let retryTimer: number | undefined;
+    let attempts = 0;
+
+    const checkServices = async () => {
+      attempts += 1;
+      if (active) setStartupAttempts(attempts);
+
+      const [backend, agent] = await Promise.all([
+        checkServiceHealth('/api/health'),
+        checkServiceHealth('/agent-health'),
+      ]);
+      if (!active) return;
+
+      setBackendReady(backend);
+      setAgentReady(agent);
+      if (backend && agent) {
+        clientLog('services_ready', { attempts });
+        return;
+      }
+
+      clientLog('services_starting', { attempts, backend, agent });
+      retryTimer = window.setTimeout(() => { void checkServices(); }, SERVICE_CHECK_INTERVAL_MS);
+    };
+
+    void checkServices();
+    return () => {
+      active = false;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!servicesReady) return;
     let active = true;
     void fetch('/api/speech/tts-status')
       .then(response => response.ok ? response.json() : null)
       .then(payload => { if (active) setServerTtsEnabled(Boolean(payload?.configured)); })
       .catch(() => { if (active) setServerTtsEnabled(false); });
     return () => { active = false; };
-  }, []);
+  }, [servicesReady]);
 
   useEffect(() => {
+    if (!servicesReady) return;
     let active = true;
     void fetch('/api/languages')
       .then(response => {
@@ -463,16 +531,17 @@ export default function Home() {
       })
       .catch(() => clientError('language_catalog_unavailable'));
     return () => { active = false; };
-  }, []);
+  }, [servicesReady]);
 
   const restore = useRef(submit);
+  restore.current = submit;
   useEffect(() => {
     const preferredLanguage = sessionStorage.getItem('bolchaal-language');
     if (preferredLanguage && FALLBACK_LANGUAGES.some(item => item.value === preferredLanguage)) setLanguage(preferredLanguage);
     const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
     if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
-    if (sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
-  }, []);
+    if (servicesReady && sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
+  }, [servicesReady]);
 
   // Automatically use the visitor's GPS position as the default start point.
   // A previously selected Siddapura demo location remains an explicit choice.
@@ -539,6 +608,7 @@ export default function Home() {
   }, [language, languageOptions, start, submit]);
 
   const beginRecording = async () => {
+    if (!servicesReady) { setStatus(startupMessage); return; }
     setError('');
     clientLog('recording_permission_requested');
     try {
@@ -609,7 +679,7 @@ export default function Home() {
   };
 
   const beginNavigation = async (mode: LocationProviderMode) => {
-    if (startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
+    if (!servicesReady || startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
     if (demoLocation) mode = 'simulation';
     startPending.current = true;
     lastNavigationUpdate.current = 0;
@@ -808,23 +878,30 @@ export default function Home() {
             <h1>{destination && route ? 'Ready to go?' : 'Where to next?'}</h1>
             <p>{destination && route ? 'Change your destination anytime.' : 'Just say where you want to go.'}</p>
           </div>
-          <div className="voice-hero" data-state={listening ? 'listening' : busy ? 'processing' : 'idle'}>
+          <div className="service-readiness" data-ready={servicesReady} role="status" aria-live="polite">
+            <span className="service-readiness-dot" aria-hidden="true"/>
+            <div className="service-readiness-copy">
+              <strong>{startupMessage}</strong>
+              {!servicesReady && <small>{startupAttempts > 1 ? "Still starting — we'll keep retrying automatically." : 'The first connection can take up to a minute.'}</small>}
+            </div>
+          </div>
+          <div className="voice-hero" data-state={listening ? 'listening' : busy || !servicesReady ? 'processing' : 'idle'}>
             <div ref={waveformRef} className="voice-orb-row">
               <div className="voice-wave" aria-hidden="true">{[12, 23, 16, 32, 21, 13].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${i * 95}ms` }}/>)}</div>
-              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy} aria-label={listening ? 'Stop recording' : 'Start recording'} aria-pressed={listening} className="voice-orb">
+              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy || !servicesReady} aria-label={listening ? 'Stop recording' : !servicesReady ? 'Navigation services are starting' : 'Start recording'} aria-pressed={listening} className="voice-orb">
                 {listening ? <Pause size={30} aria-hidden="true"/> : <Mic size={30} aria-hidden="true"/>}
               </button>
               <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
             </div>
-            <div className="voice-hero-label" aria-live="polite">{listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : 'Tap to speak'}</div>
+            <div className="voice-hero-label" aria-live="polite">{listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : !servicesReady ? 'Connecting to navigation services…' : 'Tap to speak'}</div>
             <p className="voice-hero-example">“{DEMO_DESTINATION_EXAMPLE}”</p>
           </div>
 
           </div>
-          <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
+          <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && servicesReady && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
             <Keyboard size={17} aria-hidden="true"/>
-            <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} placeholder="Or type a destination…"/>
-            <button type="submit" aria-label="Send request" title="Send request" disabled={busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
+            <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} disabled={!servicesReady} placeholder={servicesReady ? 'Or type a destination…' : 'Connecting to navigation services…'}/>
+            <button type="submit" aria-label="Send request" title="Send request" disabled={!servicesReady || busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
           </form>
           <div data-tour="location">
           <div className="voice-quick-actions">
@@ -859,11 +936,11 @@ export default function Home() {
               <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
               <div><b>{formatDistance(route.distanceMeters)}</b><span>Estimated journey</span></div>
             </div>
-            <div className="travel-mode-picker" role="group" aria-label="Travel mode">{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
+            <div className="travel-mode-picker" role="group" aria-label="Travel mode">{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
             {changingTravelMode && <p role="status" className="travel-mode-status">Calculating route…</p>}
             <div data-tour="start">
-            <button type="button" disabled={busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
-            {simulationEnabled && !demoLocation && <button type="button" disabled={busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
+            {simulationEnabled && !demoLocation && <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
             </div>
             <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
