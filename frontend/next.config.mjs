@@ -7,7 +7,7 @@ const nextConfig = {
     const isProduction = process.env.NODE_ENV === "production";
     const backendUrl = (
       process.env.BACKEND_URL ||
-      (isProduction ? "https://bolchaal-backend.onrender.com" : "http://127.0.0.1:8000")
+      (isProduction ? "https://bolchaal-backend-zzvp.onrender.com" : "http://127.0.0.1:8000")
     ).replace(/\/$/, "");
     const agentUrl = (
       process.env.AGENT_URL ||

@@ -25,9 +25,9 @@ test("uses the deployed Render services as production defaults", async () => {
 
   const rewrites = await nextConfig.rewrites();
 
-  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend.onrender.com/health");
+  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend-zzvp.onrender.com/health");
   assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "https://bolchaal-agent.onrender.com/health");
-  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend.onrender.com/api/:path*");
+  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend-zzvp.onrender.com/api/:path*");
   assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "https://bolchaal-agent.onrender.com/agent/:path*");
 });
 
