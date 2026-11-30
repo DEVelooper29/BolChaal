@@ -5,7 +5,7 @@ import type { VehicleTuning } from './vehicleTransform';
 // Restore the original model tuning. The separate presentation multiplier
 // applies only when drawing the character and animating its visible limbs.
 export const PEDESTRIAN_SCALE_MULTIPLIER = 2.4;
-export const PEDESTRIAN_DISPLAY_SCALE = 0.55;
+export const PEDESTRIAN_DISPLAY_SCALE = 0.18;
 export function pedestrianTuning(tuning: VehicleTuning): VehicleTuning {
   return { ...tuning, modelScale: tuning.modelScale * PEDESTRIAN_SCALE_MULTIPLIER, yawDegrees: tuning.yawDegrees + 180 };
 }

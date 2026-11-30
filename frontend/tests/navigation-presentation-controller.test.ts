@@ -110,17 +110,17 @@ describe('NavigationPresentationController', () => {
     expect(target.bearing).toBeCloseTo(0);
   });
 
-  it('uses a more overhead walking profile without mutating car or cycle tuning', () => {
+  it('uses an overhead walking profile without mutating car or cycle tuning', () => {
     const walking = chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'pedestrian');
-    expect(walking).toMatchObject({ pitch: 72, zoom: 20, cameraLookaheadMeters: 0, bearingLookaheadMeters: 6 });
+    expect(walking).toMatchObject({ pitch: 62, zoom: 20, cameraLookaheadMeters: 0, bearingLookaheadMeters: 6 });
     expect(chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'car')).toBe(DEFAULT_CHASE_TUNING);
     expect(chaseTuningForAvatar(DEFAULT_CHASE_TUNING, 'cyclist')).toBe(DEFAULT_CHASE_TUNING);
     const target = chaseCameraTarget(geometry, cumulativeDistances, 0, DEFAULT_CHASE_TUNING, 844, 390, 'pedestrian');
-    expect(target).toMatchObject({ pitch: 72, zoom: 20, center: [geometry[0].longitude, geometry[0].latitude], padding: { top: 422, bottom: 0 } });
+    expect(target).toMatchObject({ pitch: 62, zoom: 20, center: [geometry[0].longitude, geometry[0].latitude], padding: { top: 422, bottom: 0 } });
     const h = harness(true);
     h.controller.updateSnapshot(snapshot()); h.step(16);
     h.controller.updateTuning(DEFAULT_CHASE_TUNING, 'pedestrian');
-    expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 72, zoom: 20 });
+    expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 62, zoom: 20 });
     h.controller.updateTuning(DEFAULT_CHASE_TUNING, 'cyclist');
     expect(h.map.jumpTo.mock.lastCall![0]).toMatchObject({ pitch: 70, zoom: 18.5 });
     h.controller.destroy();
