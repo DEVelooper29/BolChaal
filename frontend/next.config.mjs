@@ -9,7 +9,7 @@ const nextConfig = {
     // Preserve the hosted production URLs on Vercel. Docker builds explicitly
     // opt in to configurable service URLs for the reviewer and full-local modes.
     const backendUrl = (
-      useHostedDefaults ? "https://bolchaal-backend.onrender.com" : (process.env.BACKEND_URL || "http://127.0.0.1:8000")
+      useHostedDefaults ? "https://bolchaal-backend-zzvp.onrender.com" : (process.env.BACKEND_URL || "http://127.0.0.1:8000")
     ).replace(/\/$/, "");
     const agentUrl = (
       useHostedDefaults ? "https://bolchaal-agent.onrender.com" : (process.env.AGENT_URL || "http://127.0.0.1:8001")

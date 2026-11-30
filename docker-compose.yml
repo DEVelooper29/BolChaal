@@ -6,12 +6,12 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        BACKEND_URL: https://bolchaal-backend.onrender.com
+        BACKEND_URL: https://bolchaal-backend-zzvp.onrender.com
         AGENT_URL: https://bolchaal-agent.onrender.com
         NEXT_PUBLIC_ENABLE_SIMULATION: "true"
         NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS: "10000"
     environment:
-      BACKEND_URL: https://bolchaal-backend.onrender.com
+      BACKEND_URL: https://bolchaal-backend-zzvp.onrender.com
       AGENT_URL: https://bolchaal-agent.onrender.com
     ports:
       - "127.0.0.1:3000:3000"
