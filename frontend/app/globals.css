@@ -774,9 +774,12 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   .shared-navigation[data-phase="home"] .shared-map-host .maplibregl-ctrl-top-left .maplibregl-ctrl { margin:8px 0 0; }
   .home-layout > .home-stage > .home-floating-pane { order:2; position:relative; z-index:15; flex:none; min-width:0; max-height:48dvh; overflow:auto; overscroll-behavior:contain; background:#f9fcf8; border-top:1px solid #dce7dc; box-shadow:0 -6px 20px #183d3014; }
   .home-layout > .home-stage > .home-floating-pane > .voice-pane-body { display:flex; flex-direction:column; gap:5px; padding:9px 14px max(9px,env(safe-area-inset-bottom)); margin:0; background:transparent !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; }
-  .voice-pane-body > [data-tour="speak"] { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  .voice-pane-header { flex:1; min-width:0; }
-  .voice-pane-identity { gap:6px; }
+  /* Keep the language header, service status and microphone on separate rows. */
+  .voice-pane-body > [data-tour="speak"] { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:8px; min-width:0; }
+  .voice-pane-header { min-width:0; gap:8px; }
+  .voice-pane-identity { flex:1; gap:6px; }
+  .voice-pane-body > [data-tour="speak"] > .service-readiness { min-width:0; margin:0; }
+  .voice-pane-body > [data-tour="speak"] > .service-readiness .service-readiness-copy { overflow-wrap:anywhere; }
   .voice-pane-identity small, .voice-pane-icon, .voice-intro, .voice-hero-example { display:none; }
   .voice-pane-identity strong { font-size:13px; }
   .voice-pane-header .language-trigger { min-height:44px; padding:6px 9px; }
