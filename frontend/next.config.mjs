@@ -9,7 +9,7 @@ const nextConfig = {
     // This avoids stale Vercel BACKEND_URL / AGENT_URL values routing wake-up
     // checks to an old service. Local development can still override localhost.
     const backendUrl = (
-      isProduction ? "https://bolchaal-backend.onrender.com" : (process.env.BACKEND_URL || "http://127.0.0.1:8000")
+      isProduction ? "https://bolchaal-backend-zzvp.onrender.com" : (process.env.BACKEND_URL || "http://127.0.0.1:8000")
     ).replace(/\/$/, "");
     const agentUrl = (
       isProduction ? "https://bolchaal-agent.onrender.com" : (process.env.AGENT_URL || "http://127.0.0.1:8001")
@@ -28,4 +28,3 @@ const nextConfig = {
 };
 
 export default nextConfig;
-
