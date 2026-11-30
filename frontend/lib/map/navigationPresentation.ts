@@ -33,10 +33,10 @@ export const DEFAULT_CHASE_TUNING: ChaseTuning = {
   transitionDurationMs: 1400,
 };
 
-export const PEDESTRIAN_CHASE_PITCH = 62;
+export const PEDESTRIAN_CHASE_PITCH = 72;
 export const PEDESTRIAN_CHASE_ZOOM = 20;
 
-// Walking uses a smaller real-world avatar and a distinctly more overhead chase angle; never mutate car/cycle tuning.
+// Walking keeps a closer chase view with a slightly more overhead angle; never mutate car/cycle tuning.
 export function chaseTuningForAvatar(tuning: ChaseTuning, avatar: NavigationAvatar): ChaseTuning {
   return avatar === 'pedestrian' ? { ...tuning, pitch: PEDESTRIAN_CHASE_PITCH, zoom: PEDESTRIAN_CHASE_ZOOM, cameraLookaheadMeters: 0, bearingLookaheadMeters: 6 } : tuning;
 }

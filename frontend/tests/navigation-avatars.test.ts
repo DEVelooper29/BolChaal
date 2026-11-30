@@ -13,10 +13,10 @@ describe('navigation avatars', () => {
     expect(avatarTuning('sports-car',tuning)).toEqual({...tuning,yawDegrees:270});
     expect(avatarTuning('cyclist',tuning).modelScale).toBeCloseTo(5.25);
   });
-  it('scales only the visible pedestrian to 18 percent of its tuned size', () => {
+  it('scales only the visible pedestrian to 55 percent of its original size', () => {
     const tuning={modelScale:2.5,yawDegrees:90,altitudeMeters:0};
     const rendered=avatarRenderTuning('pedestrian',tuning);
-    expect(rendered.modelScale).toBeCloseTo(1.08);
+    expect(rendered.modelScale).toBeCloseTo(3.3);
     expect(rendered.yawDegrees).toBe(270);
     expect(avatarTuning('pedestrian',tuning).modelScale).toBe(6);
     for (const avatar of ['car','cyclist','sports-car'] as const) {
