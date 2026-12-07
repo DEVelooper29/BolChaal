@@ -44,14 +44,14 @@ POST /api/synthesize
 Content-Type: application/json
 
 {
-  "text": "डावीकडे वळा",
-  "language": "mr",
+  "text": "ડાબે વળો",
+  "language": "gu",
   "gender": "female",
   "speed": 0.92
 }
 ```
 
-A successful response is WAV audio. If the chosen pipeline does not expose a TTS service for that language, the endpoint returns a safe service error rather than pretending synthesis succeeded.
+A successful response is WAV audio. For Gujarati, BolChaal sends language code `gu` and expects the selected pipeline to expose a Gujarati TTS service. If the pipeline does not expose that service, the endpoint returns a safe error and the frontend falls back to a compatible browser Gujarati voice when available.
 
 ## 4. Language rollout checklist
 
