@@ -1,4 +1,5 @@
 import re
+from time import perf_counter
 from typing import TypedDict
 from uuid import uuid4
 
@@ -263,6 +264,7 @@ def build_graph(tools, model, saver):
             "area": choice.get("locality") or choice.get("address"),
             "landmarks": [item["name"] for item in choice.get("nearby", [])],
         } for choice in choices]
+        inference_started = perf_counter()
         try:
             intent = await model.interpret(
                 state["pending_text"], labels, state.get("query"), state["turn"]["language"],
@@ -276,6 +278,8 @@ def build_graph(tools, model, saver):
             )
         except CredentialError as exc:
             return respond(await localize_text(state, str(exc)), "recoverable_failure", retry="")
+        finally:
+            logger.info("[perf] component=agent stage=intent_inference trace=%s duration_ms=%.3f", trace_id.get(), (perf_counter() - inference_started) * 1000)
         if intent is None:
             return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
@@ -664,7 +668,11 @@ def build_graph(tools, model, saver):
 
     def log_node(name, node):
         async def run(state):
-            updates = await node(state)
+            started = perf_counter()
+            try:
+                updates = await node(state)
+            finally:
+                logger.info("[perf] component=agent stage=node.%s trace=%s duration_ms=%.3f", name, trace_id.get(), (perf_counter() - started) * 1000)
             logger.debug("[agent] node_result trace=%s node=%s updates=%r", trace_id.get(), name, updates)
             if updates.get("next") == END and updates.get("reply"):
                 text = state.get("pending_text") or state["turn"].get("text")

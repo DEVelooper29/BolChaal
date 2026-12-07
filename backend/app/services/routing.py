@@ -7,6 +7,7 @@ from uuid import uuid4
 import httpx
 
 from ..errors import ApiError
+from ..logging import perf_span
 from ..models import Coordinates, LandmarkDiagnostics, RouteRequest, RouteResult, RouteStep
 from .landmarks import fetch_route_landmarks
 
@@ -176,11 +177,12 @@ async def calculate_route(
         f"{start.longitude},{start.latitude};{destination.longitude},{destination.latitude}"
     )
     try:
-        response = await _get_osrm(http,
-            url,
-            params={"overview": "full", "geometries": "geojson", "steps": "true"},
-            timeout=20.0,
-        )
+        with perf_span("routing.osrm_request", travel_mode=route_request.travel_mode):
+            response = await _get_osrm(http,
+                url,
+                params={"overview": "full", "geometries": "geojson", "steps": "true"},
+                timeout=20.0,
+            )
     except httpx.HTTPError as exc:
         raise ApiError(502, "Routing service is unavailable.") from exc
     if not response.is_success:
@@ -192,23 +194,24 @@ async def calculate_route(
     if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):
         raise ApiError(404, "No route found for this destination.")
 
-    route = data["routes"][0]
-    raw_coordinates = (route.get("geometry") or {}).get("coordinates") or []
-    geometry = [
-        Coordinates(latitude=float(latitude), longitude=float(longitude))
-        for longitude, latitude in raw_coordinates
-    ]
-    if not geometry:
-        raise ApiError(404, "No route found for this destination.")
-    cumulative_distances = cumulative_geometry_distances(geometry)
-    waypoints = data.get("waypoints") or []
-    snapped_start = _coordinates(
-        waypoints[0].get("location") if len(waypoints) > 0 else None, geometry[0]
-    )
-    snapped_destination = _coordinates(
-        waypoints[-1].get("location") if len(waypoints) > 1 else None, geometry[-1]
-    )
-    route_geojson = {"type": "LineString", "coordinates": raw_coordinates}
+    with perf_span("routing.geometry_decode"):
+        route = data["routes"][0]
+        raw_coordinates = (route.get("geometry") or {}).get("coordinates") or []
+        geometry = [
+            Coordinates(latitude=float(latitude), longitude=float(longitude))
+            for longitude, latitude in raw_coordinates
+        ]
+        if not geometry:
+            raise ApiError(404, "No route found for this destination.")
+        cumulative_distances = cumulative_geometry_distances(geometry)
+        waypoints = data.get("waypoints") or []
+        snapped_start = _coordinates(
+            waypoints[0].get("location") if len(waypoints) > 0 else None, geometry[0]
+        )
+        snapped_destination = _coordinates(
+            waypoints[-1].get("location") if len(waypoints) > 1 else None, geometry[-1]
+        )
+        route_geojson = {"type": "LineString", "coordinates": raw_coordinates}
     landmark_result = await fetch_route_landmarks(
         client=landmark_supabase,
         route_geojson=route_geojson,

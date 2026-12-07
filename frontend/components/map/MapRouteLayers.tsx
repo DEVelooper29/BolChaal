@@ -58,14 +58,19 @@ export default function MapRouteLayers({ map, ready, travelled, remaining, revea
       return;
     }
     const duration = routeRevealDurationMs(total);
+    console.info('[perf]', { component: 'browser', stage: 'route.reveal_scheduled', routeId: revealRouteId, planned_ms: Math.round(duration), at_ms: Math.round(performance.now()) });
     drawing.current = true;
     let frame = 0;
     let started: number | undefined;
     setLine(map, 'route-remaining', []);
     const draw = (now: number) => {
-      started ??= now;
+      if (started === undefined) {
+        started = now;
+        console.info('[perf]', { component: 'browser', stage: 'route.first_frame', routeId: revealRouteId, at_ms: Math.round(now) });
+      }
       const progress = Math.min(1, (now - started) / duration);
       if (progress >= 1) {
+        console.info('[perf]', { component: 'browser', stage: 'route.reveal_complete', routeId: revealRouteId, duration_ms: Math.round(now - started), planned_ms: Math.round(duration), at_ms: Math.round(now) });
         complete();
         return;
       }

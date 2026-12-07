@@ -171,12 +171,19 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
       registry.set(landmark.id, entry);
       if (shouldReveal && !existing) {
         entry.button.style.setProperty('--landmark-reveal-delay', `${index * interval}ms`);
+        if (index === 0 || index === ordered.length - 1) {
+          if (index === 0) entry.button.addEventListener('animationstart', () => console.info('[perf]', { component: 'browser', stage: 'landmarks.first_animation', routeId: revealRouteId, at_ms: Math.round(performance.now()) }), { once: true });
+          if (index === ordered.length - 1) entry.button.addEventListener('animationend', () => console.info('[perf]', { component: 'browser', stage: 'landmarks.last_animation_complete', routeId: revealRouteId, at_ms: Math.round(performance.now()) }), { once: true });
+        }
         entry.button.classList.add('bolchaal-landmark-reveal');
       }
       if (active) entry.button.classList.remove('bolchaal-landmark-reveal');
       updateHighlight(entry, landmark, active && landmark.id === highlightedId);
     });
-    if (shouldReveal) revealed.current = revealRouteId;
+    if (shouldReveal) {
+      revealed.current = revealRouteId;
+      console.info('[perf]', { component: 'browser', stage: 'landmarks.reveal_scheduled', routeId: revealRouteId, count: ordered.length, planned_ms: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : Math.round((ordered.length - 1) * interval + 320), at_ms: Math.round(performance.now()) });
+    }
   }, [active, highlightedId, landmarks, map, travelledDistance, revealRouteId]);
 
   return null;

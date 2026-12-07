@@ -423,6 +423,7 @@ function HomeContent() {
       autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
       coordinates,
     };
+    const turnStarted = performance.now();
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
     let preview: RoutePreview | null = null;
     const stream = !backgroundUpdate && phase === 'home' && ['text', 'choice', 'location', 'retry'].includes(event.event);
@@ -435,8 +436,10 @@ function HomeContent() {
         setAnimatedRouteId(next.route.routeId);
         setChoices([]); setChoiceSetId(null); setNeedsLocation(false);
         setMapSearchPending(stage === 'route_calculated' ? 'landmarks' : null);
+        console.info('[perf]', { component: 'browser', stage: `stream.${stage}`, trace: turn.turnId, routeId: incoming.route.routeId, elapsed_ms: Math.round(performance.now() - turnStarted), at_ms: Math.round(performance.now()) });
         clientLog(stage, { trace: turn.turnId });
       });
+      if (!backgroundUpdate) console.info('[perf]', { component: 'browser', stage: 'turn.response_received', trace: turn.turnId, routeId: result.route?.routeId, elapsed_ms: Math.round(performance.now() - turnStarted), at_ms: Math.round(performance.now()), status: result.status });
       if (silentCompletion) return result;
       if (sequence !== requestSequence.current) return null;
       if (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
@@ -621,6 +624,8 @@ function HomeContent() {
 
   const processAudio = useCallback(async (blob: Blob) => {
     setBusy(true); setError('');
+    const voiceTrace = crypto.randomUUID();
+    const voiceStarted = performance.now();
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
       const selectedLanguage = language === 'Auto-detect'
@@ -630,20 +635,25 @@ function HomeContent() {
       form.append('audio', blob, 'bolchaal-recording.webm');
       if (selectedLanguage?.sttCode) form.append('language', selectedLanguage.sttCode);
       setStatus('Understanding your voice…');
-      const transcription = await fetch('/api/transcribe', { method: 'POST', body: form });
+      const sttStarted = performance.now();
+      const transcription = await fetch('/api/transcribe', { method: 'POST', headers: { 'X-Request-ID': voiceTrace }, body: form });
       const transcriptionData = await transcription.json();
+      console.info('[perf]', { component: 'browser', stage: 'voice.transcription', trace: voiceTrace, duration_ms: Math.round(performance.now() - sttStarted), status: transcription.status });
       clientLog('transcription_response', { status: transcription.status, ok: transcription.ok, transcriptCharacters: String(transcriptionData.text || '').length });
       if (!transcription.ok) throw new Error(transcriptionData.error || 'Speech recognition failed.');
       const text = String(transcriptionData.text || '').trim();
       if (!text) throw new Error('I could not hear that clearly. Please try again.');
       setTranscript(text);
       setStatus('Sending your request…');
-      await submit({ event: 'text', text }, start ?? undefined, undefined, crypto.randomUUID());
+      await submit({ event: 'text', text }, start ?? undefined, undefined, voiceTrace);
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Something went wrong.';
       clientError('audio_processing_failed', { reason: message });
       setError(message); setStatus(message); speak(message);
-    } finally { clientLog('audio_processing_finished'); setBusy(false); }
+    } finally {
+      console.info('[perf]', { component: 'browser', stage: 'voice.processing_total', trace: voiceTrace, duration_ms: Math.round(performance.now() - voiceStarted) });
+      clientLog('audio_processing_finished'); setBusy(false);
+    }
   }, [language, languageOptions, start, submit]);
 
   const beginRecording = async () => {

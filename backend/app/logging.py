@@ -1,4 +1,6 @@
 import logging
+from contextlib import contextmanager
+from time import perf_counter
 from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -45,3 +47,22 @@ def api_error(route: str, event: str, **values: object) -> None:
     suffix = _fields({"trace": request_id.get(), **values})
     logger.error("[api:%s] %s%s", route, event, f" {suffix}" if suffix else "")
 
+
+
+def perf_elapsed(stage: str, elapsed_seconds: float, **fields: object) -> None:
+    """One searchable, trace-correlated timing record. No input text or coordinates."""
+    logger.info("[perf] component=backend stage=%s duration_ms=%.3f %s",
+                stage, elapsed_seconds * 1000, _fields({"trace": request_id.get(), **fields}))
+
+
+@contextmanager
+def perf_span(stage: str, **fields: object):
+    started = perf_counter()
+    status = "ok"
+    try:
+        yield
+    except BaseException:
+        status = "error"
+        raise
+    finally:
+        perf_elapsed(stage, perf_counter() - started, status=status, **fields)

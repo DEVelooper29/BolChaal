@@ -1,5 +1,6 @@
 import math
 import json
+from time import perf_counter
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
@@ -7,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
-from ..logging import api_error, api_log, request_id
+from ..logging import api_error, api_log, request_id, perf_elapsed, perf_span
 from ..models import Coordinates, RouteRequest
 from ..services.destinations import (
     normalize_destination_query, search_destinations,
@@ -339,11 +340,15 @@ async def route_landmarks(
     maneuver_distances = {}
     eligibility_details = {}
     rejected = []
+    filter_started = perf_counter()
+    projection_seconds = 0.0
     for landmark in imported.landmarks:
         row = landmark.model_dump(by_alias=True)
         coordinate = point(row)
+        projection_started = perf_counter()
         projections = list(route_segment_projections(body.geometry, coordinate, cumulative))
         distance, progress, _ = min(projections, key=lambda p: (p[0], p[1]))
+        projection_seconds += perf_counter() - projection_started
         nearby_steps = [
             step for step in body.steps if haversine(step.location, coordinate) <= tolerance
         ]
@@ -399,15 +404,19 @@ async def route_landmarks(
         if maneuver_index is not None:
             maneuver_distances[item_id] = haversine(step.location, coordinate)
         landmarks.append(row)
+    filter_seconds = perf_counter() - filter_started
+    perf_elapsed("landmarks.segment_projection", projection_seconds, candidate_count=len(imported.landmarks), segment_count=len(body.geometry) - 1)
+    perf_elapsed("landmarks.eligibility_and_maneuvers", max(0.0, filter_seconds - projection_seconds), eligible_count=len(landmarks), candidate_count=len(imported.landmarks))
     diagnostics = [] if collect_diagnostics else None
-    clustered = cluster_route_landmarks(
-        landmarks, settings.agent_landmark_cluster_meters,
-        corridor_meters=settings.landmark_corridor_meters,
-        turn_tolerance_meters=tolerance,
-        maneuver_distances=maneuver_distances,
-        signal_junctions=signal_junctions,
-        diagnostics=diagnostics,
-    )
+    with perf_span("landmarks.ranking_total", debug=collect_diagnostics):
+        clustered = cluster_route_landmarks(
+            landmarks, settings.agent_landmark_cluster_meters,
+            corridor_meters=settings.landmark_corridor_meters,
+            turn_tolerance_meters=tolerance,
+            maneuver_distances=maneuver_distances,
+            signal_junctions=signal_junctions,
+            diagnostics=diagnostics,
+        )
     api_log(
         "routes/landmarks", "clustered",
         input_count=len(imported.landmarks), eligible_count=len(landmarks), output_count=len(clustered),
@@ -418,6 +427,7 @@ async def route_landmarks(
         "landmarks": clustered,
         "landmarkStatus": imported.status,
     }
+    diagnostics_started = perf_counter()
     if diagnostics is not None:
         deduplicated_count = sum(row["reason"] != "semantic_duplicate" for row in diagnostics)
         candidates = sorted(
@@ -487,4 +497,5 @@ async def route_landmarks(
                 f"=== LANDMARK DEBUG END trace={trace} ===",
             ]
             print("\n".join(lines), flush=True)
+    perf_elapsed("landmarks.debug_output", perf_counter() - diagnostics_started, enabled=collect_diagnostics, terminal=terminal_debug)
     return result

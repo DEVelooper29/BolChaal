@@ -3,9 +3,10 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Literal
 
-from ..logging import api_error
+from ..logging import api_error, perf_elapsed, perf_span
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..models import Coordinates, RouteLandmark
 
@@ -299,6 +300,7 @@ def cluster_route_landmarks(
     """
     if not landmarks:
         return []
+    phase_started = perf_counter()
     ordered = sorted(
         landmarks,
         key=lambda item: (float(item["distanceAlongRoute"]), str(item["id"])),
@@ -340,6 +342,8 @@ def cluster_route_landmarks(
             str(item["id"]),
         )
 
+    perf_elapsed("landmarks.base_scoring", perf_counter() - phase_started, candidate_count=len(ordered))
+    phase_started = perf_counter()
     # Group physical duplicates before forming spatial clusters. Process the
     # strongest representative first, requiring every member to match the
     # new candidate so a chain of stops cannot swallow an entire road.
@@ -368,6 +372,8 @@ def cluster_route_landmarks(
             representative_by_id[item_id] = str(matching_group[0]["id"])
             matching_group.append(item)
 
+    perf_elapsed("landmarks.semantic_deduplication", perf_counter() - phase_started, candidate_count=len(ordered), representative_count=len(representatives))
+    phase_started = perf_counter()
     clusters: list[list[dict[str, Any]]] = []
     for item in sorted(representatives, key=lambda row: (float(row["distanceAlongRoute"]), str(row["id"]))):
         distance = float(item["distanceAlongRoute"])
@@ -376,6 +382,8 @@ def cluster_route_landmarks(
         else:
             clusters[-1].append(item)
 
+    perf_elapsed("landmarks.clustering", perf_counter() - phase_started, cluster_count=len(clusters))
+    phase_started = perf_counter()
     records: dict[str, dict[str, Any]] = {}
     if diagnostics is not None:
         for item in ordered:
@@ -403,6 +411,8 @@ def cluster_route_landmarks(
                 "beatenById": representative if duplicate else None,
             }
 
+    perf_elapsed("landmarks.diagnostic_records", perf_counter() - phase_started, enabled=diagnostics is not None)
+    phase_started = perf_counter()
     # Rank each cluster using the preceding provisional cluster winners.
     # Missing categories are not penalized; valid turn cues are exempt.
     selected = []
@@ -440,6 +450,8 @@ def cluster_route_landmarks(
         consecutive_count = consecutive_count + 1 if category and category == previous_category else (1 if category else 0)
         previous_category = category
 
+    perf_elapsed("landmarks.cluster_ranking", perf_counter() - phase_started, winner_count=len(selected))
+    phase_started = perf_counter()
     # Accept the strongest cluster winners first. Compare against every
     # retained winner so a rejected intermediate checkpoint cannot suppress
     # another candidate. The gap is measured along the route, not as a radius.
@@ -459,6 +471,7 @@ def cluster_route_landmarks(
                 )
             continue
         spaced.append(landmark)
+    perf_elapsed("landmarks.minimum_spacing", perf_counter() - phase_started, selected_count=len(spaced))
     if diagnostics is not None:
         diagnostics.extend(records[str(item["id"])] for item in ordered)
     return sorted(spaced, key=lambda item: (float(item["distanceAlongRoute"]), str(item["id"])))
@@ -524,27 +537,29 @@ async def fetch_route_landmarks(
     rows: list[dict[str, Any]] = []
     pages_fetched = 0
     try:
-        while len(rows) <= max_landmarks:
-            start = len(rows)
-            count = min(page_size, max_landmarks + 1 - start)
-            page = await asyncio.to_thread(
-                _fetch_page,
-                client,
-                route_geojson,
-                corridor_meters,
-                start,
-                start + count - 1,
-            )
-            pages_fetched += 1
-            rows.extend(page)
-            if len(page) < count:
-                break
+        with perf_span("landmarks.supabase_retrieval"):
+            while len(rows) <= max_landmarks:
+                start = len(rows)
+                count = min(page_size, max_landmarks + 1 - start)
+                page = await asyncio.to_thread(
+                    _fetch_page,
+                    client,
+                    route_geojson,
+                    corridor_meters,
+                    start,
+                    start + count - 1,
+                )
+                pages_fetched += 1
+                rows.extend(page)
+                if len(page) < count:
+                    break
     except Exception as exc:
         api_error("route", "landmark_rpc_failed", reason=type(exc).__name__)
         if supabase_auth_error(exc):
             raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
         return LandmarkResult([], "unavailable", len(rows), pages_fetched)
 
+    phase_started = perf_counter()
     truncated = len(rows) > max_landmarks
     unique: dict[tuple[str, str], RouteLandmark] = {}
     for row in rows[:max_landmarks]:
@@ -577,6 +592,7 @@ async def fetch_route_landmarks(
             relevance=landmark_relevance(row.get("landmark_relevance")),
         )
     landmarks = sorted(unique.values(), key=lambda item: item.distance_along_route)
+    perf_elapsed("landmarks.initial_projection_and_mapping", perf_counter() - phase_started, candidate_count=len(landmarks), fetched_count=len(rows), pages=pages_fetched, segment_count=max(0, len(geometry) - 1))
     return LandmarkResult(
         landmarks,
         "truncated" if truncated else "available",

@@ -100,7 +100,11 @@ def create_app(settings=None, navigation=None, language_model=None):
         logger.info("[agent] turn_started trace=%s event=%s", turn_id, turn.event)
         logger.debug("[agent] turn_input trace=%s payload=%r", turn_id, turn.model_dump(mode="json"))
         try:
-            response = await execute_turn(turn, session, turn_id, config, request, emit)
+            def timed_emit(event, payload):
+                logger.info("[perf] component=agent stage=stream.%s trace=%s elapsed_ms=%.3f", event, turn_id, (monotonic() - started) * 1000)
+                emit(event, payload)
+
+            response = await execute_turn(turn, session, turn_id, config, request, timed_emit if emit is not None else None)
             logger.info(
                 "[agent] turn_completed trace=%s status=%s choices=%s has_route=%s duration_ms=%s",
                 turn_id, response["status"], len(response["choices"]), bool(response["route"]),
@@ -112,6 +116,7 @@ def create_app(settings=None, navigation=None, language_model=None):
             logger.warning("[agent] turn_failed trace=%s reason=%s", turn_id, type(exc).__name__)
             raise
         finally:
+            logger.info("[perf] component=agent stage=turn.total trace=%s duration_ms=%.3f", turn_id, (monotonic() - started) * 1000)
             trace_id.reset(token)
 
     async def execute_turn(turn, session, turn_id, config, request, emit=None):

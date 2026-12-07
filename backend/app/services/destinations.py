@@ -7,7 +7,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
-from ..logging import api_error
+from ..logging import api_error, perf_span
 from ..models import Destination
 from ..settings import Settings, get_settings
 
@@ -248,31 +248,33 @@ async def search_destinations(
     if not tokens and not query.strip():
         return DestinationSearchResult(results=[], source="landmarks")
     try:
-        if category:
-            category_response = await asyncio.to_thread(
+        with perf_span("destination.lexical_search", category_search=bool(category)):
+            if category:
+                category_response = await asyncio.to_thread(
+                    _execute,
+                    landmark_supabase.table("landmarks")
+                    .select(LANDMARK_FIELDS)
+                    .eq("category", category)
+                    .limit(500)
+                )
+                name_response = category_response
+            else:
+                name_response = (
+                    await asyncio.to_thread(
+                        _execute, landmark_supabase.table("landmarks")
+                        .select(LANDMARK_FIELDS)
+                        .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+                        .limit(100)
+                    ) if tokens else None
+                )
+        with perf_span("destination.alias_search", skipped=bool(category)):
+            alias_response = await asyncio.to_thread(
                 _execute,
                 landmark_supabase.table("landmarks")
                 .select(LANDMARK_FIELDS)
-                .eq("category", category)
+                .neq("aliases", "{}")
                 .limit(500)
-            )
-            name_response = category_response
-        else:
-            name_response = (
-                await asyncio.to_thread(
-                    _execute, landmark_supabase.table("landmarks")
-                    .select(LANDMARK_FIELDS)
-                    .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
-                    .limit(100)
-                ) if tokens else None
-            )
-        alias_response = await asyncio.to_thread(
-            _execute,
-            landmark_supabase.table("landmarks")
-            .select(LANDMARK_FIELDS)
-            .neq("aliases", "{}")
-            .limit(500)
-        ) if not category else None
+            ) if not category else None
     except Exception as exc:
         api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
         if supabase_auth_error(exc):
@@ -286,38 +288,41 @@ async def search_destinations(
         from .embeddings import semantic_candidates
         from .hybrid_search import rank_hybrid
         try:
-            rows.extend(await semantic_candidates(
-                landmark_supabase, query, settings, excluded_ids or set()
-            ))
+            with perf_span("destination.semantic_retrieval"):
+                rows.extend(await semantic_candidates(
+                    landmark_supabase, query, settings, excluded_ids or set()
+                ))
         except Exception as exc:
             # Never log search text or a provider response containing it.
             api_error("destination", "semantic_search_fallback", error_type=type(exc).__name__)
-    if excluded_ids:
-        rows = [
-            row for row in rows
-            if f"{row.get('osm_type')}:{row.get('osm_id')}" not in excluded_ids
-        ]
-    # Preserve the vector score when the same OSM record is retrieved twice.
-    merged: dict[tuple[str, str], dict[str, Any]] = {}
-    for row in rows:
-        key = (str(row.get("osm_type")), str(row.get("osm_id")))
-        merged[key] = merged.get(key, {}) | row
-    rows = _deduplicate_landmarks(list(merged.values()))
-    if category:
-        # A category is intentionally ambiguous. Never let fuzzy name length
-        # silently turn "mall" into one particular mall.
-        if origin:
-            rows.sort(key=lambda row: (_distance(origin, row), str(row.get("name") or "")))
+    with perf_span("destination.merge_deduplicate", input_count=len(rows)):
+        if excluded_ids:
+            rows = [
+                row for row in rows
+                if f"{row.get('osm_type')}:{row.get('osm_id')}" not in excluded_ids
+            ]
+        # Preserve the vector score when the same OSM record is retrieved twice.
+        merged: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            key = (str(row.get("osm_type")), str(row.get("osm_id")))
+            merged[key] = merged.get(key, {}) | row
+        rows = _deduplicate_landmarks(list(merged.values()))
+    with perf_span("destination.ranking", hybrid=settings.semantic_search_enabled and not category, candidate_count=len(rows)):
+        if category:
+            # A category is intentionally ambiguous. Never let fuzzy name length
+            # silently turn "mall" into one particular mall.
+            if origin:
+                rows.sort(key=lambda row: (_distance(origin, row), str(row.get("name") or "")))
+            else:
+                rows.sort(key=lambda row: (str(row.get("name") or "").casefold(), str(row.get("osm_id") or "")))
+            selected = [
+                _score_landmark(query, row) | {"match_score": 1.0, "match_type": "category"}
+                for row in rows[:MAX_AMBIGUOUS_RESULTS]
+            ]
+        elif settings.semantic_search_enabled:
+            selected = rank_hybrid(query, rows, origin, settings.embedding_min_similarity)
         else:
-            rows.sort(key=lambda row: (str(row.get("name") or "").casefold(), str(row.get("osm_id") or "")))
-        selected = [
-            _score_landmark(query, row) | {"match_score": 1.0, "match_type": "category"}
-            for row in rows[:MAX_AMBIGUOUS_RESULTS]
-        ]
-    elif settings.semantic_search_enabled:
-        selected = rank_hybrid(query, rows, origin, settings.embedding_min_similarity)
-    else:
-        selected = _rank_matches([_score_landmark(query, row) for row in rows])
+            selected = _rank_matches([_score_landmark(query, row) for row in rows])
     results = []
     for row in selected:
         locality, address = _place_description(row)
