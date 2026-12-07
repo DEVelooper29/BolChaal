@@ -69,10 +69,10 @@ The 19 remaining planned languages remain disabled until these checks have been 
 
 Gujarati can use the local CPU-based ONNX model `sulabhkatiyar/indic-tiny-tts-gujarati` instead of BHASHINI. The backend downloads the model from Hugging Face on the first Gujarati synthesis request and caches it on the host. It provides male and female voices and emits 24 kHz mono WAV audio. See the [model card and licence](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati).
 
-The runtime dependencies are installed from `backend/requirements.txt` or automatically in the backend Docker image. For a local source setup, install the backend requirements with `python -m pip install -r requirements.txt` from the `backend` directory.
+The runtime dependencies are installed from `backend/requirements.txt` or automatically in the backend Docker image. For a local source setup, run these commands from the `backend` directory:
 
 ```powershell
-uv pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Set `GUJARATI_TTS_ENABLED=false` to disable the local provider. The first Gujarati audio request requires internet access to download roughly 90 MB of ONNX model data; later requests reuse the cached model. The model runs on CPU and does not need PyTorch or a GPU. This local model handles Gujarati only. Other languages continue using BHASHINI when configured or a matching browser voice when available.
