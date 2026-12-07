@@ -70,6 +70,7 @@ function HomeContent() {
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
+  const [serverTtsLanguages, setServerTtsLanguages] = useState<string[] | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [agentReady, setAgentReady] = useState(false);
   const [startupAttempts, setStartupAttempts] = useState(0);
@@ -278,7 +279,7 @@ function HomeContent() {
         // For Gujarati, never let the browser silently pick its default voice
         // (which is commonly English) when no Gujarati voice is installed.
         if (job.languageCode === 'gu' && !voice) {
-          setStatus('Gujarati audio is unavailable in this browser. Install a Gujarati (gu-IN) speech voice or configure Gujarati BHASHINI TTS.');
+          setStatus('Gujarati audio is unavailable. Install a Gujarati (gu-IN) speech voice or enable BolChaal server-side Gujarati TTS.');
           finished();
           return;
         }
@@ -286,7 +287,7 @@ function HomeContent() {
         utterance.onend = finished;
         utterance.onerror = () => {
           if (job.languageCode === 'gu') {
-            setStatus('Gujarati voice playback failed. Check that a Gujarati (gu-IN) voice is installed or configure Gujarati BHASHINI TTS.');
+            setStatus('Gujarati voice playback failed. Check that a Gujarati (gu-IN) voice is installed or enable BolChaal server-side Gujarati TTS.');
           }
           finished();
         };
@@ -328,7 +329,8 @@ function HomeContent() {
     };
 
     const ttsRetryAt = failedTtsLanguages.current.get(job.languageCode) ?? 0;
-    if (!serverTtsEnabled || ttsRetryAt > Date.now()) {
+    const serverSupportsLanguage = serverTtsLanguages === null || serverTtsLanguages.includes(job.languageCode);
+    if (!serverTtsEnabled || !serverSupportsLanguage || ttsRetryAt > Date.now()) {
       playBrowserVoice();
       return;
     }
@@ -597,7 +599,11 @@ function HomeContent() {
     let active = true;
     void fetch('/api/speech/tts-status')
       .then(response => response.ok ? response.json() : null)
-      .then(payload => { if (active) setServerTtsEnabled(Boolean(payload?.configured)); })
+      .then(payload => {
+        if (!active) return;
+        setServerTtsEnabled(Boolean(payload?.configured));
+        setServerTtsLanguages(Array.isArray(payload?.languages) ? payload.languages : null);
+      })
       .catch(() => { if (active) setServerTtsEnabled(false); });
     return () => { active = false; };
   }, [servicesReady]);
