@@ -84,7 +84,7 @@ class UnderstandRequest(ApiModel):
 
 
 class NarrateRequest(ApiModel):
-    language: Literal["Kannada", "Hindi", "English"] = "Kannada"
+    language: Literal["Kannada", "Hindi", "English", "Gujarati"] = "Kannada"
     destination: str | None = None
     distance_meters: float | None = Field(default=None, alias="distanceMeters")
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
@@ -95,7 +95,7 @@ class NarrateRequest(ApiModel):
     @field_validator("language", mode="before")
     @classmethod
     def default_unsupported_language(cls, value: object) -> object:
-        if value not in {"Kannada", "Hindi", "English"}:
+        if value not in {"Kannada", "Hindi", "English", "Gujarati"}:
             return "Kannada"
         return value
 
