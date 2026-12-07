@@ -123,43 +123,15 @@ The retrieval branches run concurrently when semantic search is enabled. The bac
 A point near a road is not necessarily a useful navigation checkpoint. BolChaal validates candidates against the route geometry and category-specific corridors, associates them with maneuvers where appropriate, and consolidates physical duplicates. Ranking balances stored relevance, route proximity and maneuver proximity, with diversity and spacing rules to avoid repetitive instructions.
 
 ```mermaid
-flowchart TD
-    R["OSRM route geometry + maneuvers"] --> P["PostGIS corridor retrieval<br/>Default: 100 m on either side"]
-    P --> G["Project candidates onto actual route"]
-    G --> F{"Category-specific<br/>geometry checks"}
-    F -->|"Ineligible"| X["Reject candidate"]
-    F -->|"Eligible"| S["Associate valid maneuvers"]
-    S --> W["Weighted base score"]
-    W --> B["Recognizability bonus<br/>+0.08 for qualifying named major sites"]
-    B --> D["Physical deduplication<br/>Names, aliases, category, distances, junctions"]
-    D --> C["Anchored 120 m route clusters"]
-    C --> H["Rank cluster winners<br/>Category diversity penalty"]
-    H --> M["Enforce 50 m minimum spacing"]
-    M --> O["Selected checkpoints<br/>Sorted in route order"]
-    O --> A["Agent removes destination itself<br/>Map markers + spoken cues"]
-
-    classDef input fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    classDef decision fill:#fef3c7,stroke:#d97706,color:#78350f
-    classDef rank fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    classDef result fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef rejected fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    class R,P,G input
-    class F decision
-    class W,B,D,C,H,M rank
-    class O,A result
-    class X rejected
-```
-
-**Weighted base score**
-
-```mermaid
 flowchart LR
-    A["Stored relevance · 65%"] --> D["Base score"]
-    B["Route proximity · 20%"] --> D
-    C["Valid maneuver proximity · 15%"] --> D
-    D --> E["Bounded recognizability bonus"]
-    E --> F["Ranking score"]
+    R["Route geometry"] --> P["PostGIS<br/>landmark retrieval"]
+    P --> G["Geometry and<br/>eligibility checks"]
+    G --> S["Relevance scoring<br/>and deduplication"]
+    S --> C["Cluster ranking<br/>and spacing"]
+    C --> L["Navigation<br/>checkpoints"]
 ```
+
+**Scoring:** 65% stored relevance, 20% route proximity and 15% valid maneuver proximity, with a bounded +0.08 recognizability bonus for qualifying named major sites. Winners are selected from anchored 120 m clusters with a category diversity penalty.
 
 | Eligibility examples | Default maximum distance from route |
 | :--- | ---: |
