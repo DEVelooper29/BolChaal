@@ -390,6 +390,34 @@ def test_destination_isnt_a_landmark_in_spoken_directions():
     assert "metres" not in spoken
 
 
+def test_gujarati_route_directions_use_gujarati_turn_phrases():
+    from bolchaal_agent.directions import directions
+
+    route = Route(
+        geometry=[START],
+        distanceMeters=100,
+        durationSeconds=20,
+        attribution="OSM",
+        steps=[{
+            "index": 0,
+            "instruction": "Turn left",
+            "type": "turn",
+            "modifier": "left",
+            "maneuverLocation": START,
+            "distanceAlongRoute": 20,
+            "distance": 20,
+            "duration": 5,
+        }],
+        landmarks=[],
+    )
+
+    spoken = directions("Gujarati", "Cubbon Park", route)
+    assert "બરાબર, ચાલો Cubbon Park જઈએ." in spoken
+    assert "ડાબે વળો" in spoken
+    assert "તમે Cubbon Park પહોંચી જશો" in spoken
+    assert "Turn left" not in spoken
+
+
 def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
     class ContinuationModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, context=None):

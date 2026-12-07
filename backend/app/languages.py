@@ -50,7 +50,7 @@ _LANGUAGE_CAPABILITIES: dict[str, dict[str, str]] = {
         "navigationText": "available",
         "textToSpeech": "device-dependent",
     }
-    for name in ("English", "Hindi", "Kannada")
+    for name in ("English", "Hindi", "Kannada", "Gujarati")
 }
 
 

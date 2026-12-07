@@ -37,21 +37,21 @@ GET /api/speech/tts-status
 
 With credentials configured, the response reports `configured: true`. This confirms only that the required credentials are present; it does not guarantee that every language is supported by the chosen pipeline.
 
-Try synthesis with a known supported language:
+Try synthesis with Gujarati after confirming that your selected pipeline advertises a Gujarati TTS service:
 
 ```http
 POST /api/synthesize
 Content-Type: application/json
 
 {
-  "text": "डावीकडे वळा",
-  "language": "mr",
+  "text": "ડાબે વળો",
+  "language": "gu",
   "gender": "female",
   "speed": 0.92
 }
 ```
 
-A successful response is WAV audio. If the chosen pipeline does not expose a TTS service for that language, the endpoint returns a safe service error rather than pretending synthesis succeeded.
+A successful response is WAV audio. For Gujarati, BolChaal sends language code `gu` and expects the selected pipeline to expose a Gujarati TTS service. If the pipeline does not expose that service, the endpoint returns a safe error and the frontend falls back to a compatible browser Gujarati voice when available.
 
 ## 4. Language rollout checklist
 
@@ -63,7 +63,7 @@ Before enabling a language in the BolChaal dropdown, validate the full path with
 4. Navigation text: route-ready prompt, turns, landmarks, rerouting, distance, errors, and arrival are natural and factually correct.
 5. Speech output: the selected BHASHINI pipeline has a voice for the language and the spoken road/landmark names are understandable.
 
-The 20 planned languages remain disabled until these checks have been completed. A successful provider configuration or a language's appearance in a provider catalogue is not by itself an end-to-end language certification.
+The 19 remaining planned languages remain disabled until these checks have been completed. A successful provider configuration or a language's appearance in a provider catalogue is not by itself an end-to-end language certification.
 
 ## Current behaviour without BHASHINI credentials
 

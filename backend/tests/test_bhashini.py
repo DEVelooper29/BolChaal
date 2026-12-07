@@ -18,7 +18,11 @@ def settings() -> Settings:
 
 
 @pytest.mark.asyncio
-async def test_bhashini_tts_uses_server_credentials_and_returns_audio_bytes():
+@pytest.mark.parametrize(
+    ("language_code", "spoken_text"),
+    [("mr", "डावीकडे वळा"), ("gu", "ડાબે વળો")],
+)
+async def test_bhashini_tts_uses_server_credentials_and_returns_audio_bytes(language_code, spoken_text):
     calls = []
     wav_bytes = b"RIFF-test-wav"
 
@@ -32,7 +36,7 @@ async def test_bhashini_tts_uses_server_credentials_and_returns_audio_bytes():
                     "taskType": "tts",
                     "config": [{
                         "serviceId": "indic-tts-test",
-                        "language": {"sourceLanguage": "mr"},
+                        "language": {"sourceLanguage": language_code},
                     }],
                 }],
                 "pipelineInferenceAPIEndPoint": {
@@ -42,7 +46,7 @@ async def test_bhashini_tts_uses_server_credentials_and_returns_audio_bytes():
 
         assert request.headers["Authorization"] == "inference-secret"
         body = request.read().decode()
-        assert '"sourceLanguage":"mr"' in body
+        assert f'"sourceLanguage":"{language_code}"' in body
         assert '"serviceId":"indic-tts-test"' in body
         return httpx.Response(200, json={
             "pipelineResponse": [{
@@ -53,7 +57,7 @@ async def test_bhashini_tts_uses_server_credentials_and_returns_audio_bytes():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await synthesize(
-            client, settings(), text="डावीकडे वळा", language_code="mr",
+            client, settings(), text=spoken_text, language_code=language_code,
         )
 
     assert result == wav_bytes
