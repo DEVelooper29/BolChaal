@@ -75,6 +75,8 @@ The runtime dependencies are installed from `backend/requirements.txt` or automa
 uv pip install -r requirements.txt
 ```
 
-Set `GUJARATI_TTS_ENABLED=false` to disable the local provider. The first Gujarati audio request requires internet access to download the model; later requests reuse the cached model. This local model handles Gujarati only. Other languages continue using BHASHINI when configured or a matching browser voice when available.
+Set `GUJARATI_TTS_ENABLED=false` to disable the local provider. The first Gujarati audio request requires internet access to download roughly 90 MB of ONNX model data; later requests reuse the cached model. The model runs on CPU and does not need PyTorch or a GPU. This local model handles Gujarati only. Other languages continue using BHASHINI when configured or a matching browser voice when available.
+
+Attribution: Indic Tiny TTS: Gujarati by Sulabh Katiyar (CC BY 4.0 acoustic weights), trained using AI4Bharat's Rasa Gujarati speech data (CC BY 4.0). The ONNX vocoder uses Vocos weights (MIT); the model's code is MIT. See the [model card's full licence and third-party notices](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati#licence).
 
 Browser fallback is deliberately strict for Gujarati: BolChaal no longer silently uses the computer's default (often English) voice when a `gu-IN` voice is missing.
