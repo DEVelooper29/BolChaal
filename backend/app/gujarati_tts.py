@@ -18,7 +18,7 @@ MODEL_ID = "sulabhkatiyar/indic-tiny-tts-gujarati"
 SAMPLE_RATE = 24_000
 
 _model: Any | None = None
-_model_lock = threading.Lock()
+_model_lock = threading.RLock()
 
 
 class GujaratiTtsError(RuntimeError):
