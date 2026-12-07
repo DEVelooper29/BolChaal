@@ -1,3 +1,4 @@
+import asyncio
 import time
 from typing import Literal
 
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from ..bhashini import BhashiniError, is_configured as bhashini_is_configured, synthesize as bhashini_synthesize
 from ..errors import ApiError
+from ..gujarati_tts import GujaratiTtsError, is_available as gujarati_tts_is_available, synthesize as synthesize_gujarati
 from ..languages import is_enabled_speech_code, language_catalog
 from ..logging import api_error, api_log
 from ..settings import get_settings
@@ -91,16 +93,23 @@ class SynthesisRequest(BaseModel):
 
 @router.get("/speech/tts-status")
 async def tts_status() -> dict[str, object]:
-    """Expose provider availability, never provider credentials."""
-    configured = bhashini_is_configured(get_settings())
-    return {"configured": configured, "provider": "bhashini" if configured else None}
+    """Expose TTS availability without exposing provider credentials."""
+    settings = get_settings()
+    bhashini_ready = bhashini_is_configured(settings)
+    local_gujarati_ready = settings.gujarati_tts_enabled and gujarati_tts_is_available()
+    configured = bhashini_ready or local_gujarati_ready
+    provider = "bhashini" if bhashini_ready else "local-gujarati" if local_gujarati_ready else None
+    languages = ["gu"] if local_gujarati_ready and not bhashini_ready else None
+    return {"configured": configured, "provider": provider, "languages": languages}
 
 
 @router.post("/synthesize")
 async def synthesize_speech(request: Request, payload: SynthesisRequest) -> Response:
     settings = get_settings()
-    if not bhashini_is_configured(settings):
-        raise ApiError(503, "Multilingual speech synthesis is not configured.")
+    bhashini_ready = bhashini_is_configured(settings)
+    local_gujarati_ready = settings.gujarati_tts_enabled and gujarati_tts_is_available()
+    if not bhashini_ready and not (payload.language == "gu" and local_gujarati_ready):
+        raise ApiError(503, "Speech synthesis is not configured for the selected language.")
 
     language = next(
         (item for item in language_catalog() if item["code"] == payload.language),
@@ -110,19 +119,39 @@ async def synthesize_speech(request: Request, payload: SynthesisRequest) -> Resp
         raise ApiError(400, "Unsupported speech language.")
 
     try:
-        audio = await bhashini_synthesize(
-            request.app.state.http,
-            settings,
-            text=payload.text,
-            language_code=payload.language,
-            gender=payload.gender,
-            speed=payload.speed,
-        )
+        if payload.language == "gu" and local_gujarati_ready:
+            try:
+                audio = await asyncio.to_thread(
+                    synthesize_gujarati,
+                    payload.text,
+                    voice=payload.gender,
+                    speed=payload.speed,
+                )
+                provider = "local-gujarati"
+            except GujaratiTtsError as local_exc:
+                if not bhashini_ready:
+                    api_error("synthesize", "local_gujarati_failed", reason=type(local_exc).__name__)
+                    raise ApiError(502, "Local Gujarati speech synthesis is unavailable.") from local_exc
+                audio = await bhashini_synthesize(
+                    request.app.state.http, settings, text=payload.text,
+                    language_code=payload.language, gender=payload.gender, speed=payload.speed,
+                )
+                provider = "bhashini"
+        else:
+            audio = await bhashini_synthesize(
+                request.app.state.http,
+                settings,
+                text=payload.text,
+                language_code=payload.language,
+                gender=payload.gender,
+                speed=payload.speed,
+            )
+            provider = "bhashini"
     except BhashiniError as exc:
         api_error("synthesize", "bhashini_failed", language=payload.language, reason=str(exc))
         raise ApiError(502, "Speech synthesis is unavailable for the selected language.") from exc
 
-    api_log("synthesize", "completed", language=payload.language, audio_bytes=len(audio))
+    api_log("synthesize", "completed", language=payload.language, provider=provider, audio_bytes=len(audio))
     return Response(
         content=audio,
         media_type="audio/wav",
