@@ -122,6 +122,55 @@ The retrieval branches run concurrently when semantic search is enabled. The bac
 
 A point near a road is not necessarily a useful navigation checkpoint. BolChaal validates candidates against the route geometry and category-specific corridors, associates them with maneuvers where appropriate, and consolidates physical duplicates. Ranking balances stored relevance, route proximity and maneuver proximity, with diversity and spacing rules to avoid repetitive instructions.
 
+```mermaid
+flowchart TD
+    R["OSRM route geometry + maneuvers"] --> P["PostGIS corridor retrieval<br/>Default: 100 m on either side"]
+    P --> G["Project candidates onto actual route"]
+    G --> F{"Category-specific<br/>geometry checks"}
+    F -->|"Ineligible"| X["Reject candidate"]
+    F -->|"Eligible"| S["Associate valid maneuvers"]
+    S --> W["Weighted base score"]
+    W --> B["Recognizability bonus<br/>+0.08 for qualifying named major sites"]
+    B --> D["Physical deduplication<br/>Names, aliases, category, distances, junctions"]
+    D --> C["Anchored 120 m route clusters"]
+    C --> H["Rank cluster winners<br/>Category diversity penalty"]
+    H --> M["Enforce 50 m minimum spacing"]
+    M --> O["Selected checkpoints<br/>Sorted in route order"]
+    O --> A["Agent removes destination itself<br/>Map markers + spoken cues"]
+
+    classDef input fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef decision fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef rank fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef result fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef rejected fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class R,P,G input
+    class F decision
+    class W,B,D,C,H,M rank
+    class O,A result
+    class X rejected
+```
+
+**Weighted base score**
+
+```mermaid
+flowchart LR
+    A["Stored relevance · 65%"] --> D["Base score"]
+    B["Route proximity · 20%"] --> D
+    C["Valid maneuver proximity · 15%"] --> D
+    D --> E["Bounded recognizability bonus"]
+    E --> F["Ranking score"]
+```
+
+| Eligibility examples | Default maximum distance from route |
+| :--- | ---: |
+| Bus stops and traffic signals | 25 m |
+| Small shops | 35 m |
+| Restaurants and cafes | 50 m |
+| Schools and places of worship | 75 m |
+| Fuel stations, hospitals and malls | 100 m |
+
+These corridors are capped by the configured retrieval corridor. Strict categories must also pass travelled-segment and ambiguity checks; valid junction-associated signals have a limited exception. Deduplication retains the highest-ranked physical representative, then diversity-aware selection picks one winner per cluster. The final spacing pass removes winners closer than 50 m to a stronger retained checkpoint. Scores are ranking heuristics, not probabilities.
+
 Read the [landmark relevance guide](docs/LANDMARK_RELEVANCE_SETUP.md) and [semantic search setup](docs/SEMANTIC_SEARCH_SETUP.md) for the implementation details.
 
 ## Performance
