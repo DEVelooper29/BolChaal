@@ -71,10 +71,12 @@ def test_language_registry_accepts_planned_languages_without_enabling_them():
 def test_language_registry_accepts_gujarati():
     from uuid import uuid4
 
+    from bolchaal_agent.directions import localized
     from bolchaal_agent.models import Turn
 
     turn = Turn(sessionId=uuid4(), turnId=uuid4(), language="Gujarati")
     assert turn.language == "Gujarati"
+    assert localized("Gujarati", "Turn left", "बाएँ मुड़ें", "ಎಡಕ್ಕೆ ತಿರುಗಿ", "ડાબે વળો") == "ડાબે વળો"
 
 
 def test_language_registry_rejects_unknown_language():
