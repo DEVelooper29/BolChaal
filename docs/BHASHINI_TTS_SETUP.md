@@ -63,7 +63,7 @@ Before enabling a language in the BolChaal dropdown, validate the full path with
 4. Navigation text: route-ready prompt, turns, landmarks, rerouting, distance, errors, and arrival are natural and factually correct.
 5. Speech output: the selected BHASHINI pipeline has a voice for the language and the spoken road/landmark names are understandable.
 
-The 20 planned languages remain disabled until these checks have been completed. A successful provider configuration or a language's appearance in a provider catalogue is not by itself an end-to-end language certification.
+The 19 remaining planned languages remain disabled until these checks have been completed. A successful provider configuration or a language's appearance in a provider catalogue is not by itself an end-to-end language certification.
 
 ## Current behaviour without BHASHINI credentials
 
