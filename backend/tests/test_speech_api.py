@@ -93,6 +93,21 @@ def test_successful_transcription_passes_language_and_named_file(
     assert "private transcript" not in caplog.text
 
 
+def test_gujarati_transcription_passes_gu_language_hint(monkeypatch) -> None:
+    client, fake = make_client(monkeypatch, "મને ક્યુબન પાર્ક લઈ જાઓ")
+
+    response = client.post(
+        "/api/transcribe",
+        data={"language": "gu"},
+        files={"audio": ("voice.webm", b"gujarati-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"text": "મને ક્યુબન પાર્ક લઈ જાઓ"}
+    assert fake.transcriptions.calls[0]["language"] == "gu"
+    assert fake.transcriptions.calls[0]["model"] == "whisper-large-v3-turbo"
+
+
 def test_invalid_groq_credentials_identified(monkeypatch) -> None:
     class Unauthorized(Exception):
         status_code = 401
