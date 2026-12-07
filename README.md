@@ -123,12 +123,17 @@ The retrieval branches run concurrently when semantic search is enabled. The bac
 A point near a road is not necessarily a useful navigation checkpoint. BolChaal validates candidates against the route geometry and category-specific corridors, associates them with maneuvers where appropriate, and consolidates physical duplicates. Ranking balances stored relevance, route proximity and maneuver proximity, with diversity and spacing rules to avoid repetitive instructions.
 
 ```mermaid
-flowchart LR
-    R["Route geometry"] --> P["PostGIS<br/>landmark retrieval"]
-    P --> G["Geometry and<br/>eligibility checks"]
-    G --> S["Relevance scoring<br/>and deduplication"]
-    S --> C["Cluster ranking<br/>and spacing"]
-    C --> L["Navigation<br/>checkpoints"]
+flowchart TD
+    A["Route geometry"] --> B["PostGIS candidate retrieval"]
+    B --> C["Category-aware eligibility"]
+    C --> D["Weighted scoring"]
+    R["Relevance · 65%"] --> D
+    P["Route proximity · 20%"] --> D
+    M["Maneuver proximity · 15%"] --> D
+    D --> E["Physical deduplication"]
+    E --> F["Clustering & diversity ranking"]
+    F --> G["Minimum spacing"]
+    G --> H["Final navigation checkpoints"]
 ```
 
 **Scoring:** 65% stored relevance, 20% route proximity and 15% valid maneuver proximity, with a bounded +0.08 recognizability bonus for qualifying named major sites. Winners are selected from anchored 120 m clusters with a category diversity penalty.
