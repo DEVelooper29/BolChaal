@@ -89,7 +89,7 @@ When promoting a planned language:
 4. Verify text-to-speech voices on target browsers/devices or integrate a server-side TTS provider.
 5. Change the capability flags and `enabled` gate in `backend/app/languages.py`, and add regression tests before making the language selectable.
 
-The agent accepts the complete catalogue of language names so that future promotions do not require changing the turn model. Until localized navigation copy is validated, its deterministic fallback remains English; planned languages are therefore intentionally not selectable in the frontend.
+The agent accepts the complete catalogue of language names so that future promotions do not require changing the turn model. Gujarati intent replies, route narration, and live navigation cues use the selected language. Static fallback messages for Gujarati are localized through the LLM; their phrasing and pronunciation should still be reviewed with a fluent speaker before production use.
 
 ## Requirements
 
