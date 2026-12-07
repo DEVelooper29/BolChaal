@@ -78,7 +78,7 @@ The backend exposes `GET /api/languages` as the canonical language catalogue. Ea
 
 English, Hindi, Kannada, and Gujarati are currently selectable. The other 19 Eighth Schedule languages are catalogued but remain disabled until their speech recognition, intent extraction, destination-name handling, navigation responses, and text-to-speech behavior have been validated. A catalogue entry does not imply that every provider supports that language.
 
-Gujarati uses the same speech and agent pipeline as Hindi and Kannada. The backend sends the Whisper language hint `gu`, the browser voice locale is `gu-IN`, and the existing BHASHINI TTS adapter requests language code `gu` when server-side synthesis is configured. Browser playback still depends on an installed Gujarati voice; a configured BHASHINI pipeline must expose Gujarati TTS for server-side playback.
+Gujarati uses the same speech and agent pipeline as Hindi and Kannada. The backend sends the Whisper language hint `gu`; server-side audio uses the local CPU-based Indic Tiny TTS ONNX model without a provider key. BHASHINI remains an optional alternative. Browser playback is a fallback and requires an installed `gu-IN` voice.
 
 The frontend reads this catalogue at runtime. Its bundled English/Hindi/Kannada/Gujarati catalogue is only a fallback if the API is temporarily unavailable. The selected language's transcription code and browser speech locale are read from the same catalogue rather than maintained as separate hardcoded maps.
 
@@ -119,6 +119,8 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[test]"
+# Install the optional, key-free local Gujarati ONNX TTS runtime.
+python -m pip install "numpy>=1.26,<3" "onnxruntime>=1.20,<2" "huggingface_hub>=0.26,<2"
 Copy-Item .env.example .env
 ```
 
@@ -260,7 +262,7 @@ Open the frontend using the computer's LAN address, for example `http://192.168.
 ## Prototype limitations
 
 1. Live GPS progress and off-route detection are prototype-grade. The app does not recalculate a route after deviation, operate in the background, or replace a safety-certified navigation product.
-2. Browser speech synthesis depends on installed device voices; Gujarati, Kannada, or Hindi may not be available. Configure BHASHINI TTS with a pipeline that exposes the requested language for server-side speech output.
+2. Gujarati server-side speech uses a locally downloaded ONNX model. Its first synthesis request needs internet access; browser fallback depends on installed device voices. Other languages may still require BHASHINI or compatible browser voices.
 3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
 4. The public OSRM endpoint has usage limits. Configure a routing service with the required capacity for deployment.
 5. Destination ambiguity asks the user to clarify rather than choosing silently.
