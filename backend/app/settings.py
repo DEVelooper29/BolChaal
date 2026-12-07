@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     bhashini_ulca_api_key: SecretStr | None = None
     bhashini_inference_api_key: SecretStr | None = None
     bhashini_pipeline_id: str = "64392f96daac500b55c543cd"
+    # Use the local CPU Gujarati TTS model when BHASHINI is not configured.
+    gujarati_tts_enabled: bool = True
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
     semantic_search_enabled: bool = False
