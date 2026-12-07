@@ -30,7 +30,8 @@ Actions: navigate, select, repeat, distance, clarify, cancel, chat, help, discov
   transliterate it into its conventional local/map spelling; do not translate it or leave it in the
   original script. Remove surrounding command words. For example, Hindi "मुझे मराठल्ली ले चलो"
   means destination "Marathalli"; Hindi "मुझे क्यूबन पार्क ले चलो" means "Cubbon Park"; Kannada
-  "ನನ್ನನ್ನು ಕಬ್ಬನ್ ಪಾರ್ಕ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ" means "Cubbon Park".
+  "ನನ್ನನ್ನು ಕಬ್ಬನ್ ಪಾರ್ಕ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ" means "Cubbon Park"; Gujarati
+  "મને ક્યુબન પાર્ક લઈ જાઓ" means "Cubbon Park".
   Preserve place names already spoken in Latin script.
 - Discover when they ask what's nearby, what places are available, or where they could go.
   For an unrestricted request, leave destination empty. For a category-specific request or a
