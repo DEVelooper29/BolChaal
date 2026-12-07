@@ -1,262 +1,244 @@
-# BolChaal MVP
+<div align="center">
 
-BolChaal is a responsive, voice-first navigation prototype for Siddapura, Bengaluru. The repository is split into a Next.js frontend, Python FastAPI backend, and LangGraph agent.
+# BolChaal · बोलचाल
 
-## Docker quick start (no API keys or .env files)
+### Navigation that speaks your language — and understands the landmarks around you.
 
-Install and start Docker Desktop (or Docker Engine with Compose v2), then run:
+A voice-first, landmark-aware navigation prototype built for India.<br>
+Ask for directions naturally. Clarify places by familiar landmarks. Follow the route in your own language.
 
-```sh
+![Next.js](https://img.shields.io/badge/Next.js-15-111827?style=flat-square&logo=nextdotjs)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-Agent-334155?style=flat-square)
+![Supabase](https://img.shields.io/badge/Supabase-PostGIS%20%2B%20pgvector-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Quick%20start-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+[**Try it locally**](#quick-start) · [**How it works**](#how-it-works) · [**Performance**](#performance) · [**Developer guide**](docs/DEVELOPMENT.md)
+
+</div>
+
+---
+
+## Why BolChaal?
+
+Directions in India often sound less like street addresses and more like *"turn near the temple, then go past the petrol pump."* Place names can have different spellings, pronunciations, and local names, and a destination search may return multiple equally plausible places.
+
+BolChaal explores a more conversational approach: use familiar landmarks as navigation checkpoints, understand the user's intent in their language, and ask for clarification when a destination is ambiguous.
+
+**Built for Bharat** · A hackathon prototype focused on Siddapura and the surrounding Whitefield area in Bengaluru.
+
+## What you can do
+
+| Experience | What BolChaal does |
+| :--- | :--- |
+| **Speak naturally** | Voice or text input, automatic language detection, conversational intent understanding and contextual follow-up questions. |
+| **Find local places** | Typo-tolerant name matching, curated aliases, category-aware search and optional semantic retrieval using Qwen embeddings. |
+| **Navigate by landmarks** | Selects recognizable, route-relevant checkpoints using PostGIS geometry, landmark relevance, maneuver proximity and deduplication. |
+| **See the route as it loads** | Streams route geometry before landmark enrichment finishes, draws the route progressively and reveals landmarks in travel order. |
+| **Explore in 3D** | MapLibre maps, 3D buildings, a Three.js vehicle presentation and an interactive simulated navigation mode with speed controls. |
+| **Travel your way** | Car, walking and cycling routes, live GPS or simulation, maneuver cues, off-route warnings and arrival announcements. |
+| **Sign in or continue as a guest** | Optional Supabase authentication with Google sign-in when configured; guest navigation remains available. |
+
+### Speak in the language you prefer
+
+| English | हिंदी | ಕನ್ನಡ |
+| :--- | :--- | :--- |
+| Take me to Brookfield Mall. | मुझे ब्रुकफील्ड मॉल जाना है। | ನನ್ನನ್ನು ಬ್ರೂಕ್‌ಫೀಲ್ಡ್ ಮಾಲ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ. |
+| Where is the next landmark? | अगला लैंडमार्क कहाँ है? | ಮುಂದಿನ ಗುರುತು ಎಲ್ಲಿದೆ? |
+
+English, Hindi and Kannada are currently selectable. The language catalogue also includes the other 20 languages in the Eighth Schedule of the Indian Constitution, with capability gates for future rollout. Voice playback depends on available device/provider support.
+
+## Quick start
+
+> [!TIP]
+> **Just want to explore the prototype?** The default Docker setup needs no API keys or environment files. Start Docker Desktop (or Docker Engine with Compose v2) first.
+
+```bash
 git clone https://github.com/DEVelooper29/BolChaal.git
 cd BolChaal
 docker compose up --build -d
 ```
 
-Open http://localhost:3000. Simulation is enabled. The default Docker setup runs the frontend locally and uses the hosted Render backend and agent; internet access and working hosted services are required. Render may cold-start on the first request.
+Open **[localhost:3000](http://localhost:3000)**, continue as a guest and try a destination such as **"Take me to Brookfield Mall."** Simulation is enabled in the default Docker configuration.
 
-Stop with `docker compose down`. Inspect logs with `docker compose logs -f`.
+The quick start runs the frontend locally and uses the hosted backend and agent on Render. Internet access and working hosted services are required; the first request may take longer after a cold start. Optional semantic search and sign-in depend on server/build configuration.
 
-For full local development (frontend, backend and agent), configure `backend/.env` and `agent/.env` with your own credentials, then run:
-
-```sh
-docker compose -f docker-compose.local.yml up --build -d
+```bash
+docker compose logs -f
+docker compose down
 ```
 
-Stop the local stack with `docker compose -f docker-compose.local.yml down` before switching modes. See [Docker quick start](DOCKER-QUICKSTART.md) for details.
+See the [Docker quick-start guide](DOCKER-QUICKSTART.md) for details.
 
-## Repository structure
+## How it works
 
-```text
-BolChaal/
-├── frontend/                            # Next.js UI, microphone, map, and speech playback
-├── agent/                               # Conversation, tool calls, and checkpointing
-├── backend/                             # FastAPI routes, integrations, and tests
-├── docs/                                # Architecture and implementation documents
-├── supabase/migrations/                 # Versioned PostGIS landmark schema/RPC
-├── supabase-schema.sql                  # Destination-search places table
-├── supabase-single-places-migration.sql # Deprecated; blocked destructive migration
-├── supabase-robust-search.sql           # Token-aware fuzzy search for unified places
-└── supabase-seed-siddapura.sql          # Illustrative Siddapura demo data
+BolChaal separates the map experience, conversational state and geospatial retrieval into three services.
+
+```mermaid
+flowchart TD
+    U["User · voice / text / GPS"] --> F["Next.js frontend<br/>MapLibre + Three.js"]
+    F -->|"Audio · /api/transcribe"| B["FastAPI backend"]
+    B --> STT["Groq Whisper"]
+    F -->|"Text / navigation events"| A["LangGraph agent"]
+    A -->|"Intent + narration"| L["Groq / Ollama"]
+    A <-->|"Search, route, progress"| B
+    A <--> C[("SQLite checkpoints")]
+    B <--> DB[("Supabase<br/>PostGIS + pgvector")]
+    B <--> O["OSRM routing"]
+    B <--> E["Ollama embeddings"]
+    A -->|"SSE: route → landmarks → final"| F
+    F --> V["Map + spoken guidance"]
 ```
 
-Next.js proxies `/api/*` to FastAPI using `BACKEND_URL` and `/agent/*` to LangGraph using `AGENT_URL`. The browser sends recordings to FastAPI for transcription and sends text to the agent for conversation and navigation.
+### From a spoken request to a route
 
-## Data model
+1. **Understand:** Transcribe voice input, interpret navigation intent and maintain trip context in the agent.
+2. **Resolve:** Search the landmark catalogue by name, alias and optional vector similarity. If the destination is ambiguous, ask the user to choose rather than guessing.
+3. **Route:** Request an OSRM route in the appropriate travel profile and stream the geometry to the map.
+4. **Enrich:** Retrieve landmarks along the route with PostGIS, validate proximity and maneuver association, score and consolidate useful checkpoints.
+5. **Guide:** Track live or simulated position and generate event-driven directions, next-landmark cues and arrival messages.
 
-Navigation uses the imported `public.landmarks` catalog for destination search, nearby discovery, clarification, and route checkpoints. Every landmark is identified by its OSM type and ID, such as `node:12345`. The protected PostGIS `get_route_landmarks` RPC finds checkpoints along the OSRM route. The older `places` table and its SQL files are retained for existing installations.
+### Hybrid destination search
 
-Overpass is an offline administrative ingestion source only. Local ingestion/testing utilities under `backend/scripts/` and generated landmark JSON are ignored by Git and are not required to run the application.
+```mermaid
+flowchart LR
+    Q["Normalized query"] --> N["Lexical lookup"]
+    Q --> A["Alias lookup"]
+    Q --> E["Qwen3 embedding"]
+    E --> V["pgvector RPC"]
+    N --> M["Merge / deduplicate"]
+    A --> M
+    V --> M
+    M --> R["Category-aware<br/>hybrid ranking"]
+    R --> D{"Ambiguous?"}
+    D -->|Yes| C["Ask for clarification"]
+    D -->|No| T["Calculate route"]
+```
 
-| Column | Purpose |
-|---|---|
-| `name` | Searchable place name |
-| `aliases` | Curated local-name, spelling, and speech-recognition variants |
-| `category` | Type of place, such as `bus_stop`, `temple`, `shop`, or `pharmacy` |
-| `latitude`, `longitude` | Destination coordinates |
-| `osm_type`, `osm_id` | Stable identity for a node, way, or relation |
+The retrieval branches run concurrently when semantic search is enabled. The backend checks the embedding model digest against the stored vector identity, keeps the model warm and falls back to lexical matching if semantic retrieval is unavailable. Category-only searches retain their dedicated lookup path.
 
-## Features
+### Landmark intelligence
 
-- Browser microphone capture with `MediaRecorder`
-- Groq Whisper speech-to-text
-- Groq-first intent extraction and narration with Ollama/Qwen fallback
-- One-table Supabase destination lookup with typo-tolerant matching
-- Curated aliases for local spellings and speech-recognition variants
-- PostGIS corridor-based landmarks in route travel order
-- OSRM route calculation
-- Shared live-GPS and simulated navigation progress with landmark checkpoint cues
-- Natural, event-driven voice updates for every maneuver, next/approaching landmark cues, off-route warnings, and arrival
-- Trip-aware conversation about the destination, nearby reference points, and distance to the next landmark
-- MapLibre GL JS map with OpenFreeMap vector tiles
-- Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
-- Runtime language catalogue covering English and all 22 Eighth Schedule languages, with per-capability rollout gates
-- Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
+A point near a road is not necessarily a useful navigation checkpoint. BolChaal validates candidates against the route geometry and category-specific corridors, associates them with maneuvers where appropriate, and consolidates physical duplicates. Ranking balances stored relevance, route proximity and maneuver proximity, with diversity and spacing rules to avoid repetitive instructions.
 
-## Language support and rollout
+Read the [landmark relevance guide](docs/LANDMARK_RELEVANCE_SETUP.md) and [semantic search setup](docs/SEMANTIC_SEARCH_SETUP.md) for the implementation details.
 
-The backend exposes `GET /api/languages` as the canonical language catalogue. Each entry includes its display name, native-script label, language code, locale, script, transcription hint, and capability status.
+## Performance
 
-English, Hindi, and Kannada are currently selectable. The other 20 Eighth Schedule languages are catalogued but remain disabled until their speech recognition, intent extraction, destination-name handling, navigation responses, and text-to-speech behavior have been validated. A catalogue entry does not imply that every provider supports that language.
+We instrumented the agent and backend, identified sequential database requests and cold embedding inference as bottlenecks, then introduced concurrent retrieval, parallel route/reference lookup, HTTP client reuse and embedding prewarming.
 
-The frontend reads this catalogue at runtime. Its bundled English/Hindi/Kannada catalogue is only a fallback if the API is temporarily unavailable. The selected language's transcription code and browser speech locale are read from the same catalogue rather than maintained as separate hardcoded maps.
+| Local prototype benchmark | Before | After | Latency reduction |
+| :--- | ---: | ---: | ---: |
+| First full route request | 16.34 s | 8.95 s | **45.2%** |
+| First destination search | 11.56 s | 5.16 s | **55.4%** |
+| Mean of two warm full route turns | 7.18 s | 5.95 s | **17.2%** |
+| First user-request embedding inference | 4,503 ms | 44 ms | **99.0%** |
 
-When promoting a planned language:
-1. Validate the language's Whisper transcription quality and its ISO-639-1 language hint (where one exists). Groq documents the language hint as ISO-639-1; languages without such a two-letter code should not be passed as an invented code.
-2. Add or curate local-script and Romanized place-name aliases, and verify transliteration against the imported landmark catalog.
-3. Review intent extraction, clarification, route and navigation messages with a fluent speaker.
-4. Verify text-to-speech voices on target browsers/devices or integrate a server-side TTS provider.
-5. Change the capability flags and `enabled` gate in `backend/app/languages.py`, and add regression tests before making the language selectable.
+*Observed in a small local before/after trial, not a production SLA or controlled load test. The optimized first request followed a successful ~4.14 s startup prewarm. Queries were compared in apparent order; incomplete trace details and workload differences limit strict equivalence. These are agent/backend timings, not full browser rendering or playback times. Search quality and latency should be retested on matched workloads.*
 
-The agent accepts the complete catalogue of language names so that future promotions do not require changing the turn model. Until localized navigation copy is validated, its deterministic fallback remains English; planned languages are therefore intentionally not selectable in the frontend.
+[Benchmark methodology](docs/PERFORMANCE_BASELINE.md) · [Optimization details](docs/PERFORMANCE_OPTIMIZATIONS.md)
 
-## Requirements
+## Tech stack
 
-- Python 3.11+
-- Node.js 20.9+ (Node.js 22 LTS recommended)
-- npm
-- A Supabase project
-- A Groq API key
-- Ollama with a Qwen model for local LLM fallback
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS |
+| Mapping & visualization | MapLibre GL JS, OpenFreeMap, Three.js |
+| Conversation & orchestration | LangGraph, FastAPI, SQLite checkpoints |
+| Speech & language | Groq Whisper, Groq LLMs, Ollama/Qwen fallback, browser speech synthesis |
+| Search & geography | Supabase PostgreSQL, PostGIS, pgvector, Qwen3-Embedding (1,024 dimensions) |
+| Routing & map data | OSRM, OpenStreetMap |
+| Deployment & testing | Docker Compose, Render, pytest, Vitest |
 
-## 1. Configure Supabase
+## Develop locally
 
-### Navigation landmark schema
+For a fully local backend, agent and frontend, install **Python 3.11+**, **uv**, **Node.js 22+**, npm and Docker if using Compose. Configure your own Groq and Supabase credentials; install Ollama for optional local inference.
 
-Run `supabase/migrations/202611280001_navigation_landmarks.sql` manually in the Supabase SQL Editor. It is non-destructive, preserves existing compatible records, enables PostGIS, validates the expected schema, creates the generated geography column and GiST index, enables RLS, and restricts the route RPC to `service_role`.
+### 1. Configure data and environment
 
-The migration is safe to re-run against a compatible schema. If an existing `landmarks` table is incompatible, it raises a clear error rather than dropping or rewriting data. Do not run `supabase-single-places-migration.sql`; it is retained only as historical context and now fails immediately because its old behavior would drop the authoritative table. Back up the database before any manual schema work.
+- Copy `backend/.env.example` to `backend/.env`, `agent/.env.example` to `agent/.env`, and `frontend/.env.example` to `frontend/.env.local`. Fill in the relevant credentials and URLs.
+- Apply the versioned [Supabase migrations](supabase/migrations/) to a compatible database in chronological order after reviewing the setup guides. Import your landmark catalogue; schema migrations alone do not populate it. Do not run the deprecated destructive places migration.
+- To enable semantic search, backfill model-compatible vectors, run `ollama pull qwen3-embedding:0.6b`, and configure `SEMANTIC_SEARCH_ENABLED=true` on the backend. See the [semantic search guide](docs/SEMANTIC_SEARCH_SETUP.md).
+- Never commit secret or service-role keys. Frontend auth uses only public configuration. See [authentication setup](docs/auth-integration.md).
 
-Populate `public.landmarks` with the imported OpenStreetMap catalog used by main. The migration sets up the schema and RPC. Imported data determines which places are available for search and discovery.
+### 2. Start the three services
 
-## 2. Set up the FastAPI backend
+Run each block from the repository root in its own terminal.
 
-```powershell
+```bash
+# Terminal 1 · Backend
 cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[test]"
-Copy-Item .env.example .env
+uv sync --extra test
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Fill in `backend/.env`:
-
-```env
-GROQ_API_KEY=gsk_your_key_here
-GROQ_LLM_MODEL=openai/gpt-oss-20b
-GROQ_STT_MODEL=whisper-large-v3-turbo
-OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=qwen3:4b
-SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-SUPABASE_SECRET_KEY=YOUR_SUPABASE_SECRET_KEY
-SUPABASE_SERVICE_ROLE_KEY=
-LANDMARK_CORRIDOR_METERS=50
-MAX_ROUTE_LANDMARKS=2000
-OSRM_BASE_URL=https://router.project-osrm.org
-CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
-```
-
-`SUPABASE_SECRET_KEY` is preferred for the protected landmark RPC. `SUPABASE_SERVICE_ROLE_KEY` is supported as a legacy fallback. Both are backend-only secrets and must never use a `NEXT_PUBLIC_` prefix or be committed. The backend uses this client to read the imported table and run the PostGIS corridor RPC. When the client is missing, search and discovery return HTTP 503, and routing can still return OSRM geometry with landmark status `unavailable`.
-
-Start the API:
-
-```powershell
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-FastAPI is available at `http://localhost:8000`; `GET /health` returns its local health status.
-
-## 3. Start the LangGraph agent
-
-In a separate terminal from the repository root:
-
-```powershell
+```bash
+# Terminal 2 · Agent
 cd agent
 uv sync
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Set GROQ_API_KEY in agent/.env before starting.
-uv run uvicorn bolchaal_agent.main:app --host 127.0.0.1 --port 8001
+uv run uvicorn bolchaal_agent.main:app --reload --port 8001
 ```
 
-The agent stores conversation and route checkpoints in `agent/bolchaal.sqlite3` by default. Use one worker for this local database. Add `--log-level debug` to inspect full request and response payloads, including transcripts and coordinates.
-
-## 4. Set up the Next.js frontend
-
-In a second terminal:
-
-```powershell
+```bash
+# Terminal 3 · Frontend
 cd frontend
-npm install
-Copy-Item .env.example .env.local
+npm ci
 npm run dev
 ```
 
-The default `frontend/.env.local` is:
+Frontend: [localhost:3000](http://localhost:3000) · Backend API docs: [localhost:8000/docs](http://localhost:8000/docs) · Agent: [localhost:8001](http://localhost:8001)
 
-```env
-BACKEND_URL=http://127.0.0.1:8000
-AGENT_URL=http://127.0.0.1:8001
-NEXT_PUBLIC_ENABLE_SIMULATION=false
-NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS=10000
+Alternatively, after configuring the backend and agent environment files:
+
+```bash
+docker compose -f docker-compose.local.yml up --build -d
 ```
 
-Open `http://localhost:3000`. `BACKEND_URL` is read only by the Next.js server and must not be renamed to a `NEXT_PUBLIC_*` variable.
+If using Ollama from Docker, configure its reachable host URL, including `EMBEDDING_BASE_URL` when semantic search is enabled. For all setup options, endpoint details and mobile testing, see the [developer guide](docs/DEVELOPMENT.md).
 
-### Third-person navigation development controls
+## Repository layout
 
-During development, start a simulated navigation route and open **Chase tune**. It adjusts pitch, zoom, vehicle screen position, vehicle scale/yaw, camera and bearing lookahead, heading/camera smoothing, and transition duration without changing GPS simulation or navigation state. The panel reports FPS, heading, route position, distance, and camera state, and can reset all values to defaults. These controls are omitted from production builds.
-
-The vehicle is rendered by a Three.js custom layer inside MapLibre's WebGL canvas; it is not a separate overlay. A single frame controller interpolates the navigation engine's distance snapshots and updates both the vehicle pose and chase camera. Manual drag, rotate, pitch, or zoom suspends camera following until **Recenter** is pressed. Its local model is `frontend/public/models/vehicle/low-poly-city-car.glb`, with provenance and CC0 terms documented beside it in `LICENSE.md`. A procedural vehicle is shown only while the GLB loads. If the model or shared renderer fails, BolChaal restores the existing 2D current-location marker.
-
-## 5. Configure Ollama fallback
-
-Install Ollama, then run:
-
-```powershell
-ollama pull qwen3:4b
-ollama serve
+```text
+BolChaal/
+├── frontend/              # UI, map, voice input, simulation and navigation
+├── agent/                 # LangGraph state machine, tools and conversation
+├── backend/               # APIs, hybrid search, route and landmark services
+├── supabase/migrations/   # Versioned database schema and RPCs
+├── docs/                  # Setup, design and benchmark guides
+├── docker-compose.yml     # Quick start against hosted services
+└── docker-compose.local.yml
 ```
 
-If the machine cannot comfortably run the 4B model, select a smaller Qwen model supported by Ollama and update `OLLAMA_MODEL` in the environment file for the service using it.
+## Documentation & validation
 
-## API endpoints
+| Guide | Explore |
+| :--- | :--- |
+| [Developer guide](docs/DEVELOPMENT.md) | Configuration, API endpoints, tests, debugging, device testing |
+| [Multimodal routing](docs/MULTIMODAL_ROUTING.md) | Car, pedestrian and cycling profiles |
+| [Landmark relevance](docs/LANDMARK_RELEVANCE_SETUP.md) | Candidate filtering and ranking |
+| [Hybrid search](docs/SEMANTIC_SEARCH_SETUP.md) | Vector search and embedding configuration |
+| [Authentication](docs/auth-integration.md) | Google sign-in and optional phone authentication |
+| [Bhashini TTS](docs/BHASHINI_TTS_SETUP.md) | Optional speech integration setup |
+| [Performance baseline](docs/PERFORMANCE_BASELINE.md) | Reproduce latency measurements |
 
-- `GET /health` — dependency-free backend health check
-- `POST /api/transcribe` — multipart form with `audio` and optional `language`
-- `POST /api/understand` — JSON `{ "text": "...", "previousDestination": "..." }`
-- `GET /api/destination?q=...` searches the imported Supabase landmark catalog.
-- `GET /api/places/search` returns scored candidates for the agent. It shares normalization, fuzzy matching and selection rules with `/api/destination`. It returns the same ranked candidates and their scores. The agent asks the user to choose when the backend returns multiple candidates.
-- `POST /api/places/discover` lists nearby catalogued destinations.
-- `POST /api/places/nearby-landmarks` adds references to destination choices.
-- `POST /api/routes` computes the agent's route. `POST /api/routes/landmarks` enriches that geometry using the same PostGIS service as `/api/route`, associates eligible landmarks with route maneuvers, and keeps one stable checkpoint per configurable route-distance cluster (`AGENT_LANDMARK_CLUSTER_METERS`, default 120 m). The richer `/api/route` map response remains unclustered.
-- `POST /agent/turn` is the browser's conversation and navigation endpoint.
-- `POST /api/navigation/progress` projects a live or simulated location onto the route and returns the next meaningful navigation event. The agent owns session progress and spoken narration.
-- `POST /api/route` — navigation-ready OSRM route plus maneuvers, cumulative geometry distances, snapped endpoints, and PostGIS landmarks
-- `POST /api/narrate` — route data and language for concise spoken directions
+Run `uv run pytest` in the backend and agent directories after installing test dependencies, and `npm test && npm run typecheck && npm run build` in the frontend.
 
-Interactive API documentation is available from FastAPI at `http://localhost:8000/docs`.
+## What's next?
 
-Example Bengaluru route request:
+- [ ] Consolidate destination retrieval into fewer database RPC calls and investigate vector query plans.
+- [ ] Improve nearby landmark lookup and measure search quality on a larger multilingual query set.
+- [ ] Validate additional Indian languages and expand verified landmark coverage.
+- [ ] Improve navigation recovery, accessibility and real-world GPS reliability.
 
-```powershell
-$body = @{
-  start = @{ latitude = 12.93315; longitude = 77.71495 }
-  destination = @{ latitude = 12.93520; longitude = 77.62450 }
-} | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/route -ContentType application/json -Body $body
-```
+## Prototype scope & acknowledgements
 
-The route response retains `distanceMeters`, `durationSeconds`, `geometry`, `steps`, `landmarks`, and `attribution`. It additionally returns `routeId`, `cumulativeDistances` (one value per geometry point), `geometryLengthMeters`, `snappedStart`, `snappedDestination`, and `landmarkStatus`. Steps include stable indexes, maneuver coordinates/bearings, road metadata, and cumulative route distance/duration. Landmark OSM IDs are serialized as strings and include stable IDs such as `node:123`, aliases, coordinates, route distance, corridor distance, and PostGIS progress.
+BolChaal is an experimental navigation prototype, not a safety-certified navigation product. Landmark coverage is limited by imported data; live GPS, off-route detection and voice availability vary. Automatic rerouting and background navigation are not implemented. Authentication does not make all navigation endpoints private. Public routing endpoints are intended for light testing.
 
-`landmarkStatus` is `available`, `unavailable`, or `truncated`. A missing/failed privileged Supabase client returns the valid OSRM route with an empty landmark list and `unavailable`; it does not fail routing. `truncated` means the explicit `MAX_ROUTE_LANDMARKS` safety limit was reached.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Mapping and routing powered by OpenFreeMap, MapLibre and OSRM. Vehicle asset attribution is documented in [its license](frontend/public/models/vehicle/LICENSE.md).
 
-## Tests and builds
+<div align="center">
 
-```powershell
-cd backend
-python -m pytest -v
+**Built for Bharat. Designed around the way people actually ask for directions.**
 
-cd ..\agent
-uv run pytest -q
-
-cd ..\frontend
-npm test
-npm run build
-```
-
-Backend tests mock external services and do not spend API credits.
-
-## Testing from a phone
-
-Open the frontend using the computer's LAN address, for example `http://192.168.1.10:3000`. Browser microphone and geolocation access generally require HTTPS outside `localhost`, so use a trusted HTTPS development tunnel or local HTTPS setup. The phone talks to Next.js; Next.js proxies API requests to FastAPI on the computer.
-
-## Prototype limitations
-
-1. Live GPS progress and off-route detection are prototype-grade. The app does not recalculate a route after deviation, operate in the background, or replace a safety-certified navigation product.
-2. Browser speech synthesis depends on installed device voices; Kannada or Hindi may not be available.
-3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
-4. The public OSRM endpoint has usage limits. Configure a routing service with the required capacity for deployment.
-5. Destination ambiguity asks the user to clarify rather than choosing silently.
-6. Automatic voice activity detection and always-on listening are intentionally deferred.
-7. Landmark coverage depends on the completed offline ingestion area and may be incomplete.
-8. Landmark distance along the route uses a local segment projection over the returned geometry. It is suitable for progress ordering but remains an approximation; left/right classification is intentionally reported as `near route`.
-9. Camera placement uses MapLibre's center, bearing, pitch, zoom, and padding APIs; terrain-aware suspension, collision-aware camera motion, and a fixed screen-space anchor are limited by MapLibre's public camera API and are not implemented.
+</div>
