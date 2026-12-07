@@ -119,6 +119,8 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[test]"
+# Install the optional, key-free local Gujarati ONNX TTS runtime.
+python -m pip install "numpy>=1.26,<3" "onnxruntime>=1.20,<2" "huggingface_hub>=0.26,<2"
 Copy-Item .env.example .env
 ```
 
