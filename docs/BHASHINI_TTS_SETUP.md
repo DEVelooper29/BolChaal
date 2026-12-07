@@ -65,6 +65,18 @@ Before enabling a language in the BolChaal dropdown, validate the full path with
 
 The 19 remaining planned languages remain disabled until these checks have been completed. A successful provider configuration or a language's appearance in a provider catalogue is not by itself an end-to-end language certification.
 
-## Current behaviour without BHASHINI credentials
+## Gujarati TTS without BHASHINI credentials
 
-BolChaal continues to use browser speech synthesis when the BHASHINI credentials are absent or the server-side synthesis call fails. Browser voice availability depends on the operating system and installed voices. Agent-generated replies and live navigation cues use the selected language where the language model supports it; static fallback messages for languages beyond English, Hindi, and Kannada are translated through the configured language model when available.
+Gujarati can use the local CPU-based ONNX model `sulabhkatiyar/indic-tiny-tts-gujarati` instead of BHASHINI. The backend downloads the model from Hugging Face on the first Gujarati synthesis request and caches it on the host. It provides male and female voices and emits 24 kHz mono WAV audio. See the [model card and licence](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati).
+
+The runtime dependencies are installed from `backend/requirements.txt` or automatically in the backend Docker image. For a local source setup, run these commands from the `backend` directory:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+Set `GUJARATI_TTS_ENABLED=false` to disable the local provider. The first Gujarati audio request requires internet access to download roughly 90 MB of ONNX model data; later requests reuse the cached model. The model runs on CPU and does not need PyTorch or a GPU. This local model handles Gujarati only. Other languages continue using BHASHINI when configured or a matching browser voice when available.
+
+Attribution: Indic Tiny TTS: Gujarati by Sulabh Katiyar (CC BY 4.0 acoustic weights), trained using AI4Bharat's Rasa Gujarati speech data (CC BY 4.0). The ONNX vocoder uses Vocos weights (MIT); the model's code is MIT. See the [model card's full licence and third-party notices](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati#licence).
+
+Browser fallback is deliberately strict for Gujarati: BolChaal no longer silently uses the computer's default (often English) voice when a `gu-IN` voice is missing.
