@@ -37,7 +37,7 @@ GET /api/speech/tts-status
 
 With credentials configured, the response reports `configured: true`. This confirms only that the required credentials are present; it does not guarantee that every language is supported by the chosen pipeline.
 
-Try synthesis with a known supported language:
+Try synthesis with Gujarati after confirming that your selected pipeline advertises a Gujarati TTS service:
 
 ```http
 POST /api/synthesize
