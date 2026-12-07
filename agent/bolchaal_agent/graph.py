@@ -383,7 +383,7 @@ def build_graph(tools, model, saver):
                 f"आप किस {category} जाना चाहते हैं? नाम नहीं पता हो तो मैं आसपास के विकल्प दिखा सकता हूँ।",
                 f"ನೀವು ಯಾವ {category}ಗೆ ಹೋಗಬೇಕು? ಹೆಸರು ಗೊತ್ತಿಲ್ಲದಿದ್ದರೆ ಹತ್ತಿರದ ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸಬಹುದು.",
             ), choices=[], choice_id="", retry="")
-        if len(places) == 1 and places[0].matchType != "category":
+        if len(places) == 1 and places[0].matchType not in {"category", "semantic_candidate"}:
             return select(places[0].model_dump())
         place_rows = [place.model_dump() for place in places]
         return {"next": "nearby", "choices": place_rows,

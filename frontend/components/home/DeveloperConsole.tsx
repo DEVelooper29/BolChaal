@@ -10,12 +10,13 @@ type DeveloperConsoleProps = {
   onOpenChange: (open: boolean) => void;
   mapToolsRef?: Ref<HTMLDivElement>;
   onRoute: (route: RouteResult, start: Coordinates, destination: Coordinates) => void;
+  onRoutePendingChange?: (pending: boolean) => void;
   registerMapPicker: (handler: ((point: Coordinates) => void) | null) => void;
 };
 
-export default function DeveloperConsole({ open, onOpenChange, onRoute, registerMapPicker, mapToolsRef }: DeveloperConsoleProps) {
+export default function DeveloperConsole({ open, onOpenChange, onRoute, onRoutePendingChange, registerMapPicker, mapToolsRef }: DeveloperConsoleProps) {
   return <DeveloperConsoleDock open={open} onOpenChange={onOpenChange} mapToolsRef={mapToolsRef} subtitle="Route preview">
-    <SimulationRouteBuilder onRoute={onRoute} registerMapPicker={registerMapPicker}/>
+    <SimulationRouteBuilder onRoute={onRoute} onRoutePendingChange={onRoutePendingChange} registerMapPicker={registerMapPicker}/>
   </DeveloperConsoleDock>;
 }
 

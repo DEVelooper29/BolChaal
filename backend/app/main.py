@@ -4,9 +4,10 @@ from uuid import UUID, uuid4
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth import AuthenticatedUser, require_user
 from .errors import register_error_handlers
 from .logging import api_error, api_log, configure_file_logging, request_id
 from .routers.language import router as language_router
@@ -81,6 +82,10 @@ def create_app() -> FastAPI:
     application.include_router(languages_router)
     application.include_router(navigation_router)
     application.include_router(speech_router)
+
+    @application.get("/api/auth/me")
+    async def authenticated_identity(user: AuthenticatedUser = Depends(require_user)) -> dict[str, str]:
+        return {"id": str(user.id)}
 
     @application.get("/health")
     async def health() -> dict[str, str]:

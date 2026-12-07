@@ -22,11 +22,19 @@ class Settings(BaseSettings):
     bhashini_pipeline_id: str = "64392f96daac500b55c543cd"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
+    semantic_search_enabled: bool = False
+    embedding_base_url: str = "http://127.0.0.1:11434"
+    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_model_digest: str | None = None
+    embedding_timeout_seconds: float = Field(default=8, gt=0, le=120)
+    embedding_candidate_limit: int = Field(default=50, ge=5, le=100)
+    embedding_min_similarity: float = Field(default=0.68, ge=0, le=1)
     supabase_url: str | None = None
     supabase_anon_key: SecretStr | None = None
+    supabase_publishable_key: SecretStr | None = None
     supabase_secret_key: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
-    landmark_corridor_meters: float = Field(default=50.0, gt=0, le=1000)
+    landmark_corridor_meters: float = Field(default=100.0, gt=0, le=1000)
     max_route_landmarks: int = Field(default=2000, ge=1, le=10000)
     landmark_rpc_page_size: int = Field(default=1000, ge=1, le=1000)
     osrm_base_url: str = "https://router.project-osrm.org"
@@ -35,8 +43,10 @@ class Settings(BaseSettings):
     nearby_landmark_radius_meters: float = Field(default=250, gt=0, le=5000)
     landmark_turn_tolerance_meters: float = Field(default=20, gt=0, le=80)
     agent_landmark_cluster_meters: float = Field(default=120, gt=0, le=1000)
+    # Opt-in terminal tracing: landmark names/coordinates and route progress.
+    landmark_debug_logs: bool = False
     log_file: str = "logs/backend.txt"
-    log_level: str = "DEBUG"
+    log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     @field_validator("cors_origins", mode="before")

@@ -77,9 +77,13 @@ def cumulative_geometry_distances(route: list[Coordinates]) -> list[float]:
     return distances
 
 
-def distance_to_segment_meters(
+def segment_projection_meters(
     point: Coordinates, start: Coordinates, end: Coordinates
-) -> tuple[float, float]:
+) -> tuple[float, float, float | None]:
+    """Return finite-segment distance, clamped fraction and raw fraction.
+
+    A zero-length segment has no valid perpendicular projection.
+    """
     latitude_scale = 111_320
     longitude_scale = 111_320 * math.cos(math.radians(point.latitude))
     point_x = (point.longitude - start.longitude) * longitude_scale
@@ -87,18 +91,30 @@ def distance_to_segment_meters(
     end_x = (end.longitude - start.longitude) * longitude_scale
     end_y = (end.latitude - start.latitude) * latitude_scale
     denominator = end_x * end_x + end_y * end_y
-    fraction = 0.0 if denominator == 0 else max(
-        0.0, min(1.0, (point_x * end_x + point_y * end_y) / denominator)
-    )
+    raw_fraction = None if denominator == 0 else (point_x * end_x + point_y * end_y) / denominator
+    fraction = 0.0 if raw_fraction is None else max(0.0, min(1.0, raw_fraction))
     delta_x = point_x - fraction * end_x
     delta_y = point_y - fraction * end_y
-    return math.sqrt(delta_x * delta_x + delta_y * delta_y), fraction
+    return math.sqrt(delta_x * delta_x + delta_y * delta_y), fraction, raw_fraction
+
+
+def distance_to_segment_meters(
+    point: Coordinates, start: Coordinates, end: Coordinates
+) -> tuple[float, float]:
+    distance, fraction, _ = segment_projection_meters(point, start, end)
+    return distance, fraction
+
+
+def route_segment_projections(route: list[Coordinates], point: Coordinates, cumulative: list[float]):
+    """Yield distance, along-route position, and unclamped projection per segment."""
+    for index, (start, end) in enumerate(zip(route, route[1:])):
+        distance, fraction, raw_fraction = segment_projection_meters(point, start, end)
+        yield distance, cumulative[index] + (cumulative[index + 1] - cumulative[index]) * fraction, raw_fraction
 
 
 def route_projections(route: list[Coordinates], point: Coordinates, cumulative: list[float]):
-    for index, (start, end) in enumerate(zip(route, route[1:])):
-        distance, fraction = distance_to_segment_meters(point, start, end)
-        yield distance, cumulative[index] + (cumulative[index + 1] - cumulative[index]) * fraction
+    for distance, along, _ in route_segment_projections(route, point, cumulative):
+        yield distance, along
 
 
 def _coordinates(value: Any, fallback: Coordinates) -> Coordinates:
@@ -143,7 +159,7 @@ async def calculate_route(
     *,
     http: httpx.AsyncClient,
     landmark_supabase: Any | None = None,
-    landmark_corridor_meters: float = 50.0,
+    landmark_corridor_meters: float = 100.0,
     max_route_landmarks: int = 2000,
     landmark_rpc_page_size: int = 1000,
     include_landmark_diagnostics: bool = False,

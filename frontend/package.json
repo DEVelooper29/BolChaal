@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "autoprefixer": "^10.4.21",
     "lucide-react": "^0.468.0",
     "maplibre-gl": "^6.20.0",

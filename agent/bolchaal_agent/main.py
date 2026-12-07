@@ -5,6 +5,7 @@ from time import monotonic
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from .graph import build_graph
@@ -47,6 +48,50 @@ def create_app(settings=None, navigation=None, language_model=None):
 
     @app.post("/agent/turn")
     async def agent_turn(turn: Turn):
+        return await run_turn(turn)
+
+    @app.post("/agent/turn/stream")
+    async def agent_turn_stream(turn: Turn):
+        async def events():
+            queue = asyncio.Queue()
+
+            def emit(event, payload):
+                queue.put_nowait((event, payload))
+
+            async def produce():
+                try:
+                    response = await run_turn(turn, emit)
+                    emit("turn_completed", response)
+                except HTTPException as exc:
+                    emit("turn_error", {"status": exc.status_code, "detail": str(exc.detail)})
+                except Exception:
+                    emit("turn_error", {"status": 500, "detail": "Navigation assistant unavailable."})
+                finally:
+                    queue.put_nowait(None)
+
+            task = asyncio.create_task(produce())
+            try:
+                while True:
+                    try:
+                        item = await asyncio.wait_for(queue.get(), timeout=10)
+                    except asyncio.TimeoutError:
+                        yield ": keep-alive\n\n"
+                        continue
+                    if item is None:
+                        break
+                    event, payload = item
+                    data = json.dumps({"turnId": str(turn.turnId), "payload": payload}, ensure_ascii=True)
+                    yield f"event: {event}\ndata: {data}\n\n"
+            finally:
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+        })
+
+    async def run_turn(turn: Turn, emit=None):
         session, turn_id = str(turn.sessionId), str(turn.turnId)
         config = {"configurable": {"thread_id": session}}
         request = turn.model_dump_json()
@@ -55,7 +100,7 @@ def create_app(settings=None, navigation=None, language_model=None):
         logger.info("[agent] turn_started trace=%s event=%s", turn_id, turn.event)
         logger.debug("[agent] turn_input trace=%s payload=%r", turn_id, turn.model_dump(mode="json"))
         try:
-            response = await execute_turn(turn, session, turn_id, config, request)
+            response = await execute_turn(turn, session, turn_id, config, request, emit)
             logger.info(
                 "[agent] turn_completed trace=%s status=%s choices=%s has_route=%s duration_ms=%s",
                 turn_id, response["status"], len(response["choices"]), bool(response["route"]),
@@ -69,7 +114,26 @@ def create_app(settings=None, navigation=None, language_model=None):
         finally:
             trace_id.reset(token)
 
-    async def execute_turn(turn, session, turn_id, config, request):
+    async def execute_turn(turn, session, turn_id, config, request, emit=None):
+        async def invoke(graph, inputs):
+            if emit is None:
+                return await graph.ainvoke(inputs, config)
+            # Updates are emitted as graph nodes finish, not after the graph
+            # returns. Only the actual route/enrich nodes can publish previews.
+            destination = None
+            route = None
+            async for updates in graph.astream(inputs, config, stream_mode="updates"):
+                for node, update in updates.items():
+                    if not isinstance(update, dict):
+                        continue
+                    if node == "route" and update.get("next") == "enrich" and update.get("route"):
+                        route = update["route"]
+                        destination = update.get("destination")
+                        emit("route_calculated", {"route": route, "destination": destination})
+                    elif node == "enrich" and route is not None and update.get("route"):
+                        emit("landmarks_ready", {"route": update["route"], "destination": destination})
+            return (await graph.aget_state(config)).values
+
         async with locks[hash(session) % len(locks)]:
             conn = app.state.database
             async with conn.execute(
@@ -88,11 +152,11 @@ def create_app(settings=None, navigation=None, language_model=None):
             if previous.get("turnId") == turn_id:
                 if previous != turn.model_dump(mode="json"):
                     raise HTTPException(409, "Turn ID already belongs to a different request.")
-                state = await graph.ainvoke(None, config) if snapshot.next else snapshot.values
+                state = await invoke(graph, None) if snapshot.next else snapshot.values
             else:
                 if snapshot.next:
                     await graph.ainvoke(None, config)
-                state = await graph.ainvoke({"turn": turn.model_dump(mode="json")}, config)
+                state = await invoke(graph, {"turn": turn.model_dump(mode="json")})
             response = {
                 "sessionId": session, "turnId": turn_id, "language": state.get("turn", {}).get("language", turn.language),
                 "status": state.get("status", "reply"),

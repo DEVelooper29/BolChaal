@@ -103,10 +103,11 @@ function removeLandmark(entry: LandmarkEntry) {
   entry.marker.remove();
 }
 
-export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId, active = false }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string; active?: boolean }) {
+export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId, active = false, revealRouteId }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string; active?: boolean; revealRouteId?: string }) {
   const entries = useRef(new Map<string, LandmarkEntry>());
   const passed = useRef(new Set<string>());
   const previousDistance = useRef(0);
+  const revealed = useRef<string | null>(null);
 
   // A new route/map or an unmount invalidates all marker and animation state.
   useEffect(() => () => {
@@ -160,12 +161,23 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
         registry.delete(id);
       }
     }
-    for (const landmark of visible) {
-      const entry = registry.get(landmark.id) ?? createLandmarkMarker(map, landmark);
+    const shouldReveal = !active && revealRouteId && revealRouteId !== revealed.current && visible.length > 0;
+    const ordered = shouldReveal ? [...visible].sort((a, b) => a.distanceAlongRoute - b.distanceAlongRoute) : visible;
+    // Let each marker register visually, while bounding the reveal on long routes.
+    const interval = Math.min(300, 3000 / Math.max(1, ordered.length - 1));
+    ordered.forEach((landmark, index) => {
+      const existing = registry.get(landmark.id);
+      const entry = existing ?? createLandmarkMarker(map, landmark);
       registry.set(landmark.id, entry);
+      if (shouldReveal && !existing) {
+        entry.button.style.setProperty('--landmark-reveal-delay', `${index * interval}ms`);
+        entry.button.classList.add('bolchaal-landmark-reveal');
+      }
+      if (active) entry.button.classList.remove('bolchaal-landmark-reveal');
       updateHighlight(entry, landmark, active && landmark.id === highlightedId);
-    }
-  }, [active, highlightedId, landmarks, map, travelledDistance]);
+    });
+    if (shouldReveal) revealed.current = revealRouteId;
+  }, [active, highlightedId, landmarks, map, travelledDistance, revealRouteId]);
 
   return null;
 }

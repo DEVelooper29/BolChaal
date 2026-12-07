@@ -26,8 +26,8 @@ function getTarget(step: Step, simulation: boolean, developerOpen: boolean) {
   const id = step === 'navigation' ? (simulation ? 'navigation-dev' : 'navigation-voice') : step;
   return document.querySelector<HTMLElement>('[data-tour="' + id + '"]');
 }
-export default function OnboardingTour({ replay, phase, routeReady, locationReady, demoLocation, simulation, busy, developerEnabled = false, developerOpen = false, onOpenDeveloper, onDemoLocation, onExample }: {
-  replay: number; phase: string; routeReady: boolean; locationReady: boolean; demoLocation: boolean; simulation: boolean; busy: boolean;
+export default function OnboardingTour({ suspended = false, replay, phase, routeReady, locationReady, demoLocation, simulation, busy, developerEnabled = false, developerOpen = false, onOpenDeveloper, onDemoLocation, onExample }: {
+  suspended?: boolean; replay: number; phase: string; routeReady: boolean; locationReady: boolean; demoLocation: boolean; simulation: boolean; busy: boolean;
   developerEnabled?: boolean; developerOpen?: boolean; onOpenDeveloper?(): void;
   onDemoLocation(): void; onExample(text: string): void;
 }) {
@@ -42,12 +42,12 @@ export default function OnboardingTour({ replay, phase, routeReady, locationRead
   // Persist the first impression immediately so refreshes and requests never restart it.
   const initialized = useRef(false);
   useEffect(() => {
-    if (initialized.current) return;
+    if (suspended || initialized.current) return;
     initialized.current = true;
     setMounted(true);
     if (readProgress() === null) setStep('welcome');
     saveProgress('done');
-  },[]);
+  },[suspended]);
   useEffect(() => { if (replay !== lastReplay.current) { lastReplay.current = replay; saveProgress('done'); setStep('welcome'); } },[replay]);
   // Only an already-open tour may transition to a navigation tip.
   useEffect(() => {
@@ -57,7 +57,7 @@ export default function OnboardingTour({ replay, phase, routeReady, locationRead
   const order: Step[] = [...introductorySteps, ...(developerEnabled ? ['developer' as const] : []), ...(routeReady ? ['landmarks' as const,'start' as const] : [])];
   useEffect(() => { if ((step === 'landmarks' || step === 'start') && !routeReady && phase === 'home') setStep(null); },[step,routeReady,phase]);
   const finish = () => { saveProgress('done'); setStep(null); };
-  const visible = mounted && step !== null && (step === 'navigation' ? phase === 'navigating' : phase === 'home');
+  const visible = !suspended && mounted && step !== null && (step === 'navigation' ? phase === 'navigating' : phase === 'home');
   useEffect(() => { if (!visible) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { saveProgress('done'); setStep(null); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[visible]);
   useLayoutEffect(() => {
     if (!visible || !step) return;

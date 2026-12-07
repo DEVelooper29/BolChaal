@@ -1,6 +1,10 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useAuth } from '@/providers/AuthProvider';
+import { LoginModal } from '@/components/auth/LoginModal';
+import { AccountChip } from '@/components/auth/AccountChip';
+import LoadingScreen from '@/components/LoadingScreen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, Bike, CarFront, Footprints, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
@@ -20,6 +24,7 @@ import { useSharedMapBounds } from '@/hooks/useSharedMapBounds';
 import { samplePresentationPose } from '@/lib/navigation/presentation';
 import { arrivalMessage } from '@/lib/navigation/arrival';
 import { simulationAvatar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
+import { mergePreviewRoute, requestAgentTurn, type RoutePreview } from '@/lib/agentStream';
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
 
@@ -50,6 +55,15 @@ async function checkServiceHealth(path: string): Promise<boolean> {
 }
 
 export default function Home() {
+  const { session, loading, showLogin } = useAuth();
+  if (loading) return <LoadingScreen/>;
+  return <><div className="auth-app-content" inert={showLogin}><HomeContent key={session?.user.id ?? 'guest'}/></div><LoginModal/></>;
+}
+
+function HomeContent() {
+  const { session, setShowLogin, signOut, showLogin } = useAuth();
+  // Keep the existing SQLite-backed agent session separate when accounts switch.
+  const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
   const [language, setLanguage] = useState('Auto-detect');
   const [detectedLanguage, setDetectedLanguage] = useState('English');
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
@@ -70,6 +84,8 @@ export default function Home() {
   const travelModeChanging = useRef(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [mapSearchPending, setMapSearchPending] = useState<'request' | 'route' | 'landmarks' | null>(null);
+  const [simulationRoutePending, setSimulationRoutePending] = useState(false);
   const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
@@ -77,6 +93,10 @@ export default function Home() {
   const [tourReplay, setTourReplay] = useState(0);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
+  const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
+  const [animatedRouteId, setAnimatedRouteId] = useState<string | null>(null);
+  const mapRoute = routePreview?.route ?? route;
+  const mapDestination = routePreview?.destination ?? destination;
   const travelMode: TravelMode = route?.travelMode ?? 'car';
   const liveAvatar: Exclude<NavigationAvatar, 'sports-car'> = travelMode === 'walking' ? 'pedestrian' : travelMode === 'cycling' ? 'cyclist' : 'car';
   const [spoken, setSpoken] = useState(false);
@@ -387,9 +407,14 @@ export default function Home() {
     const backgroundUpdate = event.event === 'navigation_update' || silentCompletion;
     const sequence = ++requestSequence.current;
     sending.current = true;
-    if (!backgroundUpdate) { setBusy(true); setError(''); }
-    const sessionId = sessionStorage.getItem('bolchaal-session') || crypto.randomUUID();
-    sessionStorage.setItem('bolchaal-session', sessionId);
+    if (!backgroundUpdate) {
+      setBusy(true); setError('');
+      // Text can be a conversation, so do not claim routing began yet.
+      if (phase === 'home' && event.event === 'text') setMapSearchPending('request');
+      else if (phase === 'home' && ['choice', 'location', 'retry'].includes(event.event)) setMapSearchPending('route');
+    }
+    const sessionId = sessionStorage.getItem(agentSessionKey) || crypto.randomUUID();
+    sessionStorage.setItem(agentSessionKey, sessionId);
     const turn = existing || {
       ...event,
       sessionId,
@@ -399,15 +424,19 @@ export default function Home() {
       coordinates,
     };
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
+    let preview: RoutePreview | null = null;
+    const stream = !backgroundUpdate && phase === 'home' && ['text', 'choice', 'location', 'retry'].includes(event.event);
     try {
-      const response = await fetch('/agent/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        const detail = body?.error || body?.detail;
-        throw new Error(typeof detail === 'string' && detail.startsWith('API credentials for ')
-          ? detail : 'The navigation assistant is unavailable. Please check the logs and verify your API keys are configured correctly, then try again.');
-      }
-      const result: AgentResponse = await response.json();
+      const result = await requestAgentTurn(turn, stream, (stage, incoming) => {
+        if (sequence !== requestSequence.current || phaseRef.current !== 'home') return;
+        const next = { destination: incoming.destination, route: mergePreviewRoute(preview?.route, incoming.route) };
+        preview = next;
+        setRoutePreview(next);
+        setAnimatedRouteId(next.route.routeId);
+        setChoices([]); setChoiceSetId(null); setNeedsLocation(false);
+        setMapSearchPending(stage === 'route_calculated' ? 'landmarks' : null);
+        clientLog(stage, { trace: turn.turnId });
+      });
       if (silentCompletion) return result;
       if (sequence !== requestSequence.current) return null;
       if (backgroundUpdate && (travelModeChanging.current || arrivalAnnounced.current || phaseRef.current === 'home' || phaseRef.current === 'exiting')) return result;
@@ -427,7 +456,10 @@ export default function Home() {
       // useNavigation recreate and stop the simulation provider every tick.
       if (!backgroundUpdate) {
         setDestination(previous => result.destination ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
-        setRoute(previous => result.route && previous?.routeId === result.route.routeId ? previous : result.route ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
+        const finalRoute = result.route && preview ? mergePreviewRoute((preview as RoutePreview).route, result.route) : result.route;
+        setRoute(previous => finalRoute && previous?.routeId === finalRoute.routeId && !preview && !result.retryAvailable && event.event !== 'retry'
+          ? previous : finalRoute ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
+        setRoutePreview(null);
         if (result.start && !hasFreshLocation.current) setStart(result.start);
       }
       if (result.reply && result.status !== 'arrived' && !(arrivalAnnounced.current && result.navigationEvent)) {
@@ -461,8 +493,15 @@ export default function Home() {
       }
       clientError('agent_failed', { trace: turn.turnId });
       return null;
-    } finally { sending.current = false; if (!backgroundUpdate && sequence === requestSequence.current) setBusy(false); }
-  }, [language, currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage]);
+    } finally {
+      sending.current = false;
+      if (!backgroundUpdate && sequence === requestSequence.current) {
+        setBusy(false);
+        setRoutePreview(null);
+        setMapSearchPending(null);
+      }
+    }
+  }, [language, currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage, agentSessionKey]);
 
   useEffect(() => {
     let active = true;
@@ -540,8 +579,8 @@ export default function Home() {
     if (preferredLanguage && FALLBACK_LANGUAGES.some(item => item.value === preferredLanguage)) setLanguage(preferredLanguage);
     const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
     if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
-    if (servicesReady && sessionStorage.getItem('bolchaal-session')) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
-  }, [servicesReady]);
+    if (servicesReady && sessionStorage.getItem(agentSessionKey)) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
+  }, [servicesReady, agentSessionKey]);
 
   // Automatically use the visitor's GPS position as the default start point.
   // A previously selected Siddapura demo location remains an explicit choice.
@@ -840,6 +879,8 @@ export default function Home() {
     ? samplePresentationPose(navigationRoute.geometry, navigationRoute.cumulativeDistances, navState.distanceTravelled) : null;
   const vehicleLocation = navState.currentLocation ?? (previewPose ? { ...previewPose.coordinate, heading: previewPose.heading, speed: 0, accuracy: 0, timestamp: 0 } : null);
 
+  const locationLabel = demoLocation ? 'Siddapura · Demo' : locationPending ? 'Locating…' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…';
+
   return <div className="shared-navigation" data-phase={phase}>
   <main className="home-layout min-h-screen" inert={phase !== 'home'}>
     <header className="home-header border-b border-emerald-100 bg-white">
@@ -849,7 +890,8 @@ export default function Home() {
           <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
         </div>
         <div className="home-header-actions">
-          <span className="home-location"><MapPin size={14} aria-hidden="true"/><span>{demoLocation ? 'Siddapura · Demo' : locationPending ? 'Locating…' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…'}</span></span>
+          {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError('Unable to sign out.'))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>Sign in</button>}
+          <span className="home-location" title={locationLabel}><MapPin size={14} aria-hidden="true"/><span>{locationLabel}</span></span>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
           {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
@@ -927,7 +969,7 @@ export default function Home() {
             </div>
           </div>
 
-          {destination && route && <section className="voice-route-card" key={route.routeId} aria-label="Route summary">
+          {!routePreview && destination && route && <section className="voice-route-card" key={route.routeId} aria-label="Route summary">
             <div className="voice-route-heading">
               <div><p>YOUR DESTINATION</p><h2>{destination.name}</h2></div>
               <span className="voice-destination-icon"><MapPin size={21} aria-hidden="true"/></span>
@@ -958,6 +1000,7 @@ export default function Home() {
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
     {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
           onRoute={acceptSimulationRoute}
+          onRoutePendingChange={setSimulationRoutePending}
           mapToolsRef={setHomeDeveloperDock}
           registerMapPicker={handler => {
             mapPickerRef.current = handler;
@@ -966,9 +1009,12 @@ export default function Home() {
         />}
   </main>
   <div className="shared-map-host" style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
-    <MapView start={route?.snappedStart ?? start} destination={route?.snappedDestination ?? destination}
-      geometry={route?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={route?.cumulativeDistances} landmarks={route?.landmarks} landmarkDiagnostics={route?.landmarkDiagnostics}
+    <MapView start={mapRoute?.snappedStart ?? start} destination={mapRoute?.snappedDestination ?? mapDestination}
+      geometry={mapRoute?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={mapRoute?.cumulativeDistances} landmarks={mapRoute?.landmarks} landmarkDiagnostics={mapRoute?.landmarkDiagnostics}
+      revealRouteId={phase === 'home' && mapRoute?.routeId === animatedRouteId ? animatedRouteId ?? undefined : undefined}
       avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed ?? (travelMode === 'walking' ? 1.389 : travelMode === 'cycling' ? 4.167 : 8.333)) : navigationMode === 'gps' ? liveAvatar : 'car'}
+      routeSearch={changingTravelMode ? 'route' : phase === 'home' ? simulationRoutePending ? 'route' : mapSearchPending : null}
+      routeSearchOrigin={start}
       phase={phase} navigating={phase !== 'home'} navigationStatus={navState.status} travelledDistance={phase === 'home' ? 0 : navState.distanceTravelled}
       currentLocation={phase === 'home' ? null : vehicleLocation} simulationMultiplier={navState.simulationMultiplier} nextLandmarkId={navState.nextLandmark?.id}
       developerDock={phase === 'home' ? (simulationEnabled ? homeDeveloperDock : null) : navigationDeveloperDock}
@@ -996,6 +1042,6 @@ export default function Home() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour suspended={showLogin} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   </div>;
 }

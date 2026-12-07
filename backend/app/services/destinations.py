@@ -1,3 +1,4 @@
+import asyncio
 import re
 import unicodedata
 import math
@@ -8,6 +9,7 @@ from typing import Any
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..logging import api_error
 from ..models import Destination
+from ..settings import Settings, get_settings
 
 
 COMMAND_PATTERN = re.compile(
@@ -44,6 +46,17 @@ CATEGORY_TERMS = {
     "hotel": "hotel", "hotels": "hotel",
     "bus stop": "bus_stop", "busstop": "bus_stop", "bus stops": "bus_stop",
     "fuel station": "fuel", "petrol pump": "fuel", "gas station": "fuel",
+    "petrol bunk": "fuel", "fuel pump": "fuel",
+    "medical shop": "pharmacy", "chemist": "pharmacy", "drugstore": "pharmacy",
+    "shopping centre": "mall", "shopping center": "mall",
+    "apartment": "apartments", "apartments": "apartments",
+    "apartment complex": "apartments", "residential complex": "apartments",
+    "mandir": "temple", "traffic signal": "traffic_signals",
+    "traffic signals": "traffic_signals",
+    "बस स्टॉप": "bus_stop", "बस स्टैंड": "bus_stop", "ಬಸ್ ನಿಲ್ದಾಣ": "bus_stop",
+    "मंदिर": "temple", "ದೇವಸ್ಥಾನ": "temple",
+    "अस्पताल": "hospital", "ಆಸ್ಪತ್ರೆ": "hospital",
+    "पेट्रोल पंप": "fuel", "ಪೆಟ್ರೋಲ್ ಬಂಕ್": "fuel",
 }
 
 
@@ -196,11 +209,23 @@ def _deduplicate_landmarks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             str(row.get("osm_id")),
         ),
     )
-    unique_names: dict[str, dict[str, Any]] = {}
+    # Same-name branches, opposite-side stops and different categories must
+    # remain distinct. Only collapse nearby cross-type OSM representations.
+    unique_names: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    result = []
     for row in ordered:
-        key = normalize_destination_query(str(row.get("name") or ""))
-        unique_names.setdefault(key, row)
-    return list(unique_names.values())
+        key = (normalize_destination_query(str(row.get("name") or "")),
+               str(row.get("category") or ""))
+        group = unique_names.setdefault(key, [])
+        if any(
+            other.get("osm_type") != row.get("osm_type")
+            and _distance((float(other["latitude"]), float(other["longitude"])), row) <= 25
+            for other in group
+        ):
+            continue
+        group.append(row)
+        result.append(row)
+    return result
 
 
 async def search_destinations(
@@ -209,16 +234,23 @@ async def search_destinations(
     landmark_supabase: Any | None = None,
     origin: tuple[float, float] | None = None,
     excluded_ids: set[str] | None = None,
+    settings: Settings | None = None,
 ) -> DestinationSearchResult:
     if landmark_supabase is None:
         raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
+    settings = settings or get_settings()
     category = destination_category(query)
-    tokens = re.findall(r"[\w-]+", query, flags=re.UNICODE)
-    if not tokens:
+    # Keep Indic combining characters intact; only interpolate safe tokens
+    # into the PostgREST name filter.
+    tokens = [token for token in re.split(r"[\s,.;:!?()\[\]{}]+", query)
+              if token and all(ch.isalnum() or unicodedata.category(ch).startswith("M")
+                               or ch in "-_" for ch in token)]
+    if not tokens and not query.strip():
         return DestinationSearchResult(results=[], source="landmarks")
     try:
         if category:
-            category_response = _execute(
+            category_response = await asyncio.to_thread(
+                _execute,
                 landmark_supabase.table("landmarks")
                 .select(LANDMARK_FIELDS)
                 .eq("category", category)
@@ -226,13 +258,16 @@ async def search_destinations(
             )
             name_response = category_response
         else:
-            name_response = _execute(
-                landmark_supabase.table("landmarks")
-                .select(LANDMARK_FIELDS)
-                .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
-                .limit(100)
+            name_response = (
+                await asyncio.to_thread(
+                    _execute, landmark_supabase.table("landmarks")
+                    .select(LANDMARK_FIELDS)
+                    .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+                    .limit(100)
+                ) if tokens else None
             )
-        alias_response = _execute(
+        alias_response = await asyncio.to_thread(
+            _execute,
             landmark_supabase.table("landmarks")
             .select(LANDMARK_FIELDS)
             .neq("aliases", "{}")
@@ -244,14 +279,30 @@ async def search_destinations(
             raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
         raise ApiError(500, "Landmark search failed.") from exc
 
-    rows = _deduplicate_landmarks(
-        list(name_response.data or []) + list(alias_response.data or []) if alias_response else list(name_response.data or [])
-    )
+    rows = (list(name_response.data or []) if name_response else [])
+    if alias_response:
+        rows.extend(alias_response.data or [])
+    if settings.semantic_search_enabled and not category:
+        from .embeddings import semantic_candidates
+        from .hybrid_search import rank_hybrid
+        try:
+            rows.extend(await semantic_candidates(
+                landmark_supabase, query, settings, excluded_ids or set()
+            ))
+        except Exception as exc:
+            # Never log search text or a provider response containing it.
+            api_error("destination", "semantic_search_fallback", error_type=type(exc).__name__)
     if excluded_ids:
         rows = [
             row for row in rows
             if f"{row.get('osm_type')}:{row.get('osm_id')}" not in excluded_ids
         ]
+    # Preserve the vector score when the same OSM record is retrieved twice.
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("osm_type")), str(row.get("osm_id")))
+        merged[key] = merged.get(key, {}) | row
+    rows = _deduplicate_landmarks(list(merged.values()))
     if category:
         # A category is intentionally ambiguous. Never let fuzzy name length
         # silently turn "mall" into one particular mall.
@@ -263,6 +314,8 @@ async def search_destinations(
             _score_landmark(query, row) | {"match_score": 1.0, "match_type": "category"}
             for row in rows[:MAX_AMBIGUOUS_RESULTS]
         ]
+    elif settings.semantic_search_enabled:
+        selected = rank_hybrid(query, rows, origin, settings.embedding_min_similarity)
     else:
         selected = _rank_matches([_score_landmark(query, row) for row in rows])
     results = []

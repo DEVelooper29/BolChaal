@@ -51,6 +51,7 @@ class RouteLandmark(ApiModel):
     distance_along_route: float = Field(alias="distanceAlongRoute")
     route_progress: float = Field(alias="routeProgress")
     side: Literal["left", "right", "near route"] = "near route"
+    relevance: float = Field(default=0.5, ge=0, le=1)
 
 
 class NarrationStep(ApiModel):

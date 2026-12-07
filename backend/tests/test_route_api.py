@@ -173,9 +173,11 @@ def test_route_landmark_clusters_have_bounded_span_and_stable_selection():
         {"id": "last", "distanceAlongRoute": 260, "distanceFromRoute": 5,
          "relevance": 1, "maneuverIndex": None},
     ]
-    # The maneuver landmark wins its cluster. A second pass also removes the
-    # boundary neighbour only 40 m away, so spoken checkpoints stay spaced.
-    assert [item["id"] for item in cluster_route_landmarks(landmarks, 120)] == [
+    # The maneuver landmark wins its cluster and suppresses the adjacent
+    # cluster winner only 40 m farther along the route.
+    assert [item["id"] for item in cluster_route_landmarks(
+        landmarks, 120, maneuver_distances={"turn": 0},
+    )] == [
         "turn", "last",
     ]
 

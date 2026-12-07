@@ -1,4 +1,5 @@
 import math
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
@@ -6,13 +7,24 @@ from pydantic import AliasChoices, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
-from ..logging import api_error, api_log
+from ..logging import api_error, api_log, request_id
 from ..models import Coordinates, RouteRequest
 from ..services.destinations import (
     normalize_destination_query, search_destinations,
 )
-from ..services.landmarks import cluster_route_landmarks, fetch_route_landmarks
-from ..services.routing import DEFAULT_WALKING_OSRM_URL, DEFAULT_CYCLING_OSRM_URL, calculate_route, cumulative_geometry_distances, haversine, route_projections
+from ..services.landmarks import (
+    MINIMUM_CHECKPOINT_SPACING_METERS, CATEGORY_REPETITION_PENALTY,
+    DEDUPLICATION_DISTANCE_METERS, DEFAULT_DEDUPLICATION_DISTANCE_METERS,
+    UNNAMED_SIGNAL_DISTANCE_METERS,
+    CATEGORY_CORRIDOR_METERS, DEFAULT_CATEGORY_CORRIDOR_METERS,
+    evaluate_route_eligibility, signal_junction_id,
+    FIXED_LANDMARK_BONUS, FIXED_LANDMARK_MIN_RELEVANCE,
+    FIXED_LANDMARK_CATEGORIES, SIGNAL_JUNCTION_RADIUS_METERS,
+    SIGNAL_JUNCTION_PAIR_LIMIT_METERS,
+    cluster_route_landmarks, fetch_route_landmarks, landmark_relevance,
+    select_nearby_references,
+)
+from ..services.routing import DEFAULT_WALKING_OSRM_URL, DEFAULT_CYCLING_OSRM_URL, calculate_route, cumulative_geometry_distances, haversine, route_segment_projections
 from ..services.navigation_progress import evaluate_navigation_progress
 
 
@@ -144,7 +156,7 @@ def point(row):
     return Coordinates(latitude=row["latitude"], longitude=row["longitude"])
 
 
-async def reference_places(client, geometry, radius):
+async def reference_places(client, geometry, radius, *, include_relevance=False):
     pad = radius / 110_000
     longitude_scale = math.cos(math.radians(max(abs(p.latitude) for p in geometry)))
     longitude_pad = pad / max(longitude_scale, 0.000001)
@@ -154,7 +166,10 @@ async def reference_places(client, geometry, radius):
     east = max(p.longitude for p in geometry) + longitude_pad
 
     def query():
-        result = (client.table("landmarks").select("osm_type,osm_id,name,category,latitude,longitude")
+        fields = "osm_type,osm_id,name,category,latitude,longitude"
+        if include_relevance:
+            fields += ",landmark_relevance"
+        result = (client.table("landmarks").select(fields)
                   .gte("latitude", south).lte("latitude", north))
         if west >= -180 and east <= 180:
             result = result.gte("longitude", west).lte("longitude", east)
@@ -206,7 +221,9 @@ async def nearby_landmarks(request: Request, body: NearbyRequest):
                       if (key := f"{row['osm_type']}:{row['osm_id']}") in ids]
         if not candidates:
             continue
-        references = await reference_places(client, [point(row) for row in candidates], radius)
+        references = await reference_places(
+            client, [point(row) for row in candidates], radius, include_relevance=True,
+        )
         for candidate in candidates:
             nearby = []
             for row in references:
@@ -216,10 +233,10 @@ async def nearby_landmarks(request: Request, body: NearbyRequest):
                 if distance <= radius:
                     nearby.append({
                         "id": str(row["id"]), "name": row["name"],
-                        "relevance": 1.0, "distanceMeters": distance,
+                        "relevance": landmark_relevance(row.get("landmark_relevance")),
+                        "distanceMeters": distance,
                     })
-            nearby.sort(key=lambda item: (item["distanceMeters"], item["id"]))
-            matches[str(candidate["id"])] = nearby[:3]
+            matches[str(candidate["id"])] = select_nearby_references(nearby, radius)
     return {"landmarks": matches}
 
 
@@ -238,6 +255,7 @@ async def agent_route(request: Request, body: RouteRequest):
 class EnrichmentStep(BaseModel):
     index: int
     type: str | None = None
+    modifier: str | None = None
     location: Coordinates = Field(validation_alias=AliasChoices("maneuverLocation", "location"))
     distanceAlongRoute: float
 
@@ -287,14 +305,19 @@ async def navigation_progress(body: NavigationProgressRequest):
 
 
 @router.post("/routes/landmarks")
-async def route_landmarks(request: Request, body: EnrichmentRequest):
+async def route_landmarks(
+    request: Request, body: EnrichmentRequest,
+    debug_landmarks: bool = Query(default=False, alias="debugLandmarks"),
+):
     client = landmark_client(request)
     if len(body.geometry) < 2:
         return {"landmarks": [], "landmarkStatus": "available" if client is not None else "unavailable"}
     settings = request.app.state.settings
     cumulative = cumulative_geometry_distances(body.geometry)
     length = cumulative[-1]
-    scale = body.distanceMeters / length if length else 1
+    if length <= 0:
+        return {"landmarks": [], "landmarkStatus": "available" if client is not None else "unavailable"}
+    scale = body.distanceMeters / length if body.distanceMeters > 0 else 1
     imported = await fetch_route_landmarks(
         client=client,
         route_geojson={"type": "LineString", "coordinates": [[p.longitude, p.latitude] for p in body.geometry]},
@@ -303,34 +326,165 @@ async def route_landmarks(request: Request, body: EnrichmentRequest):
         max_landmarks=settings.max_route_landmarks, page_size=settings.landmark_rpc_page_size,
     )
     tolerance = settings.landmark_turn_tolerance_meters
+    terminal_debug = getattr(settings, "landmark_debug_logs", False)
+    collect_diagnostics = debug_landmarks or terminal_debug
+    junction_anchors = [
+        (step.index, step.location, step.distanceAlongRoute)
+        for step in body.steps
+        if step.type in {"turn", "end of road", "fork", "roundabout", "rotary", "exit roundabout", "exit rotary"}
+        and step.modifier != "straight"
+    ]
+    signal_junctions = {}
     landmarks = []
+    maneuver_distances = {}
+    eligibility_details = {}
+    rejected = []
     for landmark in imported.landmarks:
         row = landmark.model_dump(by_alias=True)
         coordinate = point(row)
-        projections = list(route_projections(body.geometry, coordinate, cumulative))
-        distance, progress = min(projections)
+        projections = list(route_segment_projections(body.geometry, coordinate, cumulative))
+        distance, progress, _ = min(projections, key=lambda p: (p[0], p[1]))
         nearby_steps = [
             step for step in body.steps if haversine(step.location, coordinate) <= tolerance
         ]
         ambiguous = any(
             other_distance <= max(10, distance + 5) and abs(other_progress - progress) * scale > 2 * tolerance
-            for other_distance, other_progress in projections
+            for other_distance, other_progress, other_raw in projections if other_raw is not None
         )
         step = nearby_steps[0] if len(nearby_steps) == 1 and not ambiguous else None
-        landmarks.append(row | {
-            "relevance": 1.0,
-            "maneuverIndex": step.index if step and step.type not in {"arrive", "depart"}
-            and abs(step.distanceAlongRoute - progress * scale) <= tolerance else None,
-        })
+        maneuver_index = (
+            step.index if step and step.type not in {"arrive", "depart"}
+            and abs(step.distanceAlongRoute - progress * scale) <= tolerance else None
+        )
+        eligibility = evaluate_route_eligibility(
+            row, projections,
+            corridor_meters=settings.landmark_corridor_meters,
+            turn_tolerance_meters=tolerance, route_scale=scale,
+            maneuver_associated=maneuver_index is not None,
+        )
+        if maneuver_index is not None and abs(step.distanceAlongRoute - eligibility.along * scale) > tolerance:
+            maneuver_index = None
+        item_id = str(row["id"])
+        # All downstream scores and navigation ordering use the validated
+        # projection. Preserve the original RPC distance in debug output.
+        details = {
+            "eligible": eligibility.reason is None,
+            "categoryCorridorMeters": eligibility.corridor,
+            "rpcDistanceFromRoute": row["distanceFromRoute"],
+            "rpcRouteProgress": row["routeProgress"],
+            "retrievedDistanceAlongRoute": row["distanceAlongRoute"],
+            "projectionFraction": eligibility.raw_fraction,
+            "junctionException": eligibility.junction_exception,
+        }
+        row.update(
+            distanceFromRoute=eligibility.distance,
+            distanceAlongRoute=eligibility.along,
+            routeProgress=max(0.0, min(1.0, eligibility.along / length)),
+            maneuverIndex=maneuver_index,
+        )
+        if eligibility.reason is not None:
+            if collect_diagnostics:
+                rejected.append(row | details | {
+                    "selected": False, "reason": eligibility.reason,
+                    "beatenById": None, "clusterId": None,
+                    "dedupRepresentativeId": None,
+                    "rankingScore": None, "adjustedRankingScore": None,
+                })
+            continue
+        junction_id = signal_junction_id(row, junction_anchors, scale)
+        if junction_id is not None:
+            signal_junctions[item_id] = junction_id
+        if collect_diagnostics:
+            eligibility_details[item_id] = details
+        if maneuver_index is not None:
+            maneuver_distances[item_id] = haversine(step.location, coordinate)
+        landmarks.append(row)
+    diagnostics = [] if collect_diagnostics else None
     clustered = cluster_route_landmarks(
         landmarks, settings.agent_landmark_cluster_meters,
+        corridor_meters=settings.landmark_corridor_meters,
+        turn_tolerance_meters=tolerance,
+        maneuver_distances=maneuver_distances,
+        signal_junctions=signal_junctions,
+        diagnostics=diagnostics,
     )
     api_log(
         "routes/landmarks", "clustered",
-        input_count=len(landmarks), output_count=len(clustered),
+        input_count=len(imported.landmarks), eligible_count=len(landmarks), output_count=len(clustered),
         cluster_meters=settings.agent_landmark_cluster_meters,
+        minimum_spacing_meters=MINIMUM_CHECKPOINT_SPACING_METERS,
     )
-    return {
+    result = {
         "landmarks": clustered,
         "landmarkStatus": imported.status,
     }
+    if diagnostics is not None:
+        deduplicated_count = sum(row["reason"] != "semantic_duplicate" for row in diagnostics)
+        candidates = sorted(
+            [row | eligibility_details[str(row["id"])] for row in diagnostics] + rejected,
+            key=lambda row: (row["distanceAlongRoute"], row["id"]),
+        )
+        info = {
+            "corridorMeters": settings.landmark_corridor_meters,
+            "clusterMeters": settings.agent_landmark_cluster_meters,
+            "minimumSpacingMeters": MINIMUM_CHECKPOINT_SPACING_METERS,
+            "deduplicationDistanceMeters": DEDUPLICATION_DISTANCE_METERS | {
+                "default": DEFAULT_DEDUPLICATION_DISTANCE_METERS,
+                "unnamedTrafficSignals": UNNAMED_SIGNAL_DISTANCE_METERS,
+            },
+            "categoryRepetitionPenalty": CATEGORY_REPETITION_PENALTY,
+            "fixedLandmarkBonus": FIXED_LANDMARK_BONUS,
+            "fixedLandmarkMinRelevance": FIXED_LANDMARK_MIN_RELEVANCE,
+            "fixedLandmarkCategories": sorted(FIXED_LANDMARK_CATEGORIES),
+            "signalJunctionRadiusMeters": SIGNAL_JUNCTION_RADIUS_METERS,
+            "signalJunctionPairLimitMeters": SIGNAL_JUNCTION_PAIR_LIMIT_METERS,
+            "categoryCorridorsMeters": {
+                category: min(limit, settings.landmark_corridor_meters)
+                for category, limit in CATEGORY_CORRIDOR_METERS.items()
+            } | {"default": min(DEFAULT_CATEGORY_CORRIDOR_METERS, settings.landmark_corridor_meters)},
+            "eligibleCandidateCount": len(landmarks),
+            "ineligibleCandidateCount": len(rejected),
+            "deduplicatedCandidateCount": deduplicated_count,
+            "maneuverToleranceMeters": tolerance,
+            "weights": {"relevance": 0.65, "routeProximity": 0.20, "maneuverProximity": 0.15},
+            "supabaseFetched": imported.fetched_count,
+            "candidateCount": len(imported.landmarks),
+            "selectedCount": len(clustered),
+            "pagesFetched": imported.pages_fetched,
+            "candidates": candidates,
+        }
+        if debug_landmarks:
+            result["landmarkDiagnostics"] = info
+        if terminal_debug:
+            # One compact JSON line per candidate makes a complete trace easy
+            # to copy from PowerShell. Keep it opt-in and out of the API body
+            # and persistent application logs unless explicitly captured.
+            trace = request_id.get()
+            metadata = {key: value for key, value in info.items() if key != "candidates"}
+            stage_summary = {
+                "retrieved": [row["id"] for row in candidates],
+                "eligible": [row["id"] for row in candidates if row["eligible"]],
+                "deduplicated": [
+                    row["id"] for row in candidates
+                    if row["eligible"] and row["reason"] != "semantic_duplicate"
+                ],
+                "clusterWinners": [
+                    row["id"] for row in candidates if row.get("clusterWinnerId") == row["id"]
+                ],
+                "selected": [row["id"] for row in clustered],
+            }
+            lines = [
+                f"=== LANDMARK DEBUG BEGIN trace={trace} ===",
+                json.dumps({"stage": "settings", **metadata}, ensure_ascii=True),
+                json.dumps({"stage": "junction_anchors", "anchors": [
+                    {"index": index, "latitude": location.latitude, "longitude": location.longitude,
+                     "distanceAlongRoute": along}
+                    for index, location, along in junction_anchors
+                ]}, ensure_ascii=True),
+                json.dumps({"stage": "pipeline", **stage_summary}, ensure_ascii=True),
+                *(json.dumps({"stage": "candidate", **row}, ensure_ascii=True) for row in candidates),
+                json.dumps({"stage": "final", "landmarks": clustered}, ensure_ascii=True),
+                f"=== LANDMARK DEBUG END trace={trace} ===",
+            ]
+            print("\n".join(lines), flush=True)
+    return result

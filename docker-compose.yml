@@ -10,6 +10,9 @@ services:
         AGENT_URL: https://bolchaal-agent.onrender.com
         NEXT_PUBLIC_ENABLE_SIMULATION: "true"
         NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS: "10000"
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+        NEXT_PUBLIC_ENABLE_PHONE_OTP: ${NEXT_PUBLIC_ENABLE_PHONE_OTP:-false}
     environment:
       BACKEND_URL: https://bolchaal-backend-zzvp.onrender.com
       AGENT_URL: https://bolchaal-agent.onrender.com
