@@ -70,15 +70,17 @@ Overpass is an offline administrative ingestion source only. Local ingestion/tes
 - MapLibre GL JS map with OpenFreeMap vector tiles
 - Shared-context Three.js vehicle rendering with OpenFreeMap 3D building extrusions
 - Runtime language catalogue covering English and all 22 Eighth Schedule languages, with per-capability rollout gates
-- Browser speech synthesis in Kannada, Hindi, or English when the device provides a compatible voice
+- Browser speech synthesis in Gujarati, Kannada, Hindi, or English when the device provides a compatible voice
 
 ## Language support and rollout
 
 The backend exposes `GET /api/languages` as the canonical language catalogue. Each entry includes its display name, native-script label, language code, locale, script, transcription hint, and capability status.
 
-English, Hindi, and Kannada are currently selectable. The other 20 Eighth Schedule languages are catalogued but remain disabled until their speech recognition, intent extraction, destination-name handling, navigation responses, and text-to-speech behavior have been validated. A catalogue entry does not imply that every provider supports that language.
+English, Hindi, Kannada, and Gujarati are currently selectable. The other 19 Eighth Schedule languages are catalogued but remain disabled until their speech recognition, intent extraction, destination-name handling, navigation responses, and text-to-speech behavior have been validated. A catalogue entry does not imply that every provider supports that language.
 
-The frontend reads this catalogue at runtime. Its bundled English/Hindi/Kannada catalogue is only a fallback if the API is temporarily unavailable. The selected language's transcription code and browser speech locale are read from the same catalogue rather than maintained as separate hardcoded maps.
+Gujarati uses the same speech and agent pipeline as Hindi and Kannada. The backend sends the Whisper language hint `gu`, the browser voice locale is `gu-IN`, and the existing BHASHINI TTS adapter requests language code `gu` when server-side synthesis is configured. Browser playback still depends on an installed Gujarati voice; a configured BHASHINI pipeline must expose Gujarati TTS for server-side playback.
+
+The frontend reads this catalogue at runtime. Its bundled English/Hindi/Kannada/Gujarati catalogue is only a fallback if the API is temporarily unavailable. The selected language's transcription code and browser speech locale are read from the same catalogue rather than maintained as separate hardcoded maps.
 
 When promoting a planned language:
 1. Validate the language's Whisper transcription quality and its ISO-639-1 language hint (where one exists). Groq documents the language hint as ISO-639-1; languages without such a two-letter code should not be passed as an invented code.
@@ -258,7 +260,7 @@ Open the frontend using the computer's LAN address, for example `http://192.168.
 ## Prototype limitations
 
 1. Live GPS progress and off-route detection are prototype-grade. The app does not recalculate a route after deviation, operate in the background, or replace a safety-certified navigation product.
-2. Browser speech synthesis depends on installed device voices; Kannada or Hindi may not be available.
+2. Browser speech synthesis depends on installed device voices; Gujarati, Kannada, or Hindi may not be available. Configure BHASHINI TTS with a pipeline that exposes the requested language for server-side speech output.
 3. Groq failures fall back to the configured local Ollama instance. A deployed backend cannot reach Ollama running only on a developer laptop unless networking is configured accordingly.
 4. The public OSRM endpoint has usage limits. Configure a routing service with the required capacity for deployment.
 5. Destination ambiguity asks the user to clarify rather than choosing silently.
