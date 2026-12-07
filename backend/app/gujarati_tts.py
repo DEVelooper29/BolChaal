@@ -10,7 +10,6 @@ import io
 import sys
 import threading
 import wave
-from pathlib import Path
 from typing import Any
 
 
