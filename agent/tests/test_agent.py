@@ -403,7 +403,7 @@ def test_gujarati_route_directions_use_gujarati_turn_phrases():
             "instruction": "Turn left",
             "type": "turn",
             "modifier": "left",
-            "maneuverLocation": START.model_dump(),
+            "maneuverLocation": START,
             "distanceAlongRoute": 20,
             "distance": 20,
             "duration": 5,
