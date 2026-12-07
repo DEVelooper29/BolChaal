@@ -99,8 +99,10 @@ async def tts_status() -> dict[str, object]:
     local_gujarati_ready = settings.gujarati_tts_enabled and gujarati_tts_is_available()
     configured = bhashini_ready or local_gujarati_ready
     provider = "bhashini" if bhashini_ready else "local-gujarati" if local_gujarati_ready else None
-    languages = ["gu"] if local_gujarati_ready and not bhashini_ready else None
-    return {"configured": configured, "provider": provider, "languages": languages}
+    response: dict[str, object] = {"configured": configured, "provider": provider}
+    if local_gujarati_ready and not bhashini_ready:
+        response["languages"] = ["gu"]
+    return response
 
 
 @router.post("/synthesize")
