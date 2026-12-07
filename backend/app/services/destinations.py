@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
+import httpx
+
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..logging import api_error, perf_span
 from ..models import Destination
@@ -235,6 +237,7 @@ async def search_destinations(
     origin: tuple[float, float] | None = None,
     excluded_ids: set[str] | None = None,
     settings: Settings | None = None,
+    embedding_http: httpx.AsyncClient | None = None,
 ) -> DestinationSearchResult:
     if landmark_supabase is None:
         raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
@@ -247,54 +250,71 @@ async def search_destinations(
                                or ch in "-_" for ch in token)]
     if not tokens and not query.strip():
         return DestinationSearchResult(results=[], source="landmarks")
-    try:
+    async def lexical_search():
         with perf_span("destination.lexical_search", category_search=bool(category)):
             if category:
-                category_response = await asyncio.to_thread(
-                    _execute,
-                    landmark_supabase.table("landmarks")
-                    .select(LANDMARK_FIELDS)
-                    .eq("category", category)
-                    .limit(500)
+                return await asyncio.to_thread(
+                    _execute, landmark_supabase.table("landmarks")
+                    .select(LANDMARK_FIELDS).eq("category", category).limit(500)
                 )
-                name_response = category_response
-            else:
-                name_response = (
-                    await asyncio.to_thread(
-                        _execute, landmark_supabase.table("landmarks")
-                        .select(LANDMARK_FIELDS)
-                        .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
-                        .limit(100)
-                    ) if tokens else None
-                )
-        with perf_span("destination.alias_search", skipped=bool(category)):
-            alias_response = await asyncio.to_thread(
-                _execute,
-                landmark_supabase.table("landmarks")
+            if not tokens:
+                return None
+            return await asyncio.to_thread(
+                _execute, landmark_supabase.table("landmarks")
                 .select(LANDMARK_FIELDS)
-                .neq("aliases", "{}")
-                .limit(500)
-            ) if not category else None
-    except Exception as exc:
-        api_error("destination", "landmark_search_failed", error_type=type(exc).__name__)
-        if supabase_auth_error(exc):
-            raise ApiError(502, SUPABASE_AUTH_MESSAGE) from exc
-        raise ApiError(500, "Landmark search failed.") from exc
+                .or_(",".join(f"name.ilike.%{token}%" for token in tokens))
+                .limit(100)
+            )
 
-    rows = (list(name_response.data or []) if name_response else [])
-    if alias_response:
-        rows.extend(alias_response.data or [])
-    if settings.semantic_search_enabled and not category:
+    async def alias_search():
+        with perf_span("destination.alias_search", skipped=bool(category)):
+            if category:
+                return None
+            return await asyncio.to_thread(
+                _execute, landmark_supabase.table("landmarks")
+                .select(LANDMARK_FIELDS).neq("aliases", "{}").limit(500)
+            )
+
+    async def vector_search():
         from .embeddings import semantic_candidates
-        from .hybrid_search import rank_hybrid
         try:
             with perf_span("destination.semantic_retrieval"):
-                rows.extend(await semantic_candidates(
-                    landmark_supabase, query, settings, excluded_ids or set()
-                ))
+                return await semantic_candidates(
+                    landmark_supabase, query, settings, excluded_ids or set(), http=embedding_http
+                )
         except Exception as exc:
-            # Never log search text or a provider response containing it.
+            # Semantic retrieval is optional; preserve the existing lexical fallback.
             api_error("destination", "semantic_search_fallback", error_type=type(exc).__name__)
+            return []
+
+    semantic = settings.semantic_search_enabled and not category
+    if semantic:
+        from .hybrid_search import rank_hybrid
+
+    # Independent request builders, one shared HTTP connection pool. Build
+    # each lexical/alias request on the event loop before its blocking execute.
+    # gather preserves input order regardless of completion order.
+    with perf_span("destination.parallel_retrieval", semantic=bool(semantic)):
+        tasks = [lexical_search(), alias_search()]
+        if semantic:
+            tasks.append(vector_search())
+        responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for response in responses:
+        if isinstance(response, BaseException):
+            if not isinstance(response, Exception):
+                raise response
+            api_error("destination", "landmark_search_failed", error_type=type(response).__name__)
+            if supabase_auth_error(response):
+                raise ApiError(502, SUPABASE_AUTH_MESSAGE) from response
+            raise ApiError(500, "Landmark search failed.") from response
+
+    name_response, alias_response = responses[:2]
+    rows = list(name_response.data or []) if name_response else []
+    if alias_response:
+        rows.extend(alias_response.data or [])
+    if semantic:
+        rows.extend(responses[2])
     with perf_span("destination.merge_deduplicate", input_count=len(rows)):
         if excluded_ids:
             rows = [

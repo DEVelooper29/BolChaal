@@ -56,6 +56,8 @@ async def destination_search(
     result = await search_destinations(
         query,
         landmark_supabase=landmark_supabase,
+        settings=request.app.state.settings,
+        embedding_http=getattr(request.app.state, "embedding_http", None),
     )
     api_log(
         "destination",
@@ -138,6 +140,8 @@ async def scored_search(
         query, landmark_supabase=getattr(request.app.state, "landmark_supabase", None),
         origin=(latitude, longitude) if latitude is not None and longitude is not None else None,
         excluded_ids=set(exclude),
+        settings=request.app.state.settings,
+        embedding_http=getattr(request.app.state, "embedding_http", None),
     )
     matches = [
         place.model_dump() | {"matchScore": score, "matchType": match_type}

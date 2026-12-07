@@ -1,3 +1,4 @@
+import asyncio
 import re
 from time import perf_counter
 from typing import TypedDict
@@ -439,22 +440,39 @@ def build_graph(tools, model, saver):
 
     async def route(state):
         destination = state["destination"]
+
+        async def calculate():
+            return await tools.calculate_route(state["start"], Place.model_validate(destination))
+
         if not destination.get("nearby"):
-            try:
-                nearby = await tools.get_nearby_landmarks([destination["id"]])
+            # OSRM only needs the destination coordinates; nearby references
+            # enrich the response but are not inputs to route calculation.
+            nearby, result = await asyncio.gather(
+                tools.get_nearby_landmarks([destination["id"]]), calculate(),
+                return_exceptions=True,
+            )
+            if isinstance(nearby, ToolError):
+                if error_reply := await credential_error(state, nearby):
+                    return error_reply
+            elif isinstance(nearby, BaseException):
+                raise nearby
+            else:
                 destination = destination | {
                     "nearby": [item.model_dump() for item in nearby.get(destination["id"], [])]
                 }
+        else:
+            try:
+                result = await calculate()
             except ToolError as exc:
-                if error_reply := await credential_error(state, exc):
-                    return error_reply
-        try:
-            result = await tools.calculate_route(state["start"], Place.model_validate(destination))
-        except ToolError as exc:
-            if error_reply := await credential_error(state, exc):
+                result = exc
+
+        if isinstance(result, ToolError):
+            if error_reply := await credential_error(state, result):
                 return error_reply
             return respond(await message(state, "I couldn't calculate the route. Try again.", "मार्ग नहीं मिला।",
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
+        if isinstance(result, BaseException):
+            raise result
         return {"next": "enrich", "route": result.model_dump(), "destination": destination}
 
     async def enrich(state):

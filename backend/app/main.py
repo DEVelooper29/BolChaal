@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from time import monotonic
 from uuid import UUID, uuid4
@@ -41,7 +42,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 settings.supabase_url,
                 privileged_key.get_secret_value(),
             )
-        yield
+        if settings.semantic_search_enabled:
+            from .services.embeddings import prewarm_embedding
+
+            async with httpx.AsyncClient(
+                base_url=settings.embedding_base_url.rstrip("/"),
+                timeout=settings.embedding_timeout_seconds,
+            ) as embedding_http:
+                app.state.embedding_http = embedding_http
+                warmup = (asyncio.create_task(prewarm_embedding(embedding_http, settings))
+                          if settings.embedding_prewarm else None)
+                try:
+                    yield
+                finally:
+                    if warmup is not None:
+                        warmup.cancel()
+                        await asyncio.gather(warmup, return_exceptions=True)
+                    app.state.embedding_http = None
+        else:
+            yield
 
 
 def create_app() -> FastAPI:

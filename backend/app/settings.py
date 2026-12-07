@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     embedding_model: str = "qwen3-embedding:0.6b"
     embedding_model_digest: str | None = None
     embedding_timeout_seconds: float = Field(default=8, gt=0, le=120)
+    embedding_prewarm: bool = True
+    embedding_keep_alive: str = "15m"
     embedding_candidate_limit: int = Field(default=50, ge=5, le=100)
     embedding_min_similarity: float = Field(default=0.68, ge=0, le=1)
     supabase_url: str | None = None
