@@ -34,4 +34,9 @@ export const FALLBACK_LANGUAGES: LanguageOption[] = [
     script: 'Knda', sttCode: 'kn', enabled: true,
     capabilities: { speechToText: 'available', intentUnderstanding: 'available', navigationText: 'available', textToSpeech: 'device-dependent' },
   },
+  {
+    value: 'Gujarati', code: 'gu', nativeName: 'ગુજરાતી', locale: 'gu-IN',
+    script: 'Gujr', sttCode: 'gu', enabled: true,
+    capabilities: { speechToText: 'available', intentUnderstanding: 'available', navigationText: 'available', textToSpeech: 'device-dependent' },
+  },
 ];
