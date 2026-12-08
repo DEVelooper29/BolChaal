@@ -375,7 +375,20 @@ async def record_landmark_feedback(
             raise ValueError("Feedback could not be saved.")
         applied = int(result.data or 0)
     except Exception as exc:
-        api_error("landmark_preferences", "feedback_save_failed", reason=type(exc).__name__)
+        # Log only structured database details needed for diagnosis; never
+        # include request payloads, credentials, or raw response bodies.
+        db_message = getattr(exc, "message", None) or str(exc)
+        if not isinstance(db_message, str):
+            db_message = str(db_message)
+        db_message = " ".join(db_message.split())[:240]
+        db_code = getattr(exc, "code", None)
+        api_error(
+            "landmark_preferences",
+            "feedback_save_failed",
+            reason=type(exc).__name__,
+            database_code=str(db_code)[:40] if db_code is not None else None,
+            database_message=db_message or None,
+        )
         raise ApiError(400, "Landmark feedback could not be saved.") from exc
     return {"saved": True, "updatedLandmarks": applied}
 
