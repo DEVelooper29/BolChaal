@@ -19,7 +19,7 @@ async def test_provider_accepts_null_slots_and_falls_back(primary_succeeds):
             return httpx.Response(503)
         return httpx.Response(200, json={"message": {"content": "<think>reasoning</think>" + data}})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply), base_url="https://backend.example") as http:
         model = LanguageModel(http, Settings(groq_api_key="test", ollama_base_url="http://ollama.test"))
         intent = await model.interpret("Market", [], None, "English")
     assert intent.destination == "Market" and intent.locality == ""
