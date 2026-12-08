@@ -202,6 +202,44 @@ def parse_landmark_ids(values: list[str]) -> list[dict[str, object]]:
     return parsed
 
 
+@router.get("/landmark-preferences/search")
+async def search_landmark_preferences(
+    request: Request,
+    q: str = Query(min_length=2, max_length=100),
+    user: AuthenticatedUser = Depends(require_user),
+):
+    # Onboarding search is intentionally limited to the curated route-landmark
+    # catalog; it does not run destination discovery or external geocoding.
+    client = landmark_client(request)
+    query = q.strip()
+    if len(query) < 2:
+        return {"results": []}
+    try:
+        result = await run_in_threadpool(
+            lambda: client.table("landmarks")
+                .select("osm_type,osm_id,name,category,latitude,longitude")
+                .ilike("name", f"%{query}%")
+                .order("name")
+                .limit(15)
+                .execute()
+        )
+        if getattr(result, "error", None):
+            raise ValueError("Landmark search failed.")
+    except Exception as exc:
+        api_error("landmark_preferences", "onboarding_search_failed", reason=type(exc).__name__)
+        raise ApiError(502, "Landmark search is temporarily unavailable.") from exc
+    return {"results": [
+        {
+            "id": f"{row['osm_type']}:{row['osm_id']}",
+            "name": row["name"],
+            "category": row.get("category"),
+            "latitude": row["latitude"],
+            "longitude": row["longitude"],
+        }
+        for row in (result.data or [])
+    ]}
+
+
 @router.get("/landmark-preferences")
 async def get_landmark_preferences(
     request: Request,
