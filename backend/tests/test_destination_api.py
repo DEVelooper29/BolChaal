@@ -1,9 +1,11 @@
 import logging
 import sys
 from types import SimpleNamespace
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app.auth import AuthenticatedUser, require_user
 from app.main import create_app
 from app.settings import get_settings
 from app.services.destinations import _rank_matches, normalize_destination_query
@@ -266,3 +268,25 @@ def test_agent_endpoints_report_missing_privileged_client():
         "distanceMeters": 1100, "steps": [],
     }).json() == {"landmarks": [], "landmarkStatus": "unavailable"}
     assert client.get("/api/places/search", params={"q": "park", "source": "external"}).status_code == 400
+
+def test_landmark_onboarding_search_reuses_alias_aware_destination_search():
+    supabase = FakeLandmarkSupabase([
+        landmark(501, name="Brookfield Mall", aliases=["Brookefield Mall"], category="mall"),
+        landmark(502, name="Brookefield Hospital", category="hospital"),
+    ])
+    app = create_app()
+    app.state.landmark_supabase = supabase
+    app.dependency_overrides[require_user] = lambda: AuthenticatedUser(
+        UUID("00000000-0000-0000-0000-000000000001")
+    )
+
+    response = TestClient(app).get(
+        "/api/landmark-preferences/search",
+        params={"q": "Brookefield Mall"},
+    )
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [item["id"] for item in results] == ["node:501"]
+    assert results[0]["name"] == "Brookfield Mall"
+    assert set(supabase.table_names) == {"landmarks"}
