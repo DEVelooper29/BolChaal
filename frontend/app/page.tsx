@@ -100,7 +100,9 @@ function HomeContent() {
         if (payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
           personalPreferencesRef.current = payload.personalPreferences as Record<string, number>;
         }
-        setLandmarkOnboardingRequired(payload?.onboardingCompleted !== true);
+        // Without a persisted completion marker, existing preference rows are the
+        // only signal that this user has supplied familiar landmarks.
+        setLandmarkOnboardingRequired(Object.keys(personalPreferencesRef.current).length === 0);
       }
     }).catch(() => {
       if (active) setLandmarkOnboardingRequired(true);
