@@ -1,45 +1,125 @@
-name: Deploy to Vercel (Production)
+name: BolChaal CI/CD
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer main commit supersedes an older run, including pending approvals.
 concurrency:
-  group: vercel-production
-  cancel-in-progress: false
+  group: bolchaal-ci-cd-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  deploy:
-    name: Request production deployment
+  frontend-checks:
+    name: Frontend checks
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - name: Trigger Vercel deploy hook
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+
+  backend-tests:
+    name: Backend tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked --extra test
+      - run: uv run --locked --extra test pytest
+
+  agent-tests:
+    name: Agent tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+          enable-cache: true
+          cache-dependency-glob: |
+            agent/uv.lock
+            backend/pyproject.toml
+      - run: uv sync --locked
+      - run: uv run --locked pytest
+
+  deploy:
+    name: Deploy to Vercel (manual approval)
+    needs: [frontend-checks, backend-tests, agent-tests]
+    # Set the repository variable ONLY after configuring production required reviewers.
+    if: github.ref == 'refs/heads/main' && vars.VERCEL_PRODUCTION_ENABLED == 'true'
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate deployment configuration and commit
         env:
-          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-        shell: bash
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ -z "${VERCEL_DEPLOY_HOOK_URL:-}" ]]; then
-            echo "::error::Set the VERCEL_DEPLOY_HOOK_URL repository secret first."
+          if [[ -z "${VERCEL_TOKEN:-}" || -z "${VERCEL_ORG_ID:-}" || -z "${VERCEL_PROJECT_ID:-}" ]]; then
+            echo "::error::Configure VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID as production environment secrets."
             exit 1
           fi
-          if [[ "$VERCEL_DEPLOY_HOOK_URL" != https://api.vercel.com/v1/integrations/deploy/* ]]; then
-            echo "::error::Expected a Vercel deploy hook URL."
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      # Run from repository root: the linked Vercel project's Root Directory is frontend.
+      - name: Deploy approved commit
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          url="$(npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN")"
+          if [[ "$url" != https://* ]]; then
+            echo "::error::Vercel did not return a deployment URL."
             exit 1
           fi
-          response="$(mktemp)"
-          trap 'rm -f "$response"' EXIT
-          status="$(curl --silent --show-error --connect-timeout 15 --max-time 60 --request POST --output "$response" --write-out '%{http_code}' "$VERCEL_DEPLOY_HOOK_URL")"
-          if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
-            echo "::error::Vercel rejected the deployment request (HTTP $status). Check the hook and deployment limits."
-            exit 1
-          fi
-          jq -e '.job.id | strings | length > 0' "$response" >/dev/null || {
-            echo "::error::Vercel did not return a deployment job."
-            exit 1
-          }
-          echo "Deployment requested. Track build and production status in the Vercel dashboard." >> "$GITHUB_STEP_SUMMARY"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          printf 'Production deployment of `%s`: %s\n' "$GITHUB_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
