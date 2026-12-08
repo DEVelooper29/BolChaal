@@ -78,9 +78,9 @@ async def test_four_tools_and_geometry_end_to_end(tmp_path):
     class IntegrationModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "show nearby options":
-                return Intent(action="discover", destination=previous_query or "bus stop")
+                return Intent(responseLanguage=language, action="discover", destination=previous_query or "bus stop")
             return await super().interpret(
-                text, choices, previous_query, language, context=context,
+                text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context,
             )
 
     app = create_app(
