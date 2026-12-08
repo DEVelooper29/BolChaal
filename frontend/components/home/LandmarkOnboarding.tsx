@@ -70,7 +70,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       return;
     }
 
-    speakRef.current(\`Landmark \${index + 1}\`, languageRef.current);
+    speakRef.current(`Landmark ${index + 1}`, languageRef.current);
     timerRef.current = window.setTimeout(() => {
       if (!activeRef.current) return;
       const recognition = new Recognition();
@@ -107,7 +107,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
           speakRef.current('I did not catch that. Please say the landmark again.', languageRef.current);
           timerRef.current = window.setTimeout(() => captureLandmark(index), 900);
         } else {
-          setError(\`I could not hear Landmark \${index + 1}. You can type it below and continue.\`);
+          setError(`I could not hear Landmark ${index + 1}. You can type it below and continue.`);
         }
       };
       recognition.onend = () => {
@@ -227,9 +227,9 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
             <div key={index} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 transition focus-within:border-teal-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-100">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-100 text-sm font-bold text-teal-800">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <label htmlFor={\`landmark-name-\${index}\`} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Landmark {index + 1}</label>
+                <label htmlFor={`landmark-name-${index}`} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Landmark {index + 1}</label>
                 <input
-                  id={\`landmark-name-\${index}\`}
+                  id={`landmark-name-${index}`}
                   value={name}
                   onChange={event => updateName(index, event.target.value)}
                   placeholder={index === 0 ? 'e.g. Hope Farm' : index === 1 ? 'e.g. ITPL' : 'e.g. Brookefield'}
