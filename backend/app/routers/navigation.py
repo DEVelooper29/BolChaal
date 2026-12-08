@@ -256,6 +256,10 @@ async def get_landmark_preferences(
         scores[f"{row['osm_type']}:{row['osm_id']}"] = max(-0.15, min(0.20, familiarity + navigation))
     return {
         "personalPreferences": scores,
+        "familiarLandmarkIds": [
+            f"{row['osm_type']}:{row['osm_id']}"
+            for row in preferences if row.get("onboarding_familiar")
+        ],
     }
 
 
