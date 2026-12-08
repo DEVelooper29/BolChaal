@@ -12,6 +12,7 @@ import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, Ro
 import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
+import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
 import LanguageMenu from '@/components/home/LanguageMenu';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
@@ -63,17 +64,25 @@ export default function Home() {
 function HomeContent() {
   const { session, setShowLogin, signOut, showLogin, request } = useAuth();
   const personalPreferencesRef = useRef<Record<string, number>>({});
+  const [landmarkOnboardingRequired, setLandmarkOnboardingRequired] = useState(false);
+  const [landmarkFeedback, setLandmarkFeedback] = useState<{ feedbackId: string; landmarkIds: string[] } | null>(null);
+  const [landmarkFeedbackSaving, setLandmarkFeedbackSaving] = useState(false);
+  const [landmarkFeedbackError, setLandmarkFeedbackError] = useState('');
   useEffect(() => {
     let active = true;
     personalPreferencesRef.current = {};
+    setLandmarkOnboardingRequired(false);
     if (!session) return () => { active = false; };
     // Load once after authentication, in parallel with the app's normal startup.
     // Route enrichment receives this in-memory snapshot; it never queries per landmark.
     void request('/api/landmark-preferences').then(async response => {
       if (!response.ok) return;
       const payload = await response.json();
-      if (active && payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
-        personalPreferencesRef.current = payload.personalPreferences as Record<string, number>;
+      if (active) {
+        if (payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
+          personalPreferencesRef.current = payload.personalPreferences as Record<string, number>;
+        }
+        setLandmarkOnboardingRequired(payload?.onboardingCompleted !== true);
       }
     }).catch(() => {
       // Global ranking remains the fallback if preferences are unavailable.
@@ -412,9 +421,16 @@ function HomeContent() {
     setError('');
     const message = arrivalMessage(replyLanguage);
     setStatus(message.text);
+    const reachedLandmarks = (route?.landmarks || [])
+      .filter(item => item.distanceAlongRoute <= routeProgressMeters.current + 25)
+      .map(item => item.id);
+    if (session && reachedLandmarks.length) {
+      setLandmarkFeedback({ feedbackId: crypto.randomUUID(), landmarkIds: reachedLandmarks });
+      setLandmarkFeedbackError('');
+    }
     stopSpeaking();
     speak(message.text, message.language, undefined, 'critical');
-  }, [currentLanguage, speak, stopSpeaking]);
+  }, [currentLanguage, speak, stopSpeaking, route, session?.user.id]);
 
   const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string, silentCompletion = false) => {
     if (!servicesReady) {
@@ -738,6 +754,33 @@ function HomeContent() {
     }
   };
   const useExample = (text: string) => { setTranscript(text); document.getElementById('heard-input')?.focus(); };
+
+  const submitLandmarkFeedback = async (helpful: boolean) => {
+    if (!landmarkFeedback || landmarkFeedbackSaving) return;
+    setLandmarkFeedbackSaving(true);
+    setLandmarkFeedbackError('');
+    try {
+      const response = await request('/api/navigation/landmark-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...landmarkFeedback, helpful }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.detail || 'Could not save your feedback.');
+      }
+      for (const id of landmarkFeedback.landmarkIds) {
+        const previous = personalPreferencesRef.current[id] || 0;
+        const delta = helpful ? 0.08 : -0.08;
+        personalPreferencesRef.current[id] = Math.max(-0.15, Math.min(0.20, previous + delta));
+      }
+      setLandmarkFeedback(null);
+    } catch (cause) {
+      setLandmarkFeedbackError(cause instanceof Error ? cause.message : 'Could not save your feedback.');
+    } finally {
+      setLandmarkFeedbackSaving(false);
+    }
+  };
   const simulationEnabled = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_ENABLE_SIMULATION === 'true';
   const acceptSimulationRoute = (simulationRoute: RouteResult, source: Coordinates, target: Coordinates) => {
     setDemoLocation(false); sessionStorage.removeItem('bolchaal-demo-location');
@@ -1073,5 +1116,25 @@ function HomeContent() {
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
   <OnboardingTour suspended={showLogin} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <LandmarkOnboarding
+    open={landmarkOnboardingRequired && Boolean(session)}
+    language={currentLanguage}
+    request={request}
+    onComplete={ids => {
+      personalPreferencesRef.current = Object.fromEntries(ids.map(id => [id, 0.15]));
+      setLandmarkOnboardingRequired(false);
+    }}
+  />
+  {landmarkFeedback && <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/55 p-4">
+    <section role="dialog" aria-modal="true" aria-labelledby="landmark-feedback-title" className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+      <h2 id="landmark-feedback-title" className="text-xl font-bold text-slate-900">Were the landmarks helpful?</h2>
+      <p className="mt-2 text-sm text-slate-600">Your feedback helps improve landmark choices for you and other BolChaal users.</p>
+      {landmarkFeedbackError && <p role="alert" className="mt-3 text-sm text-rose-700">{landmarkFeedbackError}</p>}
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(true)} className="rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Yes, helpful</button>
+        <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(false)} className="rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-800 disabled:opacity-50">Not helpful</button>
+      </div>
+    </section>
+  </div>}
   </div>;
 }
