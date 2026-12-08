@@ -90,6 +90,11 @@ BEGIN
     RAISE EXCEPTION 'Choose three distinct landmarks';
   END IF;
 
+  -- Re-running onboarding replaces the familiarity set without erasing feedback history.
+  UPDATE public.user_landmark_preferences
+  SET onboarding_familiar = FALSE, updated_at = NOW()
+  WHERE user_id = p_user_id AND onboarding_familiar = TRUE;
+
   FOR item IN SELECT value FROM jsonb_array_elements(p_landmark_ids)
   LOOP
     selected_type := item->>'osmType';
