@@ -44,7 +44,8 @@ function spokenMatch(transcript: string, results: Match[]): Match | null {
     '1': 0, '2': 1, '3': 2, 'पहला': 0, 'एक': 0, 'दूसरा': 1, 'दो': 1,
     'तीसरा': 2, 'तीन': 2, 'ಒಂದು': 0, 'ಎರಡು': 1, 'ಮೂರು': 2,
   };
-  const number = numbers[phrase];
+  const normalizedChoice = phrase.replace(/^(?:option|number)\\s+/, '');
+  const number = numbers[normalizedChoice];
   if (number !== undefined && results[number]) return results[number];
   return results.find(item => {
     const name = item.name.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, ' ').replace(/\\s+/g, ' ').trim();
@@ -103,6 +104,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
 
       timers[index] = setTimeout(async () => {
         update(index, { loading: true, results: [], searched: false });
+        speakRef.current(`Searching for ${query}.`, language);
         try {
           const response = await requestRef.current(
             `/api/landmark-preferences/search?q=${encodeURIComponent(query)}`,
@@ -204,9 +206,6 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     recognition.onstart = () => {
       setListeningIndex(index);
       setError('');
-      speakRef.current(mode === 'choose'
-        ? 'I am listening. Say the option number or the place name you want to choose.'
-        : `I am listening for landmark ${index + 1}. Say the place name now.`, language);
     };
     recognition.onresult = event => {
       const transcript = event.results[event.results.length - 1]?.[0]?.transcript?.trim() || '';
