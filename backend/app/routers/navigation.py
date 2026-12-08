@@ -1,15 +1,15 @@
 import asyncio
-import math
 import json
+import math
 from time import perf_counter
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AliasChoices, BaseModel, Field, field_validator
-from uuid import UUID
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import AuthenticatedUser, require_user
-from starlette.concurrency import run_in_threadpool
 
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
 from ..logging import api_error, api_log, request_id, perf_elapsed, perf_span
