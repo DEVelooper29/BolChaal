@@ -318,6 +318,34 @@ async def refresh_onboarding_landmark_relevance(client, landmark_ids: list[str])
             )
 
 
+class LandmarkOnboardingRequest(BaseModel):
+    landmarkNames: list[str] = Field(min_length=3, max_length=3)
+
+    @field_validator("landmarkNames")
+    @classmethod
+    def validate_landmark_names(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if any(not item or len(item) > 100 for item in cleaned):
+            raise ValueError("Provide three landmark names of up to 100 characters each.")
+        return cleaned
+
+class LandmarkFeedbackRequest(BaseModel):
+    feedbackId: UUID
+    landmarkIds: list[str] = Field(min_length=1, max_length=30)
+    helpful: bool
+
+    @field_validator("landmarkIds")
+    @classmethod
+    def validate_feedback_landmark_ids(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Feedback contains duplicate landmarks.")
+        for item in value:
+            kind, separator, number = item.partition(":")
+            if not separator or kind not in {"node", "way", "relation"} or not number.isascii() or not number.isdigit():
+                raise ValueError("Invalid landmark ID.")
+        return value
+
+
 @router.post("/landmark-preferences/onboarding")
 async def complete_landmark_onboarding(
     request: Request,
@@ -559,34 +587,6 @@ class EnrichmentRequest(BaseModel):
             for score in value.values()
         ):
             raise ValueError("Personal landmark preference scores are invalid.")
-        return value
-
-
-class LandmarkOnboardingRequest(BaseModel):
-    landmarkNames: list[str] = Field(min_length=3, max_length=3)
-
-    @field_validator("landmarkNames")
-    @classmethod
-    def validate_landmark_names(cls, value: list[str]) -> list[str]:
-        cleaned = [item.strip() for item in value]
-        if any(not item or len(item) > 100 for item in cleaned):
-            raise ValueError("Provide three landmark names of up to 100 characters each.")
-        return cleaned
-
-class LandmarkFeedbackRequest(BaseModel):
-    feedbackId: UUID
-    landmarkIds: list[str] = Field(min_length=1, max_length=30)
-    helpful: bool
-
-    @field_validator("landmarkIds")
-    @classmethod
-    def validate_feedback_landmark_ids(cls, value: list[str]) -> list[str]:
-        if len(set(value)) != len(value):
-            raise ValueError("Feedback contains duplicate landmarks.")
-        for item in value:
-            kind, separator, number = item.partition(":")
-            if not separator or kind not in {"node", "way", "relation"} or not number.isascii() or not number.isdigit():
-                raise ValueError("Invalid landmark ID.")
         return value
 
 
