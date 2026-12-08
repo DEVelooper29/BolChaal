@@ -28,6 +28,14 @@ class Turn(BaseModel):
     candidateId: str | None = None
     choiceSetId: str | None = None
     accepted: bool | None = None
+    personalPreferences: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("personalPreferences")
+    @classmethod
+    def validate_personal_preferences(cls, value: dict[str, float]) -> dict[str, float]:
+        if len(value) > 5000 or any(not (-0.15 <= score <= 0.20) for score in value.values()):
+            raise ValueError("Invalid personal landmark preferences.")
+        return value
 
     @field_validator("language")
     @classmethod
