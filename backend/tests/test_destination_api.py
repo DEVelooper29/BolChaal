@@ -372,7 +372,7 @@ def test_name_only_onboarding_completes_even_when_no_names_match(monkeypatch):
     assert response.json()["completed"] is True
     assert response.json()["matchedCount"] == 0
     assert response.json()["landmarkIds"] == []
-    assert ("complete_landmark_onboarding", {
+    assert ("save_user_landmark_preferences", {
         "p_user_id": "00000000-0000-0000-0000-000000000001",
         "p_landmark_ids": [],
     }) in supabase.calls
