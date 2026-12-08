@@ -38,17 +38,17 @@ const emptySlot = (): Slot => ({
 });
 
 function spokenMatch(transcript: string, results: Match[]): Match | null {
-  const phrase = transcript.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, ' ').replace(/\\s+/g, ' ').trim();
+  const phrase = transcript.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   const numbers: Record<string, number> = {
     one: 0, first: 0, two: 1, second: 1, three: 2, third: 2,
     '1': 0, '2': 1, '3': 2, 'पहला': 0, 'एक': 0, 'दूसरा': 1, 'दो': 1,
     'तीसरा': 2, 'तीन': 2, 'ಒಂದು': 0, 'ಎರಡು': 1, 'ಮೂರು': 2,
   };
-  const normalizedChoice = phrase.replace(/^(?:option|number)\\s+/, '');
+  const normalizedChoice = phrase.replace(/^(?:option|number)\s+/, '');
   const number = numbers[normalizedChoice];
   if (number !== undefined && results[number]) return results[number];
   return results.find(item => {
-    const name = item.name.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, ' ').replace(/\\s+/g, ' ').trim();
+    const name = item.name.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
     return name && (phrase === name || phrase.includes(name) || name.includes(phrase));
   }) ?? null;
 }
