@@ -242,12 +242,10 @@ async def get_landmark_preferences(
     user: AuthenticatedUser = Depends(require_user),
 ):
     client = landmark_client(request)
-    preferences, onboarding = await asyncio.gather(
-        rows(lambda: client.table("user_landmark_preferences")
-             .select("osm_type,osm_id,onboarding_familiar,helpful_count,unhelpful_count")
-             .eq("user_id", str(user.id))),
-        rows(lambda: client.table("user_landmark_onboarding")
-             .select("completed_at").eq("user_id", str(user.id))),
+    preferences = await rows(
+        lambda: client.table("user_landmark_preferences")
+        .select("osm_type,osm_id,onboarding_familiar,helpful_count,unhelpful_count")
+        .eq("user_id", str(user.id))
     )
     scores = {}
     for row in preferences:
@@ -257,8 +255,11 @@ async def get_landmark_preferences(
         )
         scores[f"{row['osm_type']}:{row['osm_id']}"] = max(-0.15, min(0.20, familiarity + navigation))
     return {
-        "onboardingCompleted": bool(onboarding),
         "personalPreferences": scores,
+        "familiarLandmarkIds": [
+            f"{row['osm_type']}:{row['osm_id']}"
+            for row in preferences if row.get("onboarding_familiar")
+        ],
     }
 
 
@@ -314,7 +315,7 @@ async def complete_landmark_onboarding(
 
     try:
         result = await run_in_threadpool(
-            lambda: client.rpc("complete_landmark_onboarding", {
+            lambda: client.rpc("save_user_landmark_preferences", {
                 "p_user_id": str(user.id),
                 "p_landmark_ids": parse_landmark_ids(matched_ids),
             }).execute()
@@ -322,7 +323,21 @@ async def complete_landmark_onboarding(
         if getattr(result, "error", None):
             raise ValueError("Onboarding could not be saved.")
     except Exception as exc:
-        api_error("landmark_preferences", "onboarding_save_failed", reason=type(exc).__name__)
+        # Supabase/PostgREST APIError exposes structured fields. Log only the
+        # database code and a short, single-line message for diagnosis; never
+        # include request payloads, credentials, or raw response bodies.
+        db_message = getattr(exc, "message", None) or str(exc)
+        if not isinstance(db_message, str):
+            db_message = str(db_message)
+        db_message = " ".join(db_message.split())[:240]
+        db_code = getattr(exc, "code", None)
+        api_error(
+            "landmark_preferences",
+            "onboarding_save_failed",
+            reason=type(exc).__name__,
+            database_code=str(db_code)[:40] if db_code is not None else None,
+            database_message=db_message or None,
+        )
         raise ApiError(400, "Your landmark names could not be saved. Please try again.") from exc
 
     if matched_ids:

@@ -343,7 +343,7 @@ def test_name_only_onboarding_uses_top_ranked_matches_and_silently_drops_missing
         "landmarkIds": ["node:11"],
     }
     assert len(seen_queries) == 3
-    assert ("complete_landmark_onboarding", {
+    assert ("save_user_landmark_preferences", {
         "p_user_id": "00000000-0000-0000-0000-000000000001",
         "p_landmark_ids": [{"osmType": "node", "osmId": 11}],
     }) in supabase.calls
@@ -372,7 +372,7 @@ def test_name_only_onboarding_completes_even_when_no_names_match(monkeypatch):
     assert response.json()["completed"] is True
     assert response.json()["matchedCount"] == 0
     assert response.json()["landmarkIds"] == []
-    assert ("complete_landmark_onboarding", {
+    assert ("save_user_landmark_preferences", {
         "p_user_id": "00000000-0000-0000-0000-000000000001",
         "p_landmark_ids": [],
     }) in supabase.calls

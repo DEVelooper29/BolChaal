@@ -100,7 +100,11 @@ function HomeContent() {
         if (payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
           personalPreferencesRef.current = payload.personalPreferences as Record<string, number>;
         }
-        setLandmarkOnboardingRequired(payload?.onboardingCompleted !== true);
+        // Familiar landmark IDs are the only signal that names were matched;
+        // no separate onboarding-completion state is persisted.
+        setLandmarkOnboardingRequired(
+          !Array.isArray(payload?.familiarLandmarkIds) || payload.familiarLandmarkIds.length === 0
+        );
       }
     }).catch(() => {
       if (active) setLandmarkOnboardingRequired(true);
