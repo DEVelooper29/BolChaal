@@ -20,7 +20,7 @@ CREATE OR REPLACE FUNCTION public.set_landmark_relevance()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
-AS $
+AS $$
 BEGIN
   IF NEW.landmark_relevance IS NULL THEN
     NEW.landmark_relevance := public.baseline_landmark_relevance(NEW.category);
@@ -30,7 +30,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE TABLE IF NOT EXISTS public.user_landmark_preferences (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
