@@ -28,9 +28,12 @@ const localeFor = (language: string) => language === 'Hindi'
 
 function interpretAnswer(transcript: string): boolean | null | 'unknown' {
   const value = transcript.toLocaleLowerCase().trim();
-  if (/\b(yes|yeah|yep|yup|helpful|useful|good|हो|हाँ|हां|मददगार|ಉಪಯುಕ್ತ|ಹೌದು)\b/u.test(value)) return true;
-  if (/\b(no|nope|not helpful|unhelpful|नहीं|नही|बेकार|ಸಹಾಯವಾಗಲಿಲ್ಲ|ಇಲ್ಲ)\b/u.test(value)) return false;
-  if (/\b(skip|later|cancel|छोड़ो|छोड़िए|ಬೇಡ|ಬಿಟ್ಟುಬಿಡಿ)\b/u.test(value)) return null;
+  if (/\b(yes|yeah|yep|yup|helpful|useful|good)\b/u.test(value)
+    || ['हो', 'हाँ', 'हां', 'मददगार', 'उपयोगी', 'ಉಪಯುಕ್ತ', 'ಹೌದು'].some(word => value.includes(word))) return true;
+  if (/\b(no|nope|not helpful|unhelpful)\b/u.test(value)
+    || ['नहीं', 'नही', 'बेकार', 'सहायता नहीं', 'ಸಹಾಯವಾಗಲಿಲ್ಲ', 'ಇಲ್ಲ'].some(word => value.includes(word))) return false;
+  if (/\b(skip|later|cancel)\b/u.test(value)
+    || ['छोड़ो', 'छोड़िए', 'बाद में', 'ಬೇಡ', 'ಬಿಟ್ಟುಬಿಡಿ'].some(word => value.includes(word))) return null;
   return 'unknown';
 }
 
