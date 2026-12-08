@@ -68,6 +68,12 @@ describe('first visit guide',()=>{
     render(<OnboardingTour {...defaults}/>);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  it('waits for landmark setup to finish before showing the first-visit guide',()=>{
+    const {rerender}=render(<OnboardingTour {...defaults} suspended/>);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    rerender(<OnboardingTour {...defaults} suspended={false}/>);
+    expect(screen.getByText('Meet BolChaal.')).toBeTruthy();
+  });
   it('remembers skipping and supports replay',()=>{
     const {rerender}=render(<OnboardingTour {...defaults}/>);
     click('Skip tour');
