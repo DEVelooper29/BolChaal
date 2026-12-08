@@ -40,11 +40,17 @@ CREATE TABLE IF NOT EXISTS public.landmark_feedback_events (
   osm_type TEXT NOT NULL,
   osm_id BIGINT NOT NULL,
   helpful BOOLEAN NOT NULL,
+  feedback_day DATE NOT NULL DEFAULT CURRENT_DATE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, feedback_id, osm_type, osm_id),
   FOREIGN KEY (osm_type, osm_id)
     REFERENCES public.landmarks(osm_type, osm_id) ON DELETE CASCADE
 );
+
+-- A user contributes at most one vote per landmark per day, even if the
+-- browser submits a fresh feedback ID repeatedly.
+CREATE UNIQUE INDEX IF NOT EXISTS landmark_feedback_events_daily_unique
+  ON public.landmark_feedback_events(user_id, osm_type, osm_id, feedback_day);
 
 ALTER TABLE public.user_landmark_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_landmark_onboarding ENABLE ROW LEVEL SECURITY;
