@@ -162,7 +162,7 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
-            return f"cue:{facts['event']}"
+            pytest.fail("Arrival and landmark cues must use deterministic guidance, not the language model")
 
     class NavigationTools(Tools):
         async def calculate_route(self, start, destination):
@@ -198,7 +198,9 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
             coordinates={"latitude": 12.9, "longitude": 77.601}, accuracy=5,
         )
         assert arrived["status"] == "arrived"
-        assert arrived["reply"] == "cue:arrived"
+        assert arrived["navigationEvent"] == "arrived"
+        assert arrived["reply"] == "You have reached Stop 0. Navigation is complete."
+        assert arrived["speechSegments"] == [arrived["reply"]]
         assert ("progress", 77.601) in tools.calls
 
 
@@ -335,7 +337,7 @@ def test_approaching_landmark_does_not_introduce_following_landmark_before_cross
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
-            return f"cue:{facts['event']}"
+            pytest.fail("Arrival and landmark cues must use deterministic guidance, not the language model")
 
     app = create_app(
         Settings(checkpoint_path=str(tmp_path / "state.db")), LandmarkTools([0.9]), CueModel(),
@@ -349,7 +351,10 @@ def test_approaching_landmark_does_not_introduce_following_landmark_before_cross
             coordinates={"latitude": 12.9, "longitude": 77.6003}, accuracy=3, speed=5,
         )
     assert len(update["speechSegments"]) == 1
-    assert update["speechSegments"][0] == "cue:checkpoint_approaching"
+    assert update["navigationEvent"] == "checkpoint_approaching"
+    assert update["landmarkDeadline"] == 40
+    assert update["speechSegments"][0] == update["reply"]
+    assert "Junction" in update["reply"]
     assert "Clock Tower" not in update["reply"]
     assert "passed" not in update["reply"].casefold()
 
