@@ -39,7 +39,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   useEffect(() => {
     if (!open) return;
     speakRef.current(
-      'Let us set up your familiar landmarks. Tell me the names of three places you know nearby. You can type each name or tap its microphone and speak. You do not need to choose from a list. I will find the closest matching landmarks for you.',
+      'Name three nearby landmarks you know.',
       language,
     );
   }, [open, language]);
@@ -85,7 +85,6 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     recognition.onstart = () => {
       setListeningIndex(index);
       setError('');
-      speakRef.current('Listening. Please say the landmark name.', language);
     };
     recognition.onresult = event => {
       const transcript = event.results[event.results.length - 1]?.[0]?.transcript?.trim() || '';
