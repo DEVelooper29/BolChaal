@@ -15,10 +15,10 @@ class Model:
     async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
         self.calls += 1
         if text == "repeat":
-            return Intent(action="repeat")
+            return Intent(responseLanguage=language, action="repeat")
         if text == "distance":
-            return Intent(action="distance")
-        return Intent(action="navigate", destination=text)
+            return Intent(responseLanguage=language, action="distance")
+        return Intent(responseLanguage=language, action="navigate", destination=text)
 
     async def narrate(self, *_):
         return None
@@ -158,7 +158,7 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
     class NavigationModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text.casefold() == "yes":
-                return Intent(action="start_navigation")
+                return Intent(responseLanguage=language, action="start_navigation")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
@@ -206,10 +206,10 @@ def test_question_during_navigation_preserves_the_active_trip(tmp_path):
     class CompanionModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "yes":
-                return Intent(action="start_navigation")
+                return Intent(responseLanguage=language, action="start_navigation")
             if text == "what is that restaurant?":
                 assert context["navigationActive"] is True
-                return Intent(action="chat", reply="It is a restaurant along our current route.")
+                return Intent(responseLanguage=language, action="chat", reply="It is a restaurant along our current route.")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
@@ -256,10 +256,10 @@ def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
     class ChatModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "what can you do?":
-                return Intent(action="help")
+                return Intent(responseLanguage=language, action="help")
             if text == "thanks":
                 assert context["recent"][-1]["user"] == "what can you do?"
-                return Intent(action="chat", reply="Anytime!")
+                return Intent(responseLanguage=language, action="chat", reply="Anytime!")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
     tools = Tools([])
@@ -290,7 +290,7 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
                 assert trip["nextLandmark"] == {
                     "name": "Clock Tower", "category": None, "distanceMeters": 60,
                 }
-                return Intent(action="chat", reply="It is near Reference node:0, and Clock Tower is 60 metres ahead.")
+                return Intent(responseLanguage=language, action="chat", reply="It is near Reference node:0, and Clock Tower is 60 metres ahead.")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
     app = create_app(
@@ -331,7 +331,7 @@ def test_approaching_landmark_does_not_introduce_following_landmark_before_cross
     class CueModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "yes":
-                return Intent(action="start_navigation")
+                return Intent(responseLanguage=language, action="start_navigation")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
@@ -394,7 +394,7 @@ def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
     class ContinuationModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             assert previous_query == "mall"
-            return Intent(action="discover", destination="mall")
+            return Intent(responseLanguage=language, action="discover", destination="mall")
 
     class CategoryTools(Tools):
         async def search_destination(self, query, locality, start=None, exclude=None):
