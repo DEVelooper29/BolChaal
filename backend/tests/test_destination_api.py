@@ -136,7 +136,8 @@ def test_no_landmark_match_returns_empty_without_external_search():
 def test_unconfigured_landmark_database_returns_service_error():
     response = client_with(None).get("/api/destination", params={"q": "SAP ITPL"})
     assert response.status_code == 503
-    assert "Landmark search is unavailable" in response.json()["error"]
+    assert "API credentials for SUPABASE_URL" in response.json()["error"]
+    assert "SUPABASE_SECRET_KEY" in response.json()["error"]
 
 
 def test_landmark_query_failure_returns_server_error():
@@ -264,10 +265,12 @@ def test_agent_endpoints_report_missing_privileged_client():
     assert client.get("/api/places/search", params={"q": "park"}).status_code == 503
     assert client.post("/api/places/discover", json=position).status_code == 503
     assert client.post("/api/places/nearby-landmarks", json={"candidateIds": ["node:1"]}).status_code == 503
-    assert client.post("/api/routes/landmarks", json={
+    response = client.post("/api/routes/landmarks", json={
         "geometry": [position, {"latitude": 12.91, "longitude": 77.6}],
         "distanceMeters": 1100, "steps": [],
-    }).json() == {"landmarks": [], "landmarkStatus": "unavailable"}
+    })
+    assert response.status_code == 503
+    assert "SUPABASE_SECRET_KEY" in response.json()["error"]
     assert client.get("/api/places/search", params={"q": "park", "source": "external"}).status_code == 400
 
 def test_landmark_onboarding_search_reuses_alias_aware_destination_search():
