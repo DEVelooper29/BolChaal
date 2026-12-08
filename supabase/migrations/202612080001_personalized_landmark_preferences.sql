@@ -83,6 +83,12 @@ BEGIN
   IF jsonb_typeof(p_landmark_ids) <> 'array' OR jsonb_array_length(p_landmark_ids) <> 3 THEN
     RAISE EXCEPTION 'Exactly three landmarks must be selected';
   END IF;
+  IF (
+    SELECT COUNT(DISTINCT (value->>'osmType') || ':' || (value->>'osmId'))
+    FROM jsonb_array_elements(p_landmark_ids)
+  ) <> 3 THEN
+    RAISE EXCEPTION 'Choose three distinct landmarks';
+  END IF;
 
   FOR item IN SELECT value FROM jsonb_array_elements(p_landmark_ids)
   LOOP
