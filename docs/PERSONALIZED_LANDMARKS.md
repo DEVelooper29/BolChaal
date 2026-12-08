@@ -1,20 +1,21 @@
 # Personalized landmark ranking
 
-Apply `supabase/migrations/202612080001_personalized_landmark_preferences.sql` after the existing landmark relevance migrations.
+Apply `supabase/migrations/202612080001_personalized_landmark_preferences.sql` followed by `supabase/migrations/202612080003_quick_landmark_onboarding.sql` after the existing landmark relevance migrations.
 
 ## Behaviour
 
-- A signed-in user completes a one-time onboarding flow by selecting three distinct landmarks from the curated `public.landmarks` catalog. Voice input is available in browsers that support the Web Speech API; typed search is the fallback.
-- The selections are stored as `onboarding_familiar = true` in `public.user_landmark_preferences`. Spoken audio and transcripts are not stored.
-- After arrival, the user can rate the landmarks that were reached along the route. The feedback is stored in the same preference table, with an idempotency ledger keyed by user, feedback ID and landmark.
-- Global `landmark_relevance` is recalculated from its preserved baseline plus accumulated feedback. A prior strength of 20 keeps one trip's binary feedback from moving the global score too aggressively.
+- The signed-in user can provide three familiar landmark names by voice or typing. The backend automatically saves the highest-ranked catalog match for each name; unmatched names are silently ignored and duplicate matches are saved once.
+- `public.user_landmark_preferences` is the only user-specific landmark table. It stores per-landmark familiarity and helpful/unhelpful feedback counts. There is no onboarding-completion table or completion flag.
+- If at least one landmark matches, its preference row is also the signal that familiar landmarks have been supplied. If none match, no row is created; onboarding may be offered again on a later sign-in. This is the deliberate trade-off of not persisting completion state.
+- After arrival, the user can rate the landmarks that were reached along the route. Feedback is stored in the same preference table, with an idempotency ledger keyed by user, feedback ID and landmark.
+- Global `landmark_relevance` is recalculated from its preserved baseline plus accumulated feedback and familiarity. A prior strength of 20 keeps one trip's binary feedback from moving the global score too aggressively.
 
 ## Personal score
 
 The preference endpoint returns a bounded additive adjustment for each landmark:
 
 ```text
-familiarity = 0.15 when selected during onboarding, otherwise 0
+familiarity = 0.15 when selected as a familiar landmark, otherwise 0
 navigation_signal = 0.08 * (helpful_count - unhelpful_count)
 personal_bonus = clamp(familiarity + navigation_signal, -0.15, 0.20)
 ```
@@ -29,9 +30,9 @@ If preference loading fails, the map stays empty and the existing global-only ra
 
 ## Authenticated API
 
-- `GET /api/landmark-preferences`: current user's personal scores and onboarding completion.
-- `GET /api/landmark-preferences/search?q=...`: search curated landmarks for onboarding.
-- `POST /api/landmark-preferences/onboarding`: save exactly three distinct landmark IDs.
+- `GET /api/landmark-preferences`: current user's personal landmark scores.
+- `GET /api/landmark-preferences/search?q=...`: search curated landmarks.
+- `POST /api/landmark-preferences/onboarding`: save up to three matched landmark IDs through name matching.
 - `POST /api/navigation/landmark-feedback`: record an arrival feedback event for 1–30 reached landmark IDs.
 
 All write endpoints derive the user ID from the verified Supabase bearer token. The browser cannot write global relevance directly; service-role-only SQL functions perform the updates.
