@@ -142,22 +142,29 @@ def test_turn_before_landmark_wins_when_both_announcement_windows_overlap():
 
 def test_warning_uses_speed_and_progress_cadence_instead_of_firing_at_landmark():
     route = ROUTE | {
+        "geometry": [ROUTE["geometry"][0], {"latitude": 12.9, "longitude": 77.6037}],
         "distanceMeters": 400.0,
         "destination": {"latitude": 12.9, "longitude": 77.6037},
         "steps": [],
         "landmarks": [ROUTE["landmarks"][0] | {"distanceAlongRoute": 300.0}],
     }
+    updates = {
+        "accuracy": 3, "speed": 8.3, "updateIntervalSeconds": 1,
+        "announcedIds": ["landmark:node:1:next"],
+    }
     with TestClient(create_app()) as client:
-        result = client.post("/api/navigation/progress", json=route | {
-            "current": {"latitude": 12.9, "longitude": 77.60085},
-            "accuracy": 3, "speed": 8.3, "updateIntervalSeconds": 1,
-            "previousDistance": 100,
-            "announcedIds": ["landmark:node:1:next"],
-        }).json()
-    assert result["event"] == "checkpoint_approaching"
-    assert result["distanceToNextLandmark"] > 100
-    assert result["landmarkWarningDistance"] > 100
-    assert result["effectiveSpeed"] >= 8.3
+        early = progress(client, 77.6015, **(route | updates | {"previousDistance": 150}))
+        approaching = progress(client, 77.6025, **(route | updates | {"previousDistance": 260}))
+        slower_cadence = progress(client, 77.6015, **(route | updates | {
+            "previousDistance": 150, "updateIntervalSeconds": 10,
+        }))
+    assert early["event"] != "checkpoint_approaching"
+    assert early["distanceToNextLandmark"] > early["landmarkWarningDistance"]
+    assert abs(early["landmarkWarningDistance"] - 49.8) < 0.01
+    assert approaching["event"] == "checkpoint_approaching"
+    assert 0 < approaching["distanceToNextLandmark"] <= approaching["landmarkWarningDistance"]
+    assert slower_cadence["landmarkWarningDistance"] > early["landmarkWarningDistance"]
+    assert approaching["effectiveSpeed"] >= 8.3
 
 
 def test_next_landmark_is_never_announced_until_previous_landmark_is_passed():
