@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS public.landmark_feedback_events (
     REFERENCES public.landmarks(osm_type, osm_id) ON DELETE CASCADE
 );
 
+ALTER TABLE public.landmark_feedback_events
+  ADD COLUMN IF NOT EXISTS feedback_day DATE NOT NULL DEFAULT CURRENT_DATE;
+
 -- A user contributes at most one vote per landmark per day, even if the
 -- browser submits a fresh feedback ID repeatedly.
 CREATE UNIQUE INDEX IF NOT EXISTS landmark_feedback_events_daily_unique
