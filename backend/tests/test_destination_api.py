@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.auth import AuthenticatedUser, require_user
+from app.routers import navigation
 from app.main import create_app
 from app.settings import get_settings
 from app.services.destinations import _rank_matches, normalize_destination_query
@@ -290,3 +291,29 @@ def test_landmark_onboarding_search_reuses_alias_aware_destination_search():
     assert [item["id"] for item in results] == ["node:501"]
     assert results[0]["name"] == "Brookfield Mall"
     assert set(supabase.table_names) == {"landmarks"}
+
+
+
+def test_onboarding_completion_is_inferred_from_three_familiar_preferences(monkeypatch):
+    preferences = [
+        {"osm_type": "node", "osm_id": index, "onboarding_familiar": True,
+         "helpful_count": 0, "unhelpful_count": 0}
+        for index in (1, 2, 3)
+    ]
+
+    async def fake_rows(_build_query):
+        return preferences
+
+    monkeypatch.setattr(navigation, "rows", fake_rows)
+    app = create_app()
+    app.state.landmark_supabase = object()
+    app.dependency_overrides[require_user] = lambda: AuthenticatedUser(
+        UUID("00000000-0000-0000-0000-000000000001")
+    )
+
+    response = TestClient(app).get("/api/landmark-preferences")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["onboardingCompleted"] is True
+    assert set(payload["personalPreferences"]) == {"node:1", "node:2", "node:3"}
