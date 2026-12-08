@@ -64,10 +64,7 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
 
     queries.forEach((query, index) => {
       const sequence = ++searchSequenceRef.current[index];
-      if (query.length < 2 || slots[index].selected) {
-        update(index, { loading: false, results: [], searched: false });
-        return;
-      }
+      if (query.length < 2 || slots[index].selected) return;
 
       timers[index] = setTimeout(async () => {
         update(index, { loading: true, results: [], searched: false });
@@ -120,8 +117,9 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
   }, []);
 
   const changeQuery = (index: number, query: string) => {
+    searchSequenceRef.current[index] += 1;
     setError('');
-    update(index, { query, results: [], selected: null, searched: false });
+    update(index, { query, results: [], selected: null, loading: false, searched: false });
   };
 
   const speak = (index: number) => {
