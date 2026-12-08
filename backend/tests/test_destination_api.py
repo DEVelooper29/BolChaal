@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 
 from app.auth import AuthenticatedUser, require_user
+from app.routers import navigation
 from app.main import create_app
 from app.settings import get_settings
 from app.services.destinations import _rank_matches, normalize_destination_query
@@ -290,3 +291,89 @@ def test_landmark_onboarding_search_reuses_alias_aware_destination_search():
     assert [item["id"] for item in results] == ["node:501"]
     assert results[0]["name"] == "Brookfield Mall"
     assert set(supabase.table_names) == {"landmarks"}
+
+
+class FakeRpcQuery:
+    def __init__(self, calls, name, params):
+        self.calls, self.name, self.params = calls, name, params
+
+    def execute(self):
+        self.calls.append((self.name, self.params))
+        return SimpleNamespace(data=None, error=None)
+
+
+class FakeOnboardingSupabase(FakeLandmarkSupabase):
+    def rpc(self, name, params):
+        return FakeRpcQuery(self.calls, name, params)
+
+
+def test_name_only_onboarding_uses_top_ranked_matches_and_silently_drops_missing(monkeypatch):
+    supabase = FakeOnboardingSupabase()
+    app = create_app()
+    app.state.landmark_supabase = supabase
+    app.dependency_overrides[require_user] = lambda: AuthenticatedUser(
+        UUID("00000000-0000-0000-0000-000000000001")
+    )
+    ranked = {
+        "First familiar place": [SimpleNamespace(id="node:11") , SimpleNamespace(id="node:12")],
+        "Second familiar place": [SimpleNamespace(id="node:11")],
+        "Unlisted place": [],
+    }
+    seen_queries = []
+
+    async def fake_search(query, **_kwargs):
+        seen_queries.append(query)
+        result = next((items for name, items in ranked.items()
+                       if normalize_destination_query(name) == query), [])
+        return SimpleNamespace(results=result)
+
+    monkeypatch.setattr(navigation, "search_destinations", fake_search)
+    response = TestClient(app).post("/api/landmark-preferences/onboarding", json={
+        "landmarkNames": [
+            "First familiar place",
+            "Second familiar place",
+            "Unlisted place",
+        ],
+    })
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "completed": True,
+        "matchedCount": 1,
+        "landmarkIds": ["node:11"],
+    }
+    assert len(seen_queries) == 3
+    assert ("complete_landmark_onboarding", {
+        "p_user_id": "00000000-0000-0000-0000-000000000001",
+        "p_landmark_ids": [{"osmType": "node", "osmId": 11}],
+    }) in supabase.calls
+    assert ("refresh_landmark_global_relevance", {
+        "p_osm_type": "node", "p_osm_id": 11,
+    }) in supabase.calls
+
+
+def test_name_only_onboarding_completes_even_when_no_names_match(monkeypatch):
+    supabase = FakeOnboardingSupabase()
+    app = create_app()
+    app.state.landmark_supabase = supabase
+    app.dependency_overrides[require_user] = lambda: AuthenticatedUser(
+        UUID("00000000-0000-0000-0000-000000000001")
+    )
+
+    async def no_match(_query, **_kwargs):
+        return SimpleNamespace(results=[])
+
+    monkeypatch.setattr(navigation, "search_destinations", no_match)
+    response = TestClient(app).post("/api/landmark-preferences/onboarding", json={
+        "landmarkNames": ["Unknown one", "Unknown two", "Unknown three"],
+    })
+
+    assert response.status_code == 200
+    assert response.json()["completed"] is True
+    assert response.json()["matchedCount"] == 0
+    assert response.json()["landmarkIds"] == []
+    assert ("complete_landmark_onboarding", {
+        "p_user_id": "00000000-0000-0000-0000-000000000001",
+        "p_landmark_ids": [],
+    }) in supabase.calls
+    assert not any(name == "refresh_landmark_global_relevance" for name, _ in supabase.calls)
