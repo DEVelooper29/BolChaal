@@ -208,36 +208,32 @@ async def search_landmark_preferences(
     q: str = Query(min_length=2, max_length=100),
     user: AuthenticatedUser = Depends(require_user),
 ):
-    # Onboarding search is intentionally limited to the curated route-landmark
-    # catalog; it does not run destination discovery or external geocoding.
+    # Reuse the same catalog retrieval, alias matching, fuzzy ranking, and
+    # optional semantic retrieval as the normal destination search. Onboarding
+    # remains authenticated, but it must not have a weaker search experience.
     client = landmark_client(request)
-    query = q.strip()
+    query = normalize_destination_query(q.strip())
     if len(query) < 2:
         return {"results": []}
-    try:
-        result = await run_in_threadpool(
-            lambda: client.table("landmarks")
-                .select("osm_type,osm_id,name,category,latitude,longitude")
-                .ilike("name", f"%{query}%")
-                .order("name")
-                .limit(15)
-                .execute()
-        )
-        if getattr(result, "error", None):
-            raise ValueError("Landmark search failed.")
-    except Exception as exc:
-        api_error("landmark_preferences", "onboarding_search_failed", reason=type(exc).__name__)
-        raise ApiError(502, "Landmark search is temporarily unavailable.") from exc
-    return {"results": [
-        {
-            "id": f"{row['osm_type']}:{row['osm_id']}",
-            "name": row["name"],
-            "category": row.get("category"),
-            "latitude": row["latitude"],
-            "longitude": row["longitude"],
-        }
-        for row in (result.data or [])
-    ]}
+    result = await search_destinations(
+        query,
+        landmark_supabase=client,
+        settings=request.app.state.settings,
+        embedding_http=getattr(request.app.state, "embedding_http", None),
+    )
+    api_log(
+        "landmark_preferences",
+        "onboarding_search_completed",
+        source=result.source,
+        result_count=len(result.results),
+    )
+    return {
+        "results": [
+            item.model_dump(by_alias=True, exclude_none=True)
+            for item in result.results
+        ],
+        "source": result.source,
+    }
 
 
 @router.get("/landmark-preferences")
