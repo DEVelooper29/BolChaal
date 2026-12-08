@@ -85,7 +85,9 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     recognition.onerror = () => {
       if (recognitionRef.current === recognition) {
         setListening(false);
-        setVoiceError('I could not hear your answer. Tap the microphone and try again.');
+        const message = 'I could not hear your answer. Tap the microphone and try again.';
+        setVoiceError(message);
+        speakRef.current(message, language);
       }
     };
     recognition.onend = () => {
@@ -100,7 +102,9 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     } catch {
       recognitionRef.current = null;
       setListening(false);
-      setVoiceError('Microphone could not start. Tap again or use an answer button.');
+      const message = 'Microphone could not start. Tap again or use an answer button.';
+      setVoiceError(message);
+      speakRef.current(message, language);
     }
   };
 
@@ -120,7 +124,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     );
     // Try hands-free listening first. If the browser requires a user gesture,
     // the visible microphone button remains available as a fallback.
-    const timer = window.setTimeout(startListening, 2600);
+    const timer = window.setTimeout(startListening, 6500);
     return () => window.clearTimeout(timer);
     // startListening reads current refs and the current locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
