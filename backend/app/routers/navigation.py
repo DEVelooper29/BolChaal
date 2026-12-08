@@ -3,8 +3,11 @@ import json
 from time import perf_counter
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
-from pydantic import AliasChoices, BaseModel, Field
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import AliasChoices, BaseModel, Field, field_validator
+from uuid import UUID
+
+from ..auth import AuthenticatedUser, require_user
 from starlette.concurrency import run_in_threadpool
 
 from ..errors import ApiError, supabase_auth_error, SUPABASE_AUTH_MESSAGE
@@ -190,6 +193,87 @@ def landmark_client(request: Request):
     return client
 
 
+def parse_landmark_ids(values: list[str]) -> list[dict[str, object]]:
+    parsed = []
+    for value in values:
+        kind, _, number = value.partition(":")
+        parsed.append({"osmType": kind, "osmId": int(number)})
+    return parsed
+
+
+@router.get("/landmark-preferences")
+async def get_landmark_preferences(
+    request: Request,
+    user: AuthenticatedUser = Depends(require_user),
+):
+    client = landmark_client(request)
+    preferences, onboarding = await asyncio.gather(
+        rows(lambda: client.table("user_landmark_preferences")
+             .select("osm_type,osm_id,onboarding_familiar,helpful_count,unhelpful_count")
+             .eq("user_id", str(user.id))),
+        rows(lambda: client.table("user_landmark_onboarding")
+             .select("completed_at").eq("user_id", str(user.id))),
+    )
+    scores = {}
+    for row in preferences:
+        familiarity = 0.15 if row.get("onboarding_familiar") else 0.0
+        navigation = 0.08 * (
+            int(row.get("helpful_count") or 0) - int(row.get("unhelpful_count") or 0)
+        )
+        scores[f"{row['osm_type']}:{row['osm_id']}"] = max(-0.15, min(0.20, familiarity + navigation))
+    return {
+        "onboardingCompleted": bool(onboarding),
+        "personalPreferences": scores,
+    }
+
+
+@router.post("/landmark-preferences/onboarding")
+async def complete_landmark_onboarding(
+    request: Request,
+    body: LandmarkOnboardingRequest,
+    user: AuthenticatedUser = Depends(require_user),
+):
+    client = landmark_client(request)
+    try:
+        result = await run_in_threadpool(
+            lambda: client.rpc("complete_landmark_onboarding", {
+                "p_user_id": str(user.id),
+                "p_landmark_ids": parse_landmark_ids(body.landmarkIds),
+            }).execute()
+        )
+        if getattr(result, "error", None):
+            raise ValueError("Onboarding could not be saved.")
+    except Exception as exc:
+        api_error("landmark_preferences", "onboarding_save_failed", reason=type(exc).__name__)
+        raise ApiError(400, "Please choose three valid landmarks and try again.") from exc
+    return {"completed": True, "selectedCount": 3}
+
+
+@router.post("/navigation/landmark-feedback")
+async def record_landmark_feedback(
+    request: Request,
+    body: LandmarkFeedbackRequest,
+    user: AuthenticatedUser = Depends(require_user),
+):
+    client = landmark_client(request)
+    try:
+        result = await run_in_threadpool(
+            lambda: client.rpc("record_landmark_feedback", {
+                "p_user_id": str(user.id),
+                "p_feedback_id": str(body.feedbackId),
+                "p_landmark_ids": parse_landmark_ids(body.landmarkIds),
+                "p_helpful": body.helpful,
+            }).execute()
+        )
+        if getattr(result, "error", None):
+            raise ValueError("Feedback could not be saved.")
+        applied = int(result.data or 0)
+    except Exception as exc:
+        api_error("landmark_preferences", "feedback_save_failed", reason=type(exc).__name__)
+        raise ApiError(400, "Landmark feedback could not be saved.") from exc
+    return {"saved": True, "updatedLandmarks": applied}
+
+
 @router.post("/places/discover")
 async def discover_places(request: Request, start: Coordinates):
     radius = 3000
@@ -269,6 +353,49 @@ class EnrichmentRequest(BaseModel):
     geometry: list[Coordinates]
     distanceMeters: float = Field(ge=0)
     steps: list[EnrichmentStep]
+    personalPreferences: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("personalPreferences")
+    @classmethod
+    def validate_personal_preferences(cls, value: dict[str, float]) -> dict[str, float]:
+        if len(value) > 5000 or any(
+            not math.isfinite(score) or score < -0.15 or score > 0.20
+            for score in value.values()
+        ):
+            raise ValueError("Personal landmark preference scores are invalid.")
+        return value
+
+
+class LandmarkOnboardingRequest(BaseModel):
+    landmarkIds: list[str] = Field(min_length=3, max_length=3)
+
+    @field_validator("landmarkIds")
+    @classmethod
+    def validate_landmark_ids(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != 3:
+            raise ValueError("Choose three distinct landmarks.")
+        for item in value:
+            kind, separator, number = item.partition(":")
+            if not separator or kind not in {"node", "way", "relation"} or not number.isascii() or not number.isdigit():
+                raise ValueError("Invalid landmark ID.")
+        return value
+
+
+class LandmarkFeedbackRequest(BaseModel):
+    feedbackId: UUID
+    landmarkIds: list[str] = Field(min_length=1, max_length=30)
+    helpful: bool
+
+    @field_validator("landmarkIds")
+    @classmethod
+    def validate_feedback_landmark_ids(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Feedback contains duplicate landmarks.")
+        for item in value:
+            kind, separator, number = item.partition(":")
+            if not separator or kind not in {"node", "way", "relation"} or not number.isascii() or not number.isdigit():
+                raise ValueError("Invalid landmark ID.")
+        return value
 
 
 class NavigationProgressRequest(BaseModel):
@@ -419,6 +546,7 @@ async def route_landmarks(
             turn_tolerance_meters=tolerance,
             maneuver_distances=maneuver_distances,
             signal_junctions=signal_junctions,
+            personal_bonuses=body.personalPreferences,
             diagnostics=diagnostics,
         )
     api_log(
