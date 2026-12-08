@@ -25,6 +25,7 @@ type Props = {
   open: boolean;
   language: string;
   request: (path: string, init?: RequestInit) => Promise<Response>;
+  speak: (text: string, language?: string) => void;
   onComplete: (ids: string[]) => void;
 };
 
@@ -36,16 +37,53 @@ const emptySlot = (): Slot => ({
   searched: false,
 });
 
-export default function LandmarkOnboarding({ open, language, request, onComplete }: Props) {
+function spokenMatch(transcript: string, results: Match[]): Match | null {
+  const phrase = transcript.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const numbers: Record<string, number> = {
+    one: 0, first: 0, two: 1, second: 1, three: 2, third: 2,
+    '1': 0, '2': 1, '3': 2, 'पहला': 0, 'एक': 0, 'दूसरा': 1, 'दो': 1,
+    'तीसरा': 2, 'तीन': 2, 'ಒಂದು': 0, 'ಎರಡು': 1, 'ಮೂರು': 2,
+  };
+  const normalizedChoice = phrase
+    .replace(/^(?:please\s+)?(?:choose|select|pick)\s+/, '')
+    .replace(/^(?:option|number)\s+/, '');
+  const number = numbers[normalizedChoice];
+  if (number !== undefined && results[number]) return results[number];
+  return results.find(item => {
+    const name = item.name.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    return name && (phrase === name || phrase.includes(name) || name.includes(phrase));
+  }) ?? null;
+}
+
+export default function LandmarkOnboarding({ open, language, request, speak, onComplete }: Props) {
   const [slots, setSlots] = useState<Slot[]>([emptySlot(), emptySlot(), emptySlot()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [listeningIndex, setListeningIndex] = useState<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const requestRef = useRef(request);
+  const speakRef = useRef(speak);
+  const slotsRef = useRef(slots);
+  const introSpokenRef = useRef(false);
   const searchSequenceRef = useRef([0, 0, 0]);
 
   requestRef.current = request;
+  speakRef.current = speak;
+  slotsRef.current = slots;
+
+  useEffect(() => {
+    if (!open) {
+      introSpokenRef.current = false;
+      return;
+    }
+    if (!introSpokenRef.current) {
+      introSpokenRef.current = true;
+      speakRef.current(
+        'Let us set up your familiar landmarks. I will guide you through three places you know nearby. Speak each place name or type it. I will read the matching places aloud. Then say one, two, or three, or say the place name, to choose the correct match. You can also tap a result. Let us start with your first landmark.',
+        language,
+      );
+    }
+  }, [open, language]);
 
   const queryKey = slots.map(slot => slot.query.trim()).join('\u0000');
 
@@ -68,22 +106,31 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
 
       timers[index] = setTimeout(async () => {
         update(index, { loading: true, results: [], searched: false });
+        speakRef.current(`Searching for ${query}.`, language);
         try {
           const response = await requestRef.current(
             `/api/landmark-preferences/search?q=${encodeURIComponent(query)}`,
           );
+          const payload = await response.json().catch(() => null);
           if (!response.ok) {
-            throw new Error('Landmark search is unavailable. Please try again.');
+            throw new Error(payload?.detail || payload?.error || (response.status === 401
+              ? 'Your session has expired. Please sign in again.'
+              : `Landmark search failed with status ${response.status}.`));
           }
-          const payload = await response.json();
           if (searchSequenceRef.current[index] !== sequence) return;
-          update(index, {
-            results: Array.isArray(payload.results) ? payload.results : [],
-            searched: true,
-          });
+          const results: Match[] = Array.isArray(payload?.results) ? payload.results : [];
+          update(index, { results, searched: true });
+          if (results.length) {
+            const options = results.slice(0, 3).map((item, i) => `Option ${i + 1}: ${item.name}${item.category ? `, category ${item.category}` : ''}.`).join(' ');
+            speakRef.current(`I found ${results.length} matching places. ${options} Say one, two, or three, or say the place name, to choose.`, language);
+          } else {
+            speakRef.current(`I could not find ${query}. Please try another name.`, language);
+          }
         } catch (cause) {
           if (searchSequenceRef.current[index] === sequence) {
-            setError(cause instanceof Error ? cause.message : 'Landmark search is unavailable.');
+            const message = cause instanceof Error ? cause.message : 'Landmark search is unavailable.';
+            setError(message);
+            speakRef.current(message, language);
           }
         } finally {
           if (searchSequenceRef.current[index] === sequence) {
@@ -122,7 +169,20 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
     update(index, { query, results: [], selected: null, loading: false, searched: false });
   };
 
-  const speak = (index: number) => {
+  const chooseResult = (index: number, result: Match) => {
+    const duplicate = slotsRef.current.some((slot, other) => other !== index && slot.selected?.id === result.id);
+    if (duplicate) {
+      const message = 'You have already selected that landmark. Choose a different place.';
+      setError(message);
+      speakRef.current(message, language);
+      return;
+    }
+    searchSequenceRef.current[index] += 1;
+    update(index, { selected: result, query: result.name, results: [], loading: false, searched: false });
+    speakRef.current(`Selected ${result.name}. ${index < 2 ? `Now tell me your landmark number ${index + 2}.` : 'You have selected all three landmarks. Press save and continue.'}`, language);
+  };
+
+  const speak = (index: number, mode: 'query' | 'choose' = 'query') => {
     if (listeningIndex === index) {
       recognitionRef.current?.stop();
       setListeningIndex(null);
@@ -135,7 +195,9 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
     };
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      setError('Voice input is not supported in this browser. You can type the landmark name instead.');
+      const message = 'Voice input is not supported in this browser. You can type the landmark name or tap a result instead.';
+      setError(message);
+      speakRef.current(message, language);
       return;
     }
 
@@ -149,13 +211,26 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
     };
     recognition.onresult = event => {
       const transcript = event.results[event.results.length - 1]?.[0]?.transcript?.trim() || '';
-      if (transcript) changeQuery(index, transcript);
+      if (!transcript) return;
+      if (mode === 'choose') {
+        const match = spokenMatch(transcript, slotsRef.current[index].results);
+        if (match) chooseResult(index, match);
+        else {
+          const message = `I heard ${transcript}, but could not match it to an option. Say one, two, or three, or say the place name.`;
+          setError(message);
+          speakRef.current(message, language);
+        }
+      } else {
+        changeQuery(index, transcript);
+      }
     };
     recognition.onerror = () => {
       if (recognitionRef.current === recognition) {
         recognitionRef.current = null;
         setListeningIndex(null);
-        setError('Could not recognize that landmark. Please try again or type its name.');
+        const message = 'I could not recognize that. Please try speaking again, or type the landmark name.';
+        setError(message);
+        speakRef.current(message, language);
       }
     };
     recognition.onend = () => {
@@ -171,32 +246,38 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
     } catch {
       recognitionRef.current = null;
       setListeningIndex(null);
-      setError('Voice input could not start. Please try again.');
+      const message = 'Voice input could not start. Please try again or type the place name.';
+      setError(message);
+      speakRef.current(message, language);
     }
   };
 
   const save = async () => {
     const selected = slots.map(slot => slot.selected).filter((item): item is Match => Boolean(item));
     if (selected.length !== 3 || new Set(selected.map(item => item.id)).size !== 3) {
-      setError('Choose three different landmarks to continue.');
+      const message = 'Choose three different landmarks to continue.';
+      setError(message);
+      speakRef.current(message, language);
       return;
     }
     setSaving(true);
     setError('');
+    speakRef.current('Saving your three familiar landmarks.', language);
     try {
       const response = await request('/api/landmark-preferences/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ landmarkIds: selected.map(item => item.id) }),
       });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(payload?.detail || payload?.error || 'Could not save your landmarks.');
-      }
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.detail || payload?.error || 'Could not save your landmarks.');
       recognitionRef.current?.stop();
+      speakRef.current('Your familiar landmarks are saved. BolChaal will use these places to make your directions easier to follow.', language);
       onComplete(selected.map(item => item.id));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your landmarks.');
+      const message = cause instanceof Error ? cause.message : 'Could not save your landmarks.';
+      setError(message);
+      speakRef.current(message, language);
     } finally {
       setSaving(false);
     }
@@ -264,6 +345,12 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
                 </div>
                 {slot.results.length > 0 && (
                   <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    <li className="border-b border-slate-100 px-3 py-2 text-xs font-medium text-teal-800" key="voice-choice">
+                      <button type="button" onClick={() => speak(index, 'choose')} disabled={saving} className="rounded-lg border border-teal-300 bg-teal-50 px-3 py-2">
+                        Choose by voice
+                      </button>
+                      <span className="ml-2">Say the option number or place name.</span>
+                    </li>
                     {slot.results.map(result => {
                       const alreadySelected = alreadySelectedIds.has(result.id);
                       return (
@@ -271,16 +358,7 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
                           <button
                             type="button"
                             disabled={alreadySelected}
-                            onClick={() => {
-                              searchSequenceRef.current[index] += 1;
-                              update(index, {
-                                selected: result,
-                                query: result.name,
-                                results: [],
-                                loading: false,
-                                searched: false,
-                              });
-                            }}
+                            onClick={() => chooseResult(index, result)}
                             className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-40"
                           >
                             <span>
