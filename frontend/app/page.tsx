@@ -440,7 +440,8 @@ function HomeContent() {
       language: currentLanguage,
       autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
       coordinates,
-      personalPreferences: personalPreferencesRef.current,
+      ...(['text', 'choice', 'location', 'retry', 'travel_mode_change'].includes(event.event)
+        ? { personalPreferences: personalPreferencesRef.current } : {}),
     };
     const turnStarted = performance.now();
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
