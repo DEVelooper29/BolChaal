@@ -162,7 +162,41 @@ def test_auto_detection_does_not_force_a_language_hint(monkeypatch) -> None:
     assert call["model"] == "whisper-large-v3-turbo"
 
 
-def test_multilingual_tts_reports_unconfigured_without_bhashini_credentials(monkeypatch) -> None:
+def test_local_gujarati_tts_works_without_bhashini_credentials(monkeypatch) -> None:
+    from app.routers import speech
+
+    monkeypatch.setenv("BHASHINI_USER_ID", "")
+    monkeypatch.setenv("BHASHINI_ULCA_API_KEY", "")
+    monkeypatch.setenv("BHASHINI_INFERENCE_API_KEY", "")
+    monkeypatch.setattr(speech, "gujarati_tts_is_available", lambda: True)
+    monkeypatch.setattr(
+        speech,
+        "synthesize_gujarati",
+        lambda text, **kwargs: b"RIFF-local-gujarati-audio",
+    )
+    client, _ = make_client(monkeypatch)
+
+    status = client.get("/api/speech/tts-status")
+    response = client.post(
+        "/api/synthesize",
+        json={"text": "ડાબે વળો", "language": "gu", "gender": "female", "speed": 0.92},
+    )
+
+    assert status.status_code == 200
+    assert status.json() == {
+        "configured": True,
+        "provider": "local-gujarati",
+        "languages": ["gu"],
+    }
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.content == b"RIFF-local-gujarati-audio"
+
+
+def test_multilingual_tts_reports_unconfigured_without_any_provider(monkeypatch) -> None:
+    from app.routers import speech
+
+    monkeypatch.setattr(speech, "gujarati_tts_is_available", lambda: False)
     monkeypatch.setenv("BHASHINI_USER_ID", "")
     monkeypatch.setenv("BHASHINI_ULCA_API_KEY", "")
     monkeypatch.setenv("BHASHINI_INFERENCE_API_KEY", "")
@@ -178,5 +212,5 @@ def test_multilingual_tts_reports_unconfigured_without_bhashini_credentials(monk
     assert status.json() == {"configured": False, "provider": None}
     assert synthesis.status_code == 503
     assert synthesis.json() == {
-        "error": "Multilingual speech synthesis is not configured."
+        "error": "Speech synthesis is not configured for the selected language."
     }

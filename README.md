@@ -47,7 +47,7 @@ BolChaal explores a more conversational approach: use familiar landmarks as navi
 | Take me to Brookfield Mall. | मुझे ब्रुकफील्ड मॉल जाना है। | ನನ್ನನ್ನು ಬ್ರೂಕ್‌ಫೀಲ್ಡ್ ಮಾಲ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ. | મને બ્રુકફિલ્ડ મોલ લઈ જાઓ. |
 | Where is the next landmark? | अगला लैंडमार्क कहाँ है? | ಮುಂದಿನ ಗುರುತು ಎಲ್ಲಿದೆ? | આગળનું લેન્ડમાર્ક ક્યાં છે? |
 
-English, Hindi, Kannada and Gujarati are currently selectable. The language catalogue also includes the remaining 19 languages in the Eighth Schedule of the Indian Constitution, with capability gates for future rollout. Gujarati speech replies use the selected `gu-IN` browser voice or the existing BHASHINI TTS integration when a Gujarati-capable pipeline is configured. Voice playback depends on available device/provider support.
+English, Hindi, Kannada and Gujarati are currently selectable. The language catalogue also includes the remaining 19 languages in the Eighth Schedule of the Indian Constitution, with capability gates for future rollout. Gujarati speech replies use a local CPU-based ONNX TTS model by default, with BHASHINI as an optional provider and a `gu-IN` browser voice as a fallback. Voice playback depends on available device/provider support.
 
 ## Quick start
 

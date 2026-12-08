@@ -15,6 +15,7 @@ import OnboardingTour from '@/components/home/OnboardingTour';
 import LanguageMenu from '@/components/home/LanguageMenu';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
+import { findSpeechVoice } from '@/lib/speech';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
 import { useNavigation } from '@/hooks/useNavigation';
@@ -69,6 +70,7 @@ function HomeContent() {
   const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
+  const [serverTtsLanguages, setServerTtsLanguages] = useState<string[] | null>(null);
   const [backendReady, setBackendReady] = useState(false);
   const [agentReady, setAgentReady] = useState(false);
   const [startupAttempts, setStartupAttempts] = useState(0);
@@ -164,7 +166,9 @@ function HomeContent() {
   const currentSpeech = useRef<SpeechJob | null>(null);
   const activeAudio = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrl = useRef<string | null>(null);
-  const failedTtsLanguages = useRef(new Set<string>());
+  // Retry failed server TTS after a short cooldown instead of permanently
+  // disabling it for this language for the lifetime of the page.
+  const failedTtsLanguages = useRef(new Map<string, number>());
   const speechGeneration = useRef(0);
   const drainSpeech = useRef<() => void>(() => {});
 
@@ -264,19 +268,69 @@ function HomeContent() {
     const playBrowserVoice = () => {
       if (generation !== speechGeneration.current) return;
       if (!('speechSynthesis' in window)) { finished(); return; }
+
+      const synthesis = window.speechSynthesis;
       const utterance = new SpeechSynthesisUtterance(job.text);
       utterance.lang = job.locale;
       utterance.rate = 0.92;
-      const voices = window.speechSynthesis.getVoices();
-      const match = voices.find(v => v.lang.toLowerCase() === job.locale.toLowerCase())
-        || voices.find(v => v.lang.toLowerCase().startsWith(job.locale.slice(0, 2)));
-      if (match) utterance.voice = match;
-      utterance.onend = finished;
-      utterance.onerror = finished;
-      window.speechSynthesis.speak(utterance);
+
+      const startWithVoice = (voice: SpeechSynthesisVoice | null) => {
+        if (generation !== speechGeneration.current) return;
+        // For Gujarati, never let the browser silently pick its default voice
+        // (which is commonly English) when no Gujarati voice is installed.
+        if (job.languageCode === 'gu' && !voice) {
+          setStatus('Gujarati audio is unavailable. Install a Gujarati (gu-IN) speech voice or enable BolChaal server-side Gujarati TTS.');
+          finished();
+          return;
+        }
+        if (voice) utterance.voice = voice;
+        utterance.onend = finished;
+        utterance.onerror = () => {
+          if (job.languageCode === 'gu') {
+            setStatus('Gujarati voice playback failed. Check that a Gujarati (gu-IN) voice is installed or enable BolChaal server-side Gujarati TTS.');
+          }
+          finished();
+        };
+        synthesis.speak(utterance);
+      };
+
+      const match = findSpeechVoice(synthesis.getVoices(), job.locale);
+      if (match) {
+        startWithVoice(match);
+        return;
+      }
+      if (job.languageCode !== 'gu') {
+        // Preserve existing browser behavior for other languages.
+        startWithVoice(null);
+        return;
+      }
+
+      // Chrome may populate its voice list asynchronously after page load.
+      let settled = false;
+      let timeout = 0;
+      const cleanup = () => {
+        synthesis.removeEventListener('voiceschanged', voicesChanged);
+        window.clearTimeout(timeout);
+      };
+      const voicesChanged = () => {
+        const available = findSpeechVoice(synthesis.getVoices(), job.locale);
+        if (!available || settled) return;
+        settled = true;
+        cleanup();
+        startWithVoice(available);
+      };
+      synthesis.addEventListener('voiceschanged', voicesChanged);
+      timeout = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        startWithVoice(findSpeechVoice(synthesis.getVoices(), job.locale));
+      }, 1500);
     };
 
-    if (!serverTtsEnabled || failedTtsLanguages.current.has(job.languageCode)) {
+    const ttsRetryAt = failedTtsLanguages.current.get(job.languageCode) ?? 0;
+    const serverSupportsLanguage = serverTtsLanguages === null || serverTtsLanguages.includes(job.languageCode);
+    if (!serverTtsEnabled || !serverSupportsLanguage || ttsRetryAt > Date.now()) {
       playBrowserVoice();
       return;
     }
@@ -288,7 +342,7 @@ function HomeContent() {
       activeAudio.current = null;
       if (activeAudioUrl.current) URL.revokeObjectURL(activeAudioUrl.current);
       activeAudioUrl.current = null;
-      failedTtsLanguages.current.add(job.languageCode);
+      failedTtsLanguages.current.set(job.languageCode, Date.now() + 60_000);
       playBrowserVoice();
     };
     void fetch('/api/synthesize', {
@@ -302,6 +356,7 @@ function HomeContent() {
       })
       .then(blob => {
         if (generation !== speechGeneration.current) return;
+        failedTtsLanguages.current.delete(job.languageCode);
         const audioUrl = URL.createObjectURL(blob);
         activeAudioUrl.current = audioUrl;
         const audio = new Audio(audioUrl);
@@ -544,7 +599,11 @@ function HomeContent() {
     let active = true;
     void fetch('/api/speech/tts-status')
       .then(response => response.ok ? response.json() : null)
-      .then(payload => { if (active) setServerTtsEnabled(Boolean(payload?.configured)); })
+      .then(payload => {
+        if (!active) return;
+        setServerTtsEnabled(Boolean(payload?.configured));
+        setServerTtsLanguages(Array.isArray(payload?.languages) ? payload.languages : null);
+      })
       .catch(() => { if (active) setServerTtsEnabled(false); });
     return () => { active = false; };
   }, [servicesReady]);
