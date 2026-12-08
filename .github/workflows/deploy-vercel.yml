@@ -1,0 +1,45 @@
+name: Deploy to Vercel (Production)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Request production deployment
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Vercel deploy hook
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${VERCEL_DEPLOY_HOOK_URL:-}" ]]; then
+            echo "::error::Set the VERCEL_DEPLOY_HOOK_URL repository secret first."
+            exit 1
+          fi
+          if [[ "$VERCEL_DEPLOY_HOOK_URL" != https://api.vercel.com/v1/integrations/deploy/* ]]; then
+            echo "::error::Expected a Vercel deploy hook URL."
+            exit 1
+          fi
+          response="$(mktemp)"
+          trap 'rm -f "$response"' EXIT
+          status="$(curl --silent --show-error --connect-timeout 15 --max-time 60 --request POST --output "$response" --write-out '%{http_code}' "$VERCEL_DEPLOY_HOOK_URL")"
+          if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "::error::Vercel rejected the deployment request (HTTP $status). Check the hook and deployment limits."
+            exit 1
+          fi
+          jq -e '.job.id | strings | length > 0' "$response" >/dev/null || {
+            echo "::error::Vercel did not return a deployment job."
+            exit 1
+          }
+          echo "Deployment requested. Track build and production status in the Vercel dashboard." >> "$GITHUB_STEP_SUMMARY"
