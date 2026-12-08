@@ -183,8 +183,8 @@ BEGIN
     SET relevance_positive_count = relevance_positive_count + CASE WHEN p_helpful THEN 1 ELSE 0 END,
         relevance_negative_count = relevance_negative_count + CASE WHEN p_helpful THEN 0 ELSE 1 END,
         landmark_relevance = LEAST(1.0, GREATEST(0.0,
-          (4.0 * landmark_relevance_baseline + relevance_positive_count + CASE WHEN p_helpful THEN 1 ELSE 0 END)
-          / (4.0 + relevance_positive_count + relevance_negative_count + 1)
+          (20.0 * landmark_relevance_baseline + relevance_positive_count + CASE WHEN p_helpful THEN 1 ELSE 0 END)
+          / (20.0 + relevance_positive_count + relevance_negative_count + 1)
         )),
         updated_at = NOW()
     WHERE osm_type = selected_type AND osm_id = selected_id;
