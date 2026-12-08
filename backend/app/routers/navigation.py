@@ -362,12 +362,13 @@ async def record_landmark_feedback(
     user: AuthenticatedUser = Depends(require_user),
 ):
     client = landmark_client(request)
+    parsed_landmark_ids = parse_landmark_ids(body.landmarkIds)
     try:
         result = await run_in_threadpool(
             lambda: client.rpc("record_landmark_feedback", {
                 "p_user_id": str(user.id),
                 "p_feedback_id": str(body.feedbackId),
-                "p_landmark_ids": parse_landmark_ids(body.landmarkIds),
+                "p_landmark_ids": parsed_landmark_ids,
                 "p_helpful": body.helpful,
             }).execute()
         )
@@ -390,6 +391,46 @@ async def record_landmark_feedback(
             database_message=db_message or None,
         )
         raise ApiError(400, "Landmark feedback could not be saved.") from exc
+
+    # Read back the persisted values after the RPC. This is best-effort so
+    # diagnostic logging cannot turn a successful feedback write into a 400.
+    try:
+        osm_types = sorted({item["osmType"] for item in parsed_landmark_ids})
+        osm_ids = sorted({item["osmId"] for item in parsed_landmark_ids})
+        rows_result = await run_in_threadpool(
+            lambda: client.table("landmarks")
+            .select(
+                "osm_type,osm_id,name,landmark_relevance_baseline,"
+                "landmark_relevance,relevance_familiar_count,"
+                "relevance_positive_count,relevance_negative_count,updated_at"
+            )
+            .in_("osm_type", osm_types)
+            .in_("osm_id", osm_ids)
+            .execute()
+        )
+        requested_pairs = {
+            (item["osmType"], item["osmId"]) for item in parsed_landmark_ids
+        }
+        updated_landmarks = [
+            row for row in (rows_result.data or [])
+            if (row.get("osm_type"), row.get("osm_id")) in requested_pairs
+        ]
+        api_log(
+            "landmark_preferences",
+            "feedback_landmarks_updated",
+            applied_count=applied,
+            helpful=body.helpful,
+            landmarks=updated_landmarks,
+        )
+    except Exception as exc:
+        api_error(
+            "landmark_preferences",
+            "feedback_landmark_readback_failed",
+            reason=type(exc).__name__,
+            database_code=str(getattr(exc, "code", None))[:40]
+            if getattr(exc, "code", None) is not None else None,
+        )
+
     return {"saved": True, "updatedLandmarks": applied}
 
 
