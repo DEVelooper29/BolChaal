@@ -39,7 +39,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   useEffect(() => {
     if (!open) return;
     speakRef.current(
-      'Let us set up your familiar landmarks. Tell me the names of three places you know nearby. You can type each name or tap its microphone and speak. You do not need to choose from a list. I will find the closest matching landmarks for you.',
+      'Enter three landmarks you recognize near you. We will use them to personalize your navigation.',
       language,
     );
   }, [open, language]);
@@ -169,7 +169,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         <div className="mb-5">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">One-time setup</p>
           <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold text-slate-900">Tell BolChaal three familiar places</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">Just tell us three nearby landmarks you recognize. Speak or type their names. BolChaal will automatically find the best matches; you do not need to choose from search results.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Enter 3 landmarks you recognize near you. We’ll use them to personalize your navigation.</p>
         </div>
         <div className="space-y-3">
           {names.map((name, index) => {
