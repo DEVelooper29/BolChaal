@@ -25,16 +25,28 @@ type Props = {
 const emptyNames = ['', '', ''];
 
 function splitLandmarkNames(transcript: string): string[] {
-  const cleaned = transcript.trim().replace(/^\s*(?:i know|nearby landmarks are|landmarks are)\s+/i, '');
+  const cleaned = transcript.trim().replace(/^\\s*(?:i know|nearby landmarks are|landmarks are)\\s+/i, '');
+  const ordinalWords = [
+    'first', 'second', 'third', '1st', '2nd', '3rd', 'number one', 'number two', 'number three',
+    'पहला', 'पहली', 'पहले', 'दूसरा', 'दूसरी', 'दूसरे', 'तीसरा', 'तीसरी', 'तीसरे',
+    'ಮೊದಲನೆಯದು', 'ಎರಡನೆಯದು', 'ಮೂರನೆಯದು',
+  ];
+  const ordinalPattern = ordinalWords.join('|');
+  const ordinalParts = cleaned
+    .split(new RegExp('\\\\s+(?=(?:' + ordinalPattern + ')(?:\\\\s|[:,-]|$))', 'iu'))
+    .map(part => part.replace(new RegExp('^\\\\s*(?:' + ordinalPattern + ')\\\\s*(?:(?:is|are)\\\\s+|[:,-]\\\\s*)?', 'iu'), '').trim())
+    .filter(Boolean);
+  if (ordinalParts.length === 3) return ordinalParts;
+
   const commaSeparated = cleaned.split(/[,;،؛]+/).map(name => name.trim()).filter(Boolean);
   if (commaSeparated.length > 1) {
     const last = commaSeparated.pop() || '';
-    const finalParts = last.split(/\s+(?:and|&|aur|और|तथा|ಮತ್ತು)\s+/i).map(name => name.trim()).filter(Boolean);
+    const finalParts = last.split(/\\s+(?:and|&|aur|और|तथा|ಮತ್ತು)\\s+/i).map(name => name.trim()).filter(Boolean);
     return [...commaSeparated, ...finalParts];
   }
 
   return cleaned
-    .split(/\s+(?:and|&|aur|और|ತಥಾ|ಮತ್ತು)\s+/i)
+    .split(/\\s+(?:and|&|aur|और|तथा|ಮತ್ತು)\\s+/i)
     .map(name => name.trim())
     .filter(Boolean);
 }
@@ -56,7 +68,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     setNames(emptyNames);
     setError('');
     speakRef.current(
-      'Tell me three nearby landmarks in one sentence. Separate the names with commas.',
+      'Say all three in one go: first [landmark], second [landmark], third [landmark].',
       language,
     );
   }, [open, language]);
@@ -201,7 +213,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-xl" aria-hidden="true">🎙️</span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">One voice recording. Three places.</p>
-              <p className="text-xs leading-5 text-teal-100">Example: “Hope Farm, ITPL, Brookefield.”</p>
+              <p className="text-xs leading-5 text-teal-100">Example: “First Hope Farm, second ITPL, third Brookefield.”</p>
             </div>
             <button
               type="button"
