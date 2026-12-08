@@ -19,18 +19,18 @@ test("uses local service defaults outside production", async () => {
   assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "http://127.0.0.1:8001/agent/:path*");
 });
 
-test("uses the active Render backend and agent in hosted production", async () => {
-  process.env.BACKEND_URL = "https://old-backend.onrender.com";
-  process.env.AGENT_URL = "https://old-agent.onrender.com";
+test("uses configured backend and agent URLs in hosted production", async () => {
+  process.env.BACKEND_URL = "https://configured-backend.example";
+  process.env.AGENT_URL = "https://configured-agent.example";
   delete process.env.BOLCHAAL_DOCKER;
   process.env.NODE_ENV = "production";
 
   const rewrites = await nextConfig.rewrites();
 
-  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://bolchaal-backend-zzvp.onrender.com/health");
-  assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "https://bolchaal-agent.onrender.com/health");
-  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://bolchaal-backend-zzvp.onrender.com/api/:path*");
-  assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "https://bolchaal-agent.onrender.com/agent/:path*");
+  assert.equal(rewrites.find(route => route.source === "/api/health").destination, "https://configured-backend.example/health");
+  assert.equal(rewrites.find(route => route.source === "/agent-health").destination, "https://configured-agent.example/health");
+  assert.equal(rewrites.find(route => route.source === "/api/:path*").destination, "https://configured-backend.example/api/:path*");
+  assert.equal(rewrites.find(route => route.source === "/agent/:path*").destination, "https://configured-agent.example/agent/:path*");
 });
 
 test("uses configured service URLs in Docker production mode", async () => {
