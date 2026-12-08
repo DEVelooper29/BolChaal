@@ -45,11 +45,6 @@ CREATE TABLE IF NOT EXISTS public.user_landmark_preferences (
     REFERENCES public.landmarks(osm_type, osm_id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS public.user_landmark_onboarding (
-  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
 -- Idempotency/audit ledger: replaying the same arrival feedback cannot inflate scores.
 CREATE TABLE IF NOT EXISTS public.landmark_feedback_events (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -73,25 +68,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS landmark_feedback_events_daily_unique
   ON public.landmark_feedback_events(user_id, osm_type, osm_id, feedback_day);
 
 ALTER TABLE public.user_landmark_preferences ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.user_landmark_onboarding ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.landmark_feedback_events ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS user_landmark_preferences_self ON public.user_landmark_preferences;
 CREATE POLICY user_landmark_preferences_self ON public.user_landmark_preferences
   FOR SELECT TO authenticated USING (auth.uid() = user_id);
 
-DROP POLICY IF EXISTS user_landmark_onboarding_self ON public.user_landmark_onboarding;
-CREATE POLICY user_landmark_onboarding_self ON public.user_landmark_onboarding
-  FOR SELECT TO authenticated USING (auth.uid() = user_id);
+REVOKE ALL ON public.user_landmark_preferences, public.landmark_feedback_events
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.user_landmark_preferences TO authenticated;
+GRANT ALL ON public.user_landmark_preferences, public.landmark_feedback_events
+  TO service_role;
 
-REVOKE ALL ON public.user_landmark_preferences, public.user_landmark_onboarding,
-  public.landmark_feedback_events FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.user_landmark_preferences, public.user_landmark_onboarding
-  TO authenticated;
-GRANT ALL ON public.user_landmark_preferences, public.user_landmark_onboarding,
-  public.landmark_feedback_events TO service_role;
-
-CREATE OR REPLACE FUNCTION public.complete_landmark_onboarding(
+CREATE OR REPLACE FUNCTION public.save_user_landmark_preferences(
   p_user_id UUID,
   p_landmark_ids JSONB
 )
@@ -148,9 +137,6 @@ BEGIN
     RAISE EXCEPTION 'Exactly three distinct landmarks must be selected';
   END IF;
 
-  INSERT INTO public.user_landmark_onboarding (user_id, completed_at)
-  VALUES (p_user_id, NOW())
-  ON CONFLICT (user_id) DO UPDATE SET completed_at = EXCLUDED.completed_at;
 END;
 $$;
 
@@ -227,11 +213,11 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.complete_landmark_onboarding(UUID, JSONB)
+REVOKE ALL ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.complete_landmark_onboarding(UUID, JSONB)
+GRANT EXECUTE ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   TO service_role;
