@@ -76,7 +76,7 @@ def fixture_backend():
 async def test_four_tools_and_geometry_end_to_end(tmp_path):
     backend, client, calls = fixture_backend()
     class IntegrationModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "show nearby options":
                 return Intent(action="discover", destination=previous_query or "bus stop")
             return await super().interpret(
