@@ -107,6 +107,14 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey, open]);
 
+  useEffect(() => {
+    if (!open) {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      setListeningIndex(null);
+    }
+  }, [open]);
+
   useEffect(() => () => {
     recognitionRef.current?.stop();
   }, []);
@@ -117,6 +125,11 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
   };
 
   const speak = (index: number) => {
+    if (listeningIndex === index) {
+      recognitionRef.current?.stop();
+      setListeningIndex(null);
+      return;
+    }
     recognitionRef.current?.stop();
     const speechWindow = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
@@ -141,12 +154,17 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
       if (transcript) changeQuery(index, transcript);
     };
     recognition.onerror = () => {
-      setListeningIndex(current => current === index ? null : current);
-      setError('Could not recognize that landmark. Please try again or type its name.');
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+        setListeningIndex(null);
+        setError('Could not recognize that landmark. Please try again or type its name.');
+      }
     };
     recognition.onend = () => {
-      setListeningIndex(current => current === index ? null : current);
-      if (recognitionRef.current === recognition) recognitionRef.current = null;
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+        setListeningIndex(null);
+      }
     };
     recognitionRef.current = recognition;
     setError('');
@@ -255,12 +273,16 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
                           <button
                             type="button"
                             disabled={alreadySelected}
-                            onClick={() => update(index, {
-                              selected: result,
-                              query: result.name,
-                              results: [],
-                              searched: false,
-                            })}
+                            onClick={() => {
+                              searchSequenceRef.current[index] += 1;
+                              update(index, {
+                                selected: result,
+                                query: result.name,
+                                results: [],
+                                loading: false,
+                                searched: false,
+                              });
+                            }}
                             className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-40"
                           >
                             <span>
