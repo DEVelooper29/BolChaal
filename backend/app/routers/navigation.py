@@ -323,7 +323,21 @@ async def complete_landmark_onboarding(
         if getattr(result, "error", None):
             raise ValueError("Onboarding could not be saved.")
     except Exception as exc:
-        api_error("landmark_preferences", "onboarding_save_failed", reason=type(exc).__name__)
+        # Supabase/PostgREST APIError exposes structured fields. Log only the
+        # database code and a short, single-line message for diagnosis; never
+        # include request payloads, credentials, or raw response bodies.
+        db_message = getattr(exc, "message", None) or str(exc)
+        if not isinstance(db_message, str):
+            db_message = str(db_message)
+        db_message = " ".join(db_message.split())[:240]
+        db_code = getattr(exc, "code", None)
+        api_error(
+            "landmark_preferences",
+            "onboarding_save_failed",
+            reason=type(exc).__name__,
+            database_code=str(db_code)[:40] if db_code is not None else None,
+            database_message=db_message or None,
+        )
         raise ApiError(400, "Your landmark names could not be saved. Please try again.") from exc
 
     if matched_ids:
