@@ -72,10 +72,17 @@ export default function LandmarkOnboarding({ open, language, request, onComplete
           const response = await requestRef.current(
             `/api/landmark-preferences/search?q=${encodeURIComponent(query)}`,
           );
+          const payload = await response.json().catch(() => null);
           if (!response.ok) {
-            throw new Error('Landmark search is unavailable. Please try again.');
+            const serverMessage =
+              (typeof payload?.error === 'string' && payload.error) ||
+              (typeof payload?.detail === 'string' && payload.detail) ||
+              (typeof payload?.message === 'string' && payload.message);
+            const message = response.status === 401
+              ? 'Your session has expired. Please sign in again.'
+              : serverMessage || `Landmark search failed (HTTP ${response.status}). Please try again.`;
+            throw new Error(message);
           }
-          const payload = await response.json();
           if (searchSequenceRef.current[index] !== sequence) return;
           update(index, {
             results: Array.isArray(payload.results) ? payload.results : [],
