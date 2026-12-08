@@ -50,9 +50,13 @@ AS $$
   WHERE osm_type = p_osm_type AND osm_id = p_osm_id;
 $$;
 
--- A successful submission always completes onboarding, even when none of the
--- supplied names matched a catalog landmark. Zero to three distinct IDs allowed.
-CREATE OR REPLACE FUNCTION public.complete_landmark_onboarding(
+-- Remove the legacy completion marker and RPC. Preference rows are the only
+-- persisted user-specific landmark data; no onboarding-completion state exists.
+DROP TABLE IF EXISTS public.user_landmark_onboarding;
+DROP FUNCTION IF EXISTS public.save_user_landmark_preferences(UUID, JSONB);
+
+-- Save zero to three matched IDs. An empty array is valid and creates no marker.
+CREATE OR REPLACE FUNCTION public.save_user_landmark_preferences(
   p_user_id UUID,
   p_landmark_ids JSONB
 )
@@ -148,13 +152,10 @@ BEGIN
     END IF;
   END LOOP;
 
-  INSERT INTO public.user_landmark_onboarding (user_id, completed_at)
-  VALUES (p_user_id, NOW())
-  ON CONFLICT (user_id) DO UPDATE SET completed_at = EXCLUDED.completed_at;
 END;
 $$;
 
--- Keep feedback and onboarding familiarity on one shared global relevance formula.
+-- Keep feedback and familiar-landmark signals on one shared global relevance formula.
 CREATE OR REPLACE FUNCTION public.record_landmark_feedback(
   p_user_id UUID,
   p_feedback_id UUID,
