@@ -85,11 +85,16 @@ function HomeContent() {
     let active = true;
     personalPreferencesRef.current = {};
     setLandmarkOnboardingRequired(false);
-    if (!session || !servicesReady) return () => { active = false; };
-    // Load after the app's existing health checks have warmed the services.
-    // Route enrichment receives this in-memory snapshot; it never queries per landmark.
+    if (!session) return () => { active = false; };
+
+    // Onboarding is an authenticated backend feature; it must not wait for the
+    // separate AI agent health check. A failed status request should also not
+    // silently hide onboarding from a first-time user.
     void request('/api/landmark-preferences').then(async response => {
-      if (!response.ok) return;
+      if (!response.ok) {
+        if (active) setLandmarkOnboardingRequired(true);
+        return;
+      }
       const payload = await response.json();
       if (active) {
         if (payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
@@ -98,10 +103,10 @@ function HomeContent() {
         setLandmarkOnboardingRequired(payload?.onboardingCompleted !== true);
       }
     }).catch(() => {
-      // Global ranking remains the fallback if preferences are unavailable.
+      if (active) setLandmarkOnboardingRequired(true);
     });
     return () => { active = false; };
-  }, [session?.user.id, request, servicesReady]);
+  }, [session?.user.id, request]);
   const startupMessage = servicesReady
     ? 'Navigation services are ready.'
     : backendReady
