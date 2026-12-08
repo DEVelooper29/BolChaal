@@ -503,3 +503,37 @@ def test_nearby_endpoint_passes_stored_scores_to_ranker(monkeypatch):
     results = response.json()["landmarks"]["node:1"]
     assert [r["id"] for r in results] == ["node:3", "node:2"]
     assert results[0]["relevance"] == .76
+
+
+def test_personal_preference_bonus_can_change_checkpoint_winner_without_changing_global_relevance():
+    familiar = physical_checkpoint("familiar", 0, "Familiar shop", "shop", .70)
+    globally_prominent = physical_checkpoint("global", 60, "Popular shop", "shop", .80)
+    original_relevance = [familiar["relevance"], globally_prominent["relevance"]]
+    diagnostics = []
+
+    selected = cluster_route_landmarks(
+        [familiar, globally_prominent], 120,
+        personal_bonuses={"familiar": .15},
+        diagnostics=diagnostics,
+    )
+
+    assert [row["id"] for row in selected] == ["familiar"]
+    assert [familiar["relevance"], globally_prominent["relevance"]] == original_relevance
+    by_id = {row["id"]: row for row in diagnostics}
+    assert by_id["familiar"]["personalPreferenceBonus"] == pytest.approx(.15)
+    assert by_id["global"]["personalPreferenceBonus"] == 0
+
+
+def test_personal_preference_bonus_is_bounded():
+    row = physical_checkpoint("familiar", 0, "Familiar shop", "shop", .70)
+    diagnostics = []
+    cluster_route_landmarks(
+        [row], 120, personal_bonuses={"familiar": .9}, diagnostics=diagnostics,
+    )
+    assert diagnostics[0]["personalPreferenceBonus"] == pytest.approx(.20)
+
+    diagnostics = []
+    cluster_route_landmarks(
+        [row], 120, personal_bonuses={"familiar": -.9}, diagnostics=diagnostics,
+    )
+    assert diagnostics[0]["personalPreferenceBonus"] == pytest.approx(-.15)

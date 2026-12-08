@@ -284,6 +284,7 @@ def cluster_route_landmarks(
     corridor_meters: float = 100.0, turn_tolerance_meters: float = 20.0,
     maneuver_distances: dict[str, float] | None = None,
     signal_junctions: dict[str, int] | None = None,
+    personal_bonuses: dict[str, float] | None = None,
     diagnostics: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Consolidate physical duplicates and rank one checkpoint per bounded cluster.
@@ -330,8 +331,13 @@ def cluster_route_landmarks(
         and _identity_names(item, _landmark_category(item)) else 0.0
         for item in ordered
     }
+    personal_adjustments = {
+        str(item["id"]): max(-0.15, min(0.20, float((personal_bonuses or {}).get(str(item["id"]), 0.0))))
+        for item in ordered
+    }
     ranking_scores = {
-        item_id: min(1.0, score + bonuses[item_id]) for item_id, score in base_scores.items()
+        item_id: max(0.0, min(1.0, score + bonuses[item_id] + personal_adjustments[item_id]))
+        for item_id, score in base_scores.items()
     }
 
     def checkpoint_key(item: dict[str, Any], factor: float = 1.0) -> tuple[object, ...]:
@@ -400,6 +406,7 @@ def cluster_route_landmarks(
                 "weightedComponents": components_by_id[item_id],
                 "baseRankingScore": base_scores[item_id],
                 "fixedLandmarkBonus": bonuses[item_id],
+                "personalPreferenceBonus": personal_adjustments[item_id],
                 "rankingScore": ranking_scores[item_id],
                 "signalJunctionId": (signal_junctions or {}).get(item_id),
                 "clusterWinnerId": None,

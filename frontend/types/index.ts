@@ -89,6 +89,7 @@ export type AgentTurn = AgentEvent & {
   language: string;
   autoDetectLanguage?: boolean;
   coordinates?: Coordinates;
+  personalPreferences?: Record<string, number>;
 };
 
 export type AgentResponse = {

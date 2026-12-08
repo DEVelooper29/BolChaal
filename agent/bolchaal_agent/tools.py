@@ -79,8 +79,11 @@ class NavigationTools:
             **({"travelMode": travel_mode} if travel_mode else {}),
         })
 
-    async def get_route_landmarks(self, route: Route):
-        return await self.request(Enrichment, "POST", "/api/routes/landmarks", json=route.model_dump())
+    async def get_route_landmarks(self, route: Route, personal_preferences=None):
+        return await self.request(
+            Enrichment, "POST", "/api/routes/landmarks",
+            json=route.model_dump() | {"personalPreferences": personal_preferences or {}},
+        )
 
     async def navigation_progress(self, route: dict, current: dict, *, accuracy=None, speed=None,
                                   update_interval_seconds=None,
