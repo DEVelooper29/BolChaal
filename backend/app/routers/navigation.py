@@ -264,21 +264,57 @@ async def get_landmark_preferences(
 
 
 async def refresh_onboarding_landmark_relevance(client, landmark_ids: list[str]) -> None:
-    """Refresh global relevance after the onboarding response has been sent."""
+    """Refresh global relevance and log the persisted landmark values."""
     for landmark_id in landmark_ids:
         osm_type, _, raw_osm_id = landmark_id.partition(":")
+        osm_id = int(raw_osm_id)
         try:
-            await run_in_threadpool(
+            refresh_result = await run_in_threadpool(
                 lambda: client.rpc("refresh_landmark_global_relevance", {
                     "p_osm_type": osm_type,
-                    "p_osm_id": int(raw_osm_id),
+                    "p_osm_id": osm_id,
                 }).execute()
             )
+            if getattr(refresh_result, "error", None):
+                raise ValueError("Landmark relevance refresh failed.")
+
+            # Read the persisted row after the refresh RPC so the log contains
+            # the final score, not the pre-refresh value.
+            landmark_result = await run_in_threadpool(
+                lambda: client.table("landmarks")
+                .select(
+                    "osm_type,osm_id,name,landmark_relevance_baseline,"
+                    "landmark_relevance,relevance_familiar_count,"
+                    "relevance_positive_count,relevance_negative_count,updated_at"
+                )
+                .eq("osm_type", osm_type)
+                .eq("osm_id", osm_id)
+                .limit(1)
+                .execute()
+            )
+            rows = landmark_result.data or []
+            if rows:
+                api_log(
+                    "landmark_preferences",
+                    "onboarding_landmark_relevance_updated",
+                    landmark=rows[0],
+                )
+            else:
+                api_error(
+                    "landmark_preferences",
+                    "onboarding_landmark_readback_empty",
+                    osm_type=osm_type,
+                    osm_id=osm_id,
+                )
         except Exception as exc:
             api_error(
                 "landmark_preferences",
                 "async_relevance_refresh_failed",
+                osm_type=osm_type,
+                osm_id=osm_id,
                 error_type=type(exc).__name__,
+                database_code=str(getattr(exc, "code", None))[:40]
+                if getattr(exc, "code", None) is not None else None,
             )
 
 
