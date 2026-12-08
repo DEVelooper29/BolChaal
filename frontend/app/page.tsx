@@ -66,6 +66,7 @@ function HomeContent() {
   const { session, setShowLogin, signOut, showLogin, request } = useAuth();
   const personalPreferencesRef = useRef<Record<string, number>>({});
   const [landmarkOnboardingRequired, setLandmarkOnboardingRequired] = useState(false);
+  const [landmarkOnboardingChecked, setLandmarkOnboardingChecked] = useState(false);
   const [landmarkFeedback, setLandmarkFeedback] = useState<{ feedbackId: string; landmarkIds: string[] } | null>(null);
   const [landmarkFeedbackSaving, setLandmarkFeedbackSaving] = useState(false);
   const [landmarkFeedbackError, setLandmarkFeedbackError] = useState('');
@@ -85,14 +86,18 @@ function HomeContent() {
     let active = true;
     personalPreferencesRef.current = {};
     setLandmarkOnboardingRequired(false);
+    setLandmarkOnboardingChecked(!session);
     if (!session) return () => { active = false; };
+    setLandmarkOnboardingChecked(false);
 
-    // Onboarding is an authenticated backend feature; it must not wait for the
-    // separate AI agent health check. A failed status request should also not
-    // silently hide onboarding from a first-time user.
+    // Resolve landmark setup before allowing the first-visit guide to start.
+    // Otherwise both dialogs can appear together while this request is pending.
     void request('/api/landmark-preferences').then(async response => {
       if (!response.ok) {
-        if (active) setLandmarkOnboardingRequired(true);
+        if (active) {
+          setLandmarkOnboardingRequired(true);
+          setLandmarkOnboardingChecked(true);
+        }
         return;
       }
       const payload = await response.json();
@@ -105,9 +110,13 @@ function HomeContent() {
         setLandmarkOnboardingRequired(
           !Array.isArray(payload?.familiarLandmarkIds) || payload.familiarLandmarkIds.length === 0
         );
+        setLandmarkOnboardingChecked(true);
       }
     }).catch(() => {
-      if (active) setLandmarkOnboardingRequired(true);
+      if (active) {
+        setLandmarkOnboardingRequired(true);
+        setLandmarkOnboardingChecked(true);
+      }
     });
     return () => { active = false; };
   }, [session?.user.id, request]);
@@ -1133,7 +1142,7 @@ function HomeContent() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour suspended={showLogin} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour suspended={showLogin || (Boolean(session) && (!landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   <LandmarkOnboarding
     open={landmarkOnboardingRequired && Boolean(session)}
     language={currentLanguage}
