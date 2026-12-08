@@ -5,7 +5,7 @@ from time import perf_counter
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -262,27 +262,83 @@ async def get_landmark_preferences(
     }
 
 
+async def refresh_onboarding_landmark_relevance(client, landmark_ids: list[str]) -> None:
+    """Refresh global relevance after the onboarding response has been sent."""
+    for landmark_id in landmark_ids:
+        osm_type, _, raw_osm_id = landmark_id.partition(":")
+        try:
+            await run_in_threadpool(
+                lambda: client.rpc("refresh_landmark_global_relevance", {
+                    "p_osm_type": osm_type,
+                    "p_osm_id": int(raw_osm_id),
+                }).execute()
+            )
+        except Exception as exc:
+            api_error(
+                "landmark_preferences",
+                "async_relevance_refresh_failed",
+                error_type=type(exc).__name__,
+            )
+
+
 @router.post("/landmark-preferences/onboarding")
 async def complete_landmark_onboarding(
     request: Request,
     body: LandmarkOnboardingRequest,
+    background_tasks: BackgroundTasks,
     user: AuthenticatedUser = Depends(require_user),
 ):
     client = landmark_client(request)
+    names = [name.strip() for name in body.landmarkNames]
+    settings = request.app.state.settings
+
+    # Resolve all three names through the same ranked destination search used
+    # by navigation. A missing match is intentionally ignored; when several
+    # candidates exist, the first result is the highest-ranked candidate.
+    searches = await asyncio.gather(*(
+        search_destinations(
+            normalize_destination_query(name),
+            landmark_supabase=client,
+            settings=settings,
+            embedding_http=getattr(request.app.state, "embedding_http", None),
+        )
+        for name in names
+    ))
+    matched_ids: list[str] = []
+    for result in searches:
+        if not result.results:
+            continue
+        candidate_id = result.results[0].id
+        if candidate_id not in matched_ids:
+            matched_ids.append(candidate_id)
+
     try:
         result = await run_in_threadpool(
             lambda: client.rpc("complete_landmark_onboarding", {
                 "p_user_id": str(user.id),
-                "p_landmark_ids": parse_landmark_ids(body.landmarkIds),
+                "p_landmark_ids": parse_landmark_ids(matched_ids),
             }).execute()
         )
         if getattr(result, "error", None):
             raise ValueError("Onboarding could not be saved.")
     except Exception as exc:
         api_error("landmark_preferences", "onboarding_save_failed", reason=type(exc).__name__)
-        raise ApiError(400, "Please choose three valid landmarks and try again.") from exc
-    return {"completed": True, "selectedCount": 3}
+        raise ApiError(400, "Your landmark names could not be saved. Please try again.") from exc
 
+    if matched_ids:
+        background_tasks.add_task(refresh_onboarding_landmark_relevance, client, matched_ids)
+
+    api_log(
+        "landmark_preferences",
+        "onboarding_completed",
+        provided_count=3,
+        matched_count=len(matched_ids),
+    )
+    return {
+        "completed": True,
+        "matchedCount": len(matched_ids),
+        "landmarkIds": matched_ids,
+    }
 
 @router.post("/navigation/landmark-feedback")
 async def record_landmark_feedback(
@@ -402,19 +458,15 @@ class EnrichmentRequest(BaseModel):
 
 
 class LandmarkOnboardingRequest(BaseModel):
-    landmarkIds: list[str] = Field(min_length=3, max_length=3)
+    landmarkNames: list[str] = Field(min_length=3, max_length=3)
 
-    @field_validator("landmarkIds")
+    @field_validator("landmarkNames")
     @classmethod
-    def validate_landmark_ids(cls, value: list[str]) -> list[str]:
-        if len(set(value)) != 3:
-            raise ValueError("Choose three distinct landmarks.")
-        for item in value:
-            kind, separator, number = item.partition(":")
-            if not separator or kind not in {"node", "way", "relation"} or not number.isascii() or not number.isdigit():
-                raise ValueError("Invalid landmark ID.")
-        return value
-
+    def validate_landmark_names(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if any(not item or len(item) > 100 for item in cleaned):
+            raise ValueError("Provide three landmark names of up to 100 characters each.")
+        return cleaned
 
 class LandmarkFeedbackRequest(BaseModel):
     feedbackId: UUID
