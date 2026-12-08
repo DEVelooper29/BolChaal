@@ -56,7 +56,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     };
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      const message = 'Voice feedback is not supported in this browser. Please use the answer buttons.';
+      const message = 'Voice feedback is not supported in this browser. Please use the answer buttons below.';
       setVoiceError(message);
       speakRef.current(message, language);
       return;
@@ -85,7 +85,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     recognition.onerror = () => {
       if (recognitionRef.current === recognition) {
         setListening(false);
-        const message = 'I could not hear your answer. Tap the microphone and try again.';
+        const message = 'I could not hear your answer. Please use the answer buttons below.';
         setVoiceError(message);
         speakRef.current(message, language);
       }
@@ -102,7 +102,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     } catch {
       recognitionRef.current = null;
       setListening(false);
-      const message = 'Microphone could not start. Tap again or use an answer button.';
+      const message = 'Microphone could not start. Please use the answer buttons below.';
       setVoiceError(message);
       speakRef.current(message, language);
     }
@@ -119,7 +119,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
     resolvedRef.current = false;
     setVoiceError('');
     speakRef.current(
-      'Your journey is complete. Were the landmarks I mentioned along the way helpful? Say yes, no, or skip. You can also tap the microphone to answer.',
+      'Your journey is complete. Were the landmarks I mentioned along the way helpful? Say yes, no, or skip. I will listen automatically.',
       language,
     );
     // Try hands-free listening first. If the browser requires a user gesture,
@@ -153,7 +153,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
           ) : saving ? (
             <span className="text-teal-800">Saving your feedback…</span>
           ) : (
-            <span className="text-slate-500">{voiceError || 'Tap the microphone to answer by voice.'}</span>
+            <span className="text-slate-500">{voiceError || 'Voice listening starts automatically.'}</span>
           )}
         </div>
         {error && <p role="alert" className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -161,10 +161,7 @@ export default function LandmarkFeedback({ open, language, saving, error, speak,
           <button type="button" disabled={saving} onClick={() => { resolvedRef.current = true; onAnswer(true); }} className="rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Yes, helpful</button>
           <button type="button" disabled={saving} onClick={() => { resolvedRef.current = true; onAnswer(false); }} className="rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-800 disabled:opacity-50">Not helpful</button>
         </div>
-        <div className="mt-3 flex items-center gap-2">
-          <button type="button" disabled={saving || listening} onClick={startListening} className="flex-1 rounded-xl border border-teal-300 bg-teal-50 px-4 py-3 font-semibold text-teal-800 disabled:opacity-50">
-            {listening ? 'Listening…' : '🎙️ Answer by voice'}
-          </button>
+        <div className="mt-3 flex justify-end">
           <button type="button" disabled={saving} onClick={() => { resolvedRef.current = true; onAnswer(null); }} className="rounded-xl px-3 py-3 text-sm text-slate-500 disabled:opacity-50">Skip</button>
         </div>
       </section>
