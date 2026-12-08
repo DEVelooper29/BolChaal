@@ -242,12 +242,10 @@ async def get_landmark_preferences(
     user: AuthenticatedUser = Depends(require_user),
 ):
     client = landmark_client(request)
-    preferences, onboarding = await asyncio.gather(
-        rows(lambda: client.table("user_landmark_preferences")
-             .select("osm_type,osm_id,onboarding_familiar,helpful_count,unhelpful_count")
-             .eq("user_id", str(user.id))),
-        rows(lambda: client.table("user_landmark_onboarding")
-             .select("completed_at").eq("user_id", str(user.id))),
+    preferences = await rows(
+        lambda: client.table("user_landmark_preferences")
+        .select("osm_type,osm_id,onboarding_familiar,helpful_count,unhelpful_count")
+        .eq("user_id", str(user.id))
     )
     scores = {}
     for row in preferences:
@@ -257,7 +255,6 @@ async def get_landmark_preferences(
         )
         scores[f"{row['osm_type']}:{row['osm_id']}"] = max(-0.15, min(0.20, familiarity + navigation))
     return {
-        "onboardingCompleted": bool(onboarding),
         "personalPreferences": scores,
     }
 
@@ -314,7 +311,7 @@ async def complete_landmark_onboarding(
 
     try:
         result = await run_in_threadpool(
-            lambda: client.rpc("complete_landmark_onboarding", {
+            lambda: client.rpc("save_user_landmark_preferences", {
                 "p_user_id": str(user.id),
                 "p_landmark_ids": parse_landmark_ids(matched_ids),
             }).execute()
