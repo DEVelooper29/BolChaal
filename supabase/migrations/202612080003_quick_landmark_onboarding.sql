@@ -53,7 +53,7 @@ $$;
 -- Remove the legacy completion marker and RPC. Preference rows are the only
 -- persisted user-specific landmark data; no onboarding-completion state exists.
 DROP TABLE IF EXISTS public.user_landmark_onboarding;
-DROP FUNCTION IF EXISTS public.save_user_landmark_preferences(UUID, JSONB);
+DROP FUNCTION IF EXISTS public.complete_landmark_onboarding(UUID, JSONB);
 
 -- Save zero to three matched IDs. An empty array is valid and creates no marker.
 CREATE OR REPLACE FUNCTION public.save_user_landmark_preferences(
