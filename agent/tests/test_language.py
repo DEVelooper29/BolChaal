@@ -19,7 +19,7 @@ async def test_provider_accepts_null_slots_and_falls_back(primary_succeeds):
             return httpx.Response(503)
         return httpx.Response(200, json={"message": {"content": "<think>reasoning</think>" + data}})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply), base_url="https://backend.example") as http:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
         model = LanguageModel(http, Settings(groq_api_key="test", ollama_base_url="http://ollama.test"))
         intent = await model.interpret("Market", [], None, "English")
     assert intent.destination == "Market" and intent.locality == ""
@@ -50,10 +50,11 @@ async def test_backend_credential_error_is_preserved():
     def reply(request):
         return httpx.Response(503, json={'error': 'API credentials for SUPABASE_SECRET_KEY are missing. Please fix this key and try again.'})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply), base_url="https://backend.example") as http:
         tools = NavigationTools(http)
         with pytest.raises(ToolError) as error:
             await tools.search_destination('mall', '')
+    assert error.value.credential_message is not None
     assert 'SUPABASE_SECRET_KEY' in error.value.credential_message
 
 
