@@ -13,7 +13,7 @@ const AUTO_OPTION = {
 
 // Keep the MVP language picker intentionally small even when the backend
 // catalogue contains additional planned or newly enabled languages.
-const MVP_LANGUAGE_CODES = new Set(['en', 'hi', 'kn', 'gu']);
+const MVP_LANGUAGE_CODES = new Set(['en', 'hi', 'kn']);
 
 export default function LanguageMenu({
   value,

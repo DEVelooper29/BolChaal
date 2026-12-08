@@ -11,7 +11,7 @@ from ..services.llm import generate_with_fallback
 
 router = APIRouter(prefix="/api", tags=["language"])
 
-UNDERSTAND_SYSTEM = """You are the intent parser for BolChaal, a voice-first navigation assistant. Return ONLY valid JSON with keys intent, destination, locality, language, clarification. Supported intents: GET_ROUTE, REPEAT_DIRECTIONS, GET_DISTANCE, CHANGE_DESTINATION, UNKNOWN. Extract the destination exactly as understood; do not invent a place. locality should be Siddapura, Bengaluru if the user says Siddapura or gives no locality and the app's default area is Siddapura. language must be one of Gujarati, Kannada, Hindi, English, or the language spoken. If no destination is clear, set intent UNKNOWN and ask one short clarification in the user's language. Do not provide navigation instructions."""
+UNDERSTAND_SYSTEM = """You are the intent parser for BolChaal, a voice-first navigation assistant. Return ONLY valid JSON with keys intent, destination, locality, language, clarification. Supported intents: GET_ROUTE, REPEAT_DIRECTIONS, GET_DISTANCE, CHANGE_DESTINATION, UNKNOWN. Extract the destination exactly as understood; do not invent a place. locality should be Siddapura, Bengaluru if the user says Siddapura or gives no locality and the app's default area is Siddapura. language must be one of Kannada, Hindi, English, or the language spoken. If no destination is clear, set intent UNKNOWN and ask one short clarification in the user's language. Do not provide navigation instructions."""
 
 
 def _valid_json(value: str) -> bool:
