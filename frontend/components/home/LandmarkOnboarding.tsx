@@ -27,10 +27,14 @@ const emptyNames = ['', '', ''];
 function splitLandmarkNames(transcript: string): string[] {
   const cleaned = transcript.trim().replace(/^\s*(?:i know|nearby landmarks are|landmarks are)\s+/i, '');
   const commaSeparated = cleaned.split(/[,;،؛]+/).map(name => name.trim()).filter(Boolean);
-  if (commaSeparated.length > 1) return commaSeparated;
+  if (commaSeparated.length > 1) {
+    const last = commaSeparated.pop() || '';
+    const finalParts = last.split(/\s+(?:and|&|aur|और|तथा|ಮತ್ತು)\s+/i).map(name => name.trim()).filter(Boolean);
+    return [...commaSeparated, ...finalParts];
+  }
 
   return cleaned
-    .split(/\s+(?:and|&|aur|और|तथा|ಮತ್ತು)\s+/i)
+    .split(/\s+(?:and|&|aur|और|ತಥಾ|ಮತ್ತು)\s+/i)
     .map(name => name.trim())
     .filter(Boolean);
 }
