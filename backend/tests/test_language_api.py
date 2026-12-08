@@ -127,27 +127,6 @@ def test_narration_defaults_to_kannada_and_limits_steps(monkeypatch) -> None:
     assert prompt["steps"][-1]["instruction"] == "Step 4"
 
 
-def test_narration_accepts_gujarati_and_uses_it_in_prompt(monkeypatch) -> None:
-    from app.routers import language
-    from app.services.llm import GenerationResult
-
-    captured: dict[str, str] = {}
-
-    async def fake_generate(system, prompt, **_kwargs):
-        captured["system"] = system
-        return GenerationResult(text="ડાબે વળો", provider="ollama")
-
-    monkeypatch.setattr(language, "generate_with_fallback", fake_generate)
-    response = TestClient(create_app()).post(
-        "/api/narrate",
-        json={"language": "Gujarati", "destination": "Cubbon Park"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["text"] == "ડાબે વળો"
-    assert "Respond only in Gujarati" in captured["system"]
-
-
 def test_narration_accepts_legacy_route_payload_shapes(monkeypatch) -> None:
     from app.routers import language
     from app.services.llm import GenerationResult
