@@ -182,7 +182,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     speakRef.current(`Selected ${result.name}. ${index < 2 ? `Now tell me your landmark number ${index + 2}.` : 'You have selected all three landmarks. Press save and continue.'}`, language);
   };
 
-  const speak = (index: number, mode: 'query' | 'choose' = 'query') => {
+  const startVoiceInput = (index: number, mode: 'query' | 'choose' = 'query') => {
     if (listeningIndex === index) {
       recognitionRef.current?.stop();
       setListeningIndex(null);
@@ -317,7 +317,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
                   />
                   <button
                     type="button"
-                    onClick={() => speak(index)}
+                    onClick={() => startVoiceInput(index)}
                     disabled={saving}
                     className={`relative rounded-xl border px-3 text-slate-700 transition-colors disabled:opacity-50 ${isListening ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-300 hover:bg-slate-50'}`}
                     aria-label={isListening ? `Stop listening for landmark ${index + 1}` : `Speak landmark ${index + 1}`}
@@ -346,7 +346,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
                 {slot.results.length > 0 && (
                   <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
                     <li className="border-b border-slate-100 px-3 py-2 text-xs font-medium text-teal-800" key="voice-choice">
-                      <button type="button" onClick={() => speak(index, 'choose')} disabled={saving} className="rounded-lg border border-teal-300 bg-teal-50 px-3 py-2">
+                      <button type="button" onClick={() => startVoiceInput(index, 'choose')} disabled={saving} className="rounded-lg border border-teal-300 bg-teal-50 px-3 py-2">
                         Choose by voice
                       </button>
                       <span className="ml-2">Say the option number or place name.</span>
