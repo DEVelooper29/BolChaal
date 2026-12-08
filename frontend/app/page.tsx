@@ -1142,8 +1142,10 @@ function HomeContent() {
     error={landmarkFeedbackError}
     speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
     onAnswer={answer => {
-      if (answer === null) setLandmarkFeedback(null);
-      else void submitLandmarkFeedback(answer);
+      if (answer === null) {
+        speak('Skipping landmark feedback. Thank you for completing your journey.', currentLanguage);
+        setLandmarkFeedback(null);
+      } else void submitLandmarkFeedback(answer);
     }}
   />
   </div>;
