@@ -44,7 +44,9 @@ function spokenMatch(transcript: string, results: Match[]): Match | null {
     '1': 0, '2': 1, '3': 2, 'पहला': 0, 'एक': 0, 'दूसरा': 1, 'दो': 1,
     'तीसरा': 2, 'तीन': 2, 'ಒಂದು': 0, 'ಎರಡು': 1, 'ಮೂರು': 2,
   };
-  const normalizedChoice = phrase.replace(/^(?:option|number)\s+/, '');
+  const normalizedChoice = phrase
+    .replace(/^(?:please\s+)?(?:choose|select|pick)\s+/, '')
+    .replace(/^(?:option|number)\s+/, '');
   const number = numbers[normalizedChoice];
   if (number !== undefined && results[number]) return results[number];
   return results.find(item => {
@@ -119,7 +121,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
           const results: Match[] = Array.isArray(payload?.results) ? payload.results : [];
           update(index, { results, searched: true });
           if (results.length) {
-            const options = results.slice(0, 3).map((item, i) => `Option ${i + 1}: ${item.name}.`).join(' ');
+            const options = results.slice(0, 3).map((item, i) => `Option ${i + 1}: ${item.name}${item.category ? `, category ${item.category}` : ''}.`).join(' ');
             speakRef.current(`I found ${results.length} matching places. ${options} Say one, two, or three, or say the place name, to choose.`, language);
           } else {
             speakRef.current(`I could not find ${query}. Please try another name.`, language);
