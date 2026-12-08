@@ -50,9 +50,13 @@ AS $$
   WHERE osm_type = p_osm_type AND osm_id = p_osm_id;
 $$;
 
--- A successful submission always completes onboarding, even when none of the
--- supplied names matched a catalog landmark. Zero to three distinct IDs allowed.
-CREATE OR REPLACE FUNCTION public.complete_landmark_onboarding(
+-- Remove the legacy completion marker and RPC. Preference rows are the only
+-- persisted user-specific landmark data; no onboarding-completion state exists.
+DROP TABLE IF EXISTS public.user_landmark_onboarding;
+DROP FUNCTION IF EXISTS public.complete_landmark_onboarding(UUID, JSONB);
+
+-- Save zero to three matched IDs. An empty array is valid and creates no marker.
+CREATE OR REPLACE FUNCTION public.save_user_landmark_preferences(
   p_user_id UUID,
   p_landmark_ids JSONB
 )
@@ -148,13 +152,10 @@ BEGIN
     END IF;
   END LOOP;
 
-  INSERT INTO public.user_landmark_onboarding (user_id, completed_at)
-  VALUES (p_user_id, NOW())
-  ON CONFLICT (user_id) DO UPDATE SET completed_at = EXCLUDED.completed_at;
 END;
 $$;
 
--- Keep feedback and onboarding familiarity on one shared global relevance formula.
+-- Keep feedback and familiar-landmark signals on one shared global relevance formula.
 CREATE OR REPLACE FUNCTION public.record_landmark_feedback(
   p_user_id UUID,
   p_feedback_id UUID,
@@ -226,14 +227,14 @@ $$;
 
 REVOKE ALL ON FUNCTION public.refresh_landmark_global_relevance(TEXT, BIGINT)
   FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.complete_landmark_onboarding(UUID, JSONB)
+REVOKE ALL ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.refresh_landmark_global_relevance(TEXT, BIGINT)
   TO service_role;
-GRANT EXECUTE ON FUNCTION public.complete_landmark_onboarding(UUID, JSONB)
+GRANT EXECUTE ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   TO service_role;
