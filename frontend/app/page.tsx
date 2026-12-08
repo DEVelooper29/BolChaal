@@ -1134,6 +1134,7 @@ function HomeContent() {
         <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(true)} className="rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Yes, helpful</button>
         <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(false)} className="rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-800 disabled:opacity-50">Not helpful</button>
       </div>
+      <button type="button" disabled={landmarkFeedbackSaving} onClick={() => setLandmarkFeedback(null)} className="mt-3 w-full py-2 text-sm text-slate-500 disabled:opacity-50">Skip</button>
     </section>
   </div>}
   </div>;
