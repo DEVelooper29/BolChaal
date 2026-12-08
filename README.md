@@ -162,9 +162,9 @@ BolChaal distinguishes **destination identity** (which place the user means), **
 
 For non-exact lexical matches, each normalized query token is compared with its best matching candidate token using Python's SequenceMatcher ratio. Let $T$ be the mean of these best token similarities, $Q$ the whole-phrase similarity and $C$ the fraction of query tokens whose best similarity is at least 0.72.
 
-$
+```math
 L=0.75T+0.15Q+0.10C
-$
+```
 
 | Value | Design rationale |
 | :--- | :--- |
@@ -176,15 +176,15 @@ $
 
 Optional Qwen embeddings provide cosine similarity:
 
-$
+```math
 E=\frac{\mathbf q\cdot\mathbf v}{\lVert\mathbf q\rVert_2\lVert\mathbf v\rVert_2}
-$
+```
 
 The hybrid ranker combines available signals using a normalized weighted average:
 
-$
+```math
 S_{\mathrm{hybrid}}=\frac{\sum_{i\in A}w_i x_i}{\sum_{i\in A}w_i}
-$
+```
 
 | Signal | Nominal weight | Design rationale |
 | :--- | ---: | :--- |
@@ -203,27 +203,33 @@ Sources: [lexical matching](backend/app/services/destinations.py), [hybrid ranke
 
 For two coordinates, the Haversine formula approximates great-circle distance:
 
-$
+```math
 a=\sin^2\left(\frac{\Delta\phi}{2}\right)+\cos\phi_1\cos\phi_2\sin^2\left(\frac{\Delta\lambda}{2}\right)
-$
+```
 
-$
+```math
 d=2r\arcsin(\sqrt a)
-$
+```
 
 Here angles are in radians and $r$ is approximately 6,371 km, the mean Earth radius. For short route segments, BolChaal uses a local planar approximation: 111,320 m per degree of latitude, scaled by the cosine of local latitude for longitude. These are geographic approximations, not learned ranking weights.
 
 For a landmark vector $\mathbf p$ relative to a segment start and segment vector $\mathbf v$:
 
-$
-t_{\mathrm{raw}}=\frac{\mathbf p\cdot\mathbf v}{\mathbf v\cdot\mathbf v},\quad
-t=\operatorname{clip}(t_{\mathrm{raw}},0,1)
-$
+```math
+t_{\mathrm{raw}}=\frac{\mathbf p\cdot\mathbf v}{\mathbf v\cdot\mathbf v}
+```
 
-$
-d_{\perp}=\lVert\mathbf p-t\mathbf v\rVert_2,\quad
+```math
+t=\operatorname{clip}(t_{\mathrm{raw}},0,1)
+```
+
+```math
+d_{\perp}=\lVert\mathbf p-t\mathbf v\rVert_2
+```
+
+```math
 s=s_{\mathrm{start}}+t\ell
-$
+```
 
 The clamped fraction gives the nearest point on the finite segment; the raw fraction indicates whether the perpendicular foot falls outside the segment. Here $\ell$ is segment length and $s$ is distance along the route. Zero-length segments have no valid perpendicular fraction. This distinction helps reject misleading projections and order checkpoints by travel progress, rather than straight-line distance from the user.
 
@@ -243,9 +249,9 @@ Source: [route geometry](backend/app/services/routing.py), [eligibility implemen
 
 An initial category-based prominence score is assigned when no existing score is available:
 
-$
+```math
 R_0=0.80c
-$
+```
 
 | Category examples | Raw prior $c$ | Initial relevance $R_0$ |
 | :--- | ---: | ---: |
@@ -264,9 +270,9 @@ The ordering favors durable, distinctive and commonly referenced public infrastr
 
 Community feedback updates the preserved baseline using a prior-weighted mean:
 
-$
+```math
 R=\frac{20R_0+H_g+0.10F_g}{20+H_g+U_g+0.10F_g}
-$
+```
 
 $H_g$ and $U_g$ are global helpful and unhelpful feedback counts; $F_g$ counts users who selected the landmark during onboarding. The score is bounded to [0, 1].
 
@@ -282,17 +288,17 @@ Sources: [category baseline migration](supabase/migrations/202612060003_relevanc
 
 For a distance $d$ and configured radius $r$ (in metres), linear proximity is:
 
-$
+```math
 p(d,r)=\max\left(0,1-\frac{\max(0,d)}{\max(1,r)}\right)
-$
+```
 
 This is interpretable: for normal configured radii, a landmark on the reference point scores 1, halfway to the limit scores 0.5, and at or beyond it scores 0. The 1 m denominator floor prevents division by zero and excessively small scales.
 
 Let $D=p(d_{\perp},r_{\mathrm{category}})$ and let $M=p(d_{\mathrm{turn}},r_{\mathrm{turn}})$ for a valid associated maneuver (otherwise zero).
 
-$
+```math
 S_{\mathrm{base}}=0.65R+0.20D+0.15M
-$
+```
 
 | Weight | Why this balance? |
 | :--- | :--- |
@@ -306,13 +312,13 @@ The three weights total 1, providing a transparent base score in [0, 1]. A meani
 
 For each user–landmark pair, $F\in\{0,1\}$ indicates onboarding familiarity and $H,U$ are personal helpful/unhelpful counts:
 
-$
+```math
 P=\operatorname{clip}\bigl(0.15F+0.08(H-U),-0.15,0.20\bigr)
-$
+```
 
-$
+```math
 S_{\mathrm{rank}}=\operatorname{clip}(S_{\mathrm{base}}+B+P,0,1)
-$
+```
 
 | Parameter | Design rationale and trade-off |
 | :--- | :--- |
@@ -332,10 +338,10 @@ Sources: [ranking implementation](backend/app/services/landmarks.py), [preferenc
 
 Repeated provisional winners of the same category are discounted:
 
-$
+```math
 S_{\mathrm{adjusted}}=S_{\mathrm{rank}}(1-0.15)^n
 =S_{\mathrm{rank}}(0.85)^n
-$
+```
 
 $n$ is the number of consecutive preceding provisional cluster winners in that category. The first repetition retains 85% of the score, the second 72.25%, and the third 61.41%. A 15% multiplicative penalty encourages variety without an absolute category ban; valid maneuver-associated cues and missing categories are exempt. The factor is applied after clipping and evaluated during cluster selection.
 
@@ -353,9 +359,9 @@ These are distance heuristics suited to dense urban routes, not verified stop-ar
 
 Landmarks used to describe a destination's surroundings have a different purpose from route checkpoints:
 
-$
+```math
 S_{\mathrm{nearby}}=0.60R+0.40p(d,250)
-$
+```
 
 The 60% relevance term favors recognizable references; the higher 40% proximity term emphasizes the destination's immediate surroundings, where there is no maneuver component. The default 250 m radius gives a compact local context, and the top-three unique-name limit keeps the spoken response manageable. The radius is configurable.
 
