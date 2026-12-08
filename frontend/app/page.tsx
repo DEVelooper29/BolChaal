@@ -72,8 +72,8 @@ function HomeContent() {
     let active = true;
     personalPreferencesRef.current = {};
     setLandmarkOnboardingRequired(false);
-    if (!session) return () => { active = false; };
-    // Load once after authentication, in parallel with the app's normal startup.
+    if (!session || !servicesReady) return () => { active = false; };
+    // Load after the app's existing health checks have warmed the services.
     // Route enrichment receives this in-memory snapshot; it never queries per landmark.
     void request('/api/landmark-preferences').then(async response => {
       if (!response.ok) return;
@@ -88,7 +88,7 @@ function HomeContent() {
       // Global ranking remains the fallback if preferences are unavailable.
     });
     return () => { active = false; };
-  }, [session?.user.id, request]);
+  }, [session?.user.id, request, servicesReady]);
   // Keep the existing SQLite-backed agent session separate when accounts switch.
   const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
   const [language, setLanguage] = useState('Auto-detect');
