@@ -419,7 +419,7 @@ def build_graph(tools, model, saver):
             result = await tools.calculate_route(origin, Place.model_validate(destination), turn.travelMode)
             if result.model_dump().get("travelMode") != turn.travelMode:
                 raise ToolError("/api/routes")
-            enriched = await tools.get_route_landmarks(result)
+            enriched = await tools.get_route_landmarks(result, turn.personalPreferences)
             result.landmarks = [
                 landmark for landmark in enriched.landmarks
                 if landmark.id != destination["id"]
@@ -478,7 +478,7 @@ def build_graph(tools, model, saver):
     async def enrich(state):
         result = Route.model_validate(state["route"])
         try:
-            enriched = await tools.get_route_landmarks(result)
+            enriched = await tools.get_route_landmarks(result, state.get("turn", {}).get("personalPreferences"))
             result.landmarks = enriched.landmarks
         except ToolError as exc:
             if error_reply := await credential_error(state, exc):
