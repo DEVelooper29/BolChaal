@@ -12,7 +12,7 @@ class Model:
     def __init__(self):
         self.calls = 0
 
-    async def interpret(self, text, choices, previous_query, language, *, context=None):
+    async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
         self.calls += 1
         if text == "repeat":
             return Intent(action="repeat")
@@ -43,7 +43,7 @@ class Tools:
         self.calls.append(("route", destination.id))
         return Route(geometry=[start], distanceMeters=100, durationSeconds=20, steps=[], attribution="OSM")
 
-    async def get_route_landmarks(self, route):
+    async def get_route_landmarks(self, route, personal_preferences=None):
         self.calls.append("enrich")
         return Enrichment(landmarks=[], landmarkStatus="available")
 
@@ -123,11 +123,11 @@ def test_retry_enrichment_reuses_route(tmp_path):
     from bolchaal_agent.tools import ToolError
 
     class FlakyTools(Tools):
-        async def get_route_landmarks(self, route):
+        async def get_route_landmarks(self, route, personal_preferences=None):
             if "failed-enrichment" not in self.calls:
                 self.calls.append("failed-enrichment")
                 raise ToolError("landmarks")
-            return await super().get_route_landmarks(route)
+            return await super().get_route_landmarks(route, personal_preferences)
 
     tools = FlakyTools([0.9])
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, Model())
@@ -156,10 +156,10 @@ def test_changed_destination_replaces_route(tmp_path):
 
 def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp_path):
     class NavigationModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text.casefold() == "yes":
                 return Intent(action="start_navigation")
-            return await super().interpret(text, choices, previous_query, language, context=context)
+            return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
             return f"cue:{facts['event']}"
@@ -204,13 +204,13 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
 
 def test_question_during_navigation_preserves_the_active_trip(tmp_path):
     class CompanionModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "yes":
                 return Intent(action="start_navigation")
             if text == "what is that restaurant?":
                 assert context["navigationActive"] is True
                 return Intent(action="chat", reply="It is a restaurant along our current route.")
-            return await super().interpret(text, choices, previous_query, language, context=context)
+            return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
             return f"cue:{facts['event']}"
@@ -254,13 +254,13 @@ def test_new_misspelled_destination_takes_priority_over_old_choices(tmp_path):
 
 def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
     class ChatModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "what can you do?":
                 return Intent(action="help")
             if text == "thanks":
                 assert context["recent"][-1]["user"] == "what can you do?"
                 return Intent(action="chat", reply="Anytime!")
-            return await super().interpret(text, choices, previous_query, language, context=context)
+            return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
     tools = Tools([])
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, ChatModel())
@@ -275,7 +275,7 @@ def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
 
 def test_trip_questions_receive_destination_references_and_landmark_distance(tmp_path):
     class TripTools(Tools):
-        async def get_route_landmarks(self, route):
+        async def get_route_landmarks(self, route, personal_preferences=None):
             self.calls.append("enrich")
             return Enrichment(landmarks=[{
                 "id": "node:88", "name": "Clock Tower", "distanceAlongRoute": 60,
@@ -283,7 +283,7 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
             }], landmarkStatus="available")
 
     class TripModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "where is it?":
                 trip = context["trip"]
                 assert trip["destination"]["nearby"][0]["name"] == "Reference node:0"
@@ -291,7 +291,7 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
                     "name": "Clock Tower", "category": None, "distanceMeters": 60,
                 }
                 return Intent(action="chat", reply="It is near Reference node:0, and Clock Tower is 60 metres ahead.")
-            return await super().interpret(text, choices, previous_query, language, context=context)
+            return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
     app = create_app(
         Settings(checkpoint_path=str(tmp_path / "state.db")), TripTools([0.9]), TripModel(),
@@ -307,7 +307,7 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
 
 def test_approaching_landmark_does_not_introduce_following_landmark_before_crossing(tmp_path):
     class LandmarkTools(Tools):
-        async def get_route_landmarks(self, route):
+        async def get_route_landmarks(self, route, personal_preferences=None):
             self.calls.append("enrich")
             return Enrichment(landmarks=[
                 {"id": "node:10", "name": "Junction", "distanceAlongRoute": 40,
@@ -329,10 +329,10 @@ def test_approaching_landmark_does_not_introduce_following_landmark_before_cross
             )
 
     class CueModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "yes":
                 return Intent(action="start_navigation")
-            return await super().interpret(text, choices, previous_query, language, context=context)
+            return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
         async def navigation_cue(self, facts, language):
             return f"cue:{facts['event']}"
@@ -392,7 +392,7 @@ def test_destination_isnt_a_landmark_in_spoken_directions():
 
 def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
     class ContinuationModel(Model):
-        async def interpret(self, text, choices, previous_query, language, *, context=None):
+        async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             assert previous_query == "mall"
             return Intent(action="discover", destination="mall")
 
