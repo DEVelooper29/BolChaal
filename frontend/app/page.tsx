@@ -68,6 +68,18 @@ function HomeContent() {
   const [landmarkFeedback, setLandmarkFeedback] = useState<{ feedbackId: string; landmarkIds: string[] } | null>(null);
   const [landmarkFeedbackSaving, setLandmarkFeedbackSaving] = useState(false);
   const [landmarkFeedbackError, setLandmarkFeedbackError] = useState('');
+
+  // Keep the existing SQLite-backed agent session separate when accounts switch.
+  const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
+  const [language, setLanguage] = useState('Auto-detect');
+  const [detectedLanguage, setDetectedLanguage] = useState('English');
+  const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
+  const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
+  const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
+  const [backendReady, setBackendReady] = useState(false);
+  const [agentReady, setAgentReady] = useState(false);
+  const [startupAttempts, setStartupAttempts] = useState(0);
+  const servicesReady = backendReady && agentReady;
   useEffect(() => {
     let active = true;
     personalPreferencesRef.current = {};
@@ -89,17 +101,6 @@ function HomeContent() {
     });
     return () => { active = false; };
   }, [session?.user.id, request, servicesReady]);
-  // Keep the existing SQLite-backed agent session separate when accounts switch.
-  const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
-  const [language, setLanguage] = useState('Auto-detect');
-  const [detectedLanguage, setDetectedLanguage] = useState('English');
-  const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
-  const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
-  const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
-  const [backendReady, setBackendReady] = useState(false);
-  const [agentReady, setAgentReady] = useState(false);
-  const [startupAttempts, setStartupAttempts] = useState(0);
-  const servicesReady = backendReady && agentReady;
   const startupMessage = servicesReady
     ? 'Navigation services are ready.'
     : backendReady
