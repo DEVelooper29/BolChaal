@@ -217,7 +217,7 @@ REVOKE ALL ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.complete_landmark_onboarding(UUID, JSONB)
+GRANT EXECUTE ON FUNCTION public.save_user_landmark_preferences(UUID, JSONB)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.record_landmark_feedback(UUID, UUID, JSONB, BOOLEAN)
   TO service_role;
