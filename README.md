@@ -220,7 +220,7 @@ t_{\mathrm{raw}}=\frac{\mathbf p\cdot\mathbf v}{\mathbf v\cdot\mathbf v}
 ```
 
 ```math
-t=\operatorname{clip}(t_{\mathrm{raw}},0,1)
+t=\max(0,\min(1,t_{\mathrm{raw}}))
 ```
 
 ```math
@@ -313,11 +313,11 @@ The three weights total 1, providing a transparent base score in [0, 1]. A meani
 For each user–landmark pair, $F\in\{0,1\}$ indicates onboarding familiarity and $H,U$ are personal helpful/unhelpful counts:
 
 ```math
-P=\operatorname{clip}\bigl(0.15F+0.08(H-U),-0.15,0.20\bigr)
+P=\max(-0.15,\min(0.20,0.15F+0.08(H-U)))
 ```
 
 ```math
-S_{\mathrm{rank}}=\operatorname{clip}(S_{\mathrm{base}}+B+P,0,1)
+S_{\mathrm{rank}}=\max(0,\min(1,S_{\mathrm{base}}+B+P))
 ```
 
 | Parameter | Design rationale and trade-off |
