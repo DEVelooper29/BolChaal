@@ -13,6 +13,7 @@ import DeveloperConsole from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
 import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
+import LandmarkFeedback from '@/components/home/LandmarkFeedback';
 import LanguageMenu from '@/components/home/LanguageMenu';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
@@ -760,6 +761,7 @@ function HomeContent() {
     if (!landmarkFeedback || landmarkFeedbackSaving) return;
     setLandmarkFeedbackSaving(true);
     setLandmarkFeedbackError('');
+    speak('Saving your landmark feedback.', currentLanguage);
     try {
       const response = await request('/api/navigation/landmark-feedback', {
         method: 'POST',
@@ -776,8 +778,14 @@ function HomeContent() {
         personalPreferencesRef.current[id] = Math.max(-0.15, Math.min(0.20, previous + delta));
       }
       setLandmarkFeedback(null);
+      speak(helpful
+        ? 'Thank you. I will remember that these landmarks were helpful.'
+        : 'Thank you. I will use your feedback to improve future landmark choices.',
+        currentLanguage);
     } catch (cause) {
-      setLandmarkFeedbackError(cause instanceof Error ? cause.message : 'Could not save your feedback.');
+      const message = cause instanceof Error ? cause.message : 'Could not save your feedback.';
+      setLandmarkFeedbackError(message);
+      speak(message, currentLanguage);
     } finally {
       setLandmarkFeedbackSaving(false);
     }
@@ -1121,22 +1129,22 @@ function HomeContent() {
     open={landmarkOnboardingRequired && Boolean(session)}
     language={currentLanguage}
     request={request}
+    speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
     onComplete={ids => {
       personalPreferencesRef.current = Object.fromEntries(ids.map(id => [id, 0.15]));
       setLandmarkOnboardingRequired(false);
     }}
   />
-  {landmarkFeedback && <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/55 p-4">
-    <section role="dialog" aria-modal="true" aria-labelledby="landmark-feedback-title" className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
-      <h2 id="landmark-feedback-title" className="text-xl font-bold text-slate-900">Were the landmarks helpful?</h2>
-      <p className="mt-2 text-sm text-slate-600">Your feedback helps improve landmark choices for you and other BolChaal users.</p>
-      {landmarkFeedbackError && <p role="alert" className="mt-3 text-sm text-rose-700">{landmarkFeedbackError}</p>}
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(true)} className="rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Yes, helpful</button>
-        <button type="button" disabled={landmarkFeedbackSaving} onClick={() => void submitLandmarkFeedback(false)} className="rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-800 disabled:opacity-50">Not helpful</button>
-      </div>
-      <button type="button" disabled={landmarkFeedbackSaving} onClick={() => setLandmarkFeedback(null)} className="mt-3 w-full py-2 text-sm text-slate-500 disabled:opacity-50">Skip</button>
-    </section>
-  </div>}
+  <LandmarkFeedback
+    open={Boolean(landmarkFeedback)}
+    language={currentLanguage}
+    saving={landmarkFeedbackSaving}
+    error={landmarkFeedbackError}
+    speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
+    onAnswer={answer => {
+      if (answer === null) setLandmarkFeedback(null);
+      else void submitLandmarkFeedback(answer);
+    }}
+  />
   </div>;
 }
