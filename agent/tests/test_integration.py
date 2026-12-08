@@ -17,11 +17,13 @@ def fixture_backend():
     calls = {"routes": 0, "nearby": 0, "bodies": []}
     first = dict(osm_id="1", osm_type="node", name="Bus Stop East", latitude=12.9, longitude=77.601)
     second = dict(osm_id="2", osm_type="node", name="Bus Stop West", latitude=12.9, longitude=77.604)
+    # Explicit prominence makes the intended cluster winner independent of
+    # tiny projection rounding differences between equally relevant shops.
     refs = [
-        dict(osm_id="10", osm_type="node", name="Market", category="shop", latitude=12.9, longitude=77.60105),
-        dict(osm_id="11", osm_type="node", name="Library", category="library", latitude=12.9, longitude=77.603),
+        dict(osm_id="10", osm_type="node", name="Market", category="shop", latitude=12.9, longitude=77.60105, landmark_relevance=0.56),
+        dict(osm_id="11", osm_type="node", name="Library", category="library", latitude=12.9, longitude=77.603, landmark_relevance=0.50),
         *[dict(osm_id=str(i + 20), osm_type="node", name=f"Reference {i}", category="shop",
-               latitude=12.9, longitude=77.6012 + i * 0.00013) for i in range(9)],
+               latitude=12.9, longitude=77.6012 + i * 0.00013, landmark_relevance=0.28) for i in range(9)],
     ]
 
     def supabase(request):
