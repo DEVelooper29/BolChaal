@@ -15,6 +15,23 @@ WHERE landmark_relevance_baseline IS NULL;
 ALTER TABLE public.landmarks
   ALTER COLUMN landmark_relevance_baseline SET NOT NULL;
 
+-- Keep the preserved baseline populated for landmarks imported after this migration.
+CREATE OR REPLACE FUNCTION public.set_landmark_relevance()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $
+BEGIN
+  IF NEW.landmark_relevance IS NULL THEN
+    NEW.landmark_relevance := public.baseline_landmark_relevance(NEW.category);
+  END IF;
+  IF NEW.landmark_relevance_baseline IS NULL THEN
+    NEW.landmark_relevance_baseline := NEW.landmark_relevance;
+  END IF;
+  RETURN NEW;
+END;
+$;
+
 CREATE TABLE IF NOT EXISTS public.user_landmark_preferences (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   osm_type TEXT NOT NULL,
