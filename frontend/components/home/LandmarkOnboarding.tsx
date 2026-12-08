@@ -34,7 +34,7 @@ function splitLandmarkNames(transcript: string): string[] {
   const ordinalPattern = ordinalWords.join('|');
   const ordinalParts = cleaned
     .split(new RegExp('\\\\s+(?=(?:' + ordinalPattern + ')(?:\\\\s|[:,-]|$))', 'iu'))
-    .map(part => part.replace(new RegExp('^\\\\s*(?:' + ordinalPattern + ')\\\\s*(?:(?:is|are)\\\\s+|[:,-]\\\\s*)?', 'iu'), '').trim())
+    .map(part => part.replace(new RegExp('^\\\\s*(?:' + ordinalPattern + ')\\\\s*(?:(?:is|are)\\\\s+|[:,-]\\\\s*)?', 'iu'), '').trim().replace(/^[,;،؛:]+|[,;،؛:]+$/g, ''))
     .filter(Boolean);
   if (ordinalParts.length === 3) return ordinalParts;
 
