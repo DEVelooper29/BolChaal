@@ -61,7 +61,25 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const { session, setShowLogin, signOut, showLogin } = useAuth();
+  const { session, setShowLogin, signOut, showLogin, request } = useAuth();
+  const personalPreferencesRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    let active = true;
+    personalPreferencesRef.current = {};
+    if (!session) return () => { active = false; };
+    // Load once after authentication, in parallel with the app's normal startup.
+    // Route enrichment receives this in-memory snapshot; it never queries per landmark.
+    void request('/api/landmark-preferences').then(async response => {
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (active && payload?.personalPreferences && typeof payload.personalPreferences === 'object') {
+        personalPreferencesRef.current = payload.personalPreferences as Record<string, number>;
+      }
+    }).catch(() => {
+      // Global ranking remains the fallback if preferences are unavailable.
+    });
+    return () => { active = false; };
+  }, [session?.user.id, request]);
   // Keep the existing SQLite-backed agent session separate when accounts switch.
   const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
   const [language, setLanguage] = useState('Auto-detect');
@@ -422,6 +440,7 @@ function HomeContent() {
       language: currentLanguage,
       autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
       coordinates,
+      personalPreferences: personalPreferencesRef.current,
     };
     const turnStarted = performance.now();
     clientLog('agent_started', { trace: turn.turnId, event: turn.event, hasLocation: !!turn.coordinates });
