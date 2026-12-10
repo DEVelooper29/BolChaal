@@ -19,7 +19,7 @@ import MapBuildings from './map/MapBuildings';
 import RouteSearchOverlay, { type RouteSearchMode } from './map/RouteSearchOverlay';
 import VehicleTuningControls from './map/VehicleTuningControls';
 import { useUiLanguage } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
 import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavigationTransition';
 import { chaseCameraTarget, DEFAULT_CHASE_TUNING, PEDESTRIAN_CHASE_PITCH, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
@@ -91,29 +91,6 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
   const mapLandmarks = revealRouteId && drawnRouteId !== revealRouteId && !navigating ? EMPTY_LANDMARKS : landmarks;
   const visibleLandmarks = useMemo(() => selectLandmarksForMap(mapLandmarks, { navigating: landmarkNavigationActive, travelledDistance, nearbyBehindMeters: 0 }), [mapLandmarks, landmarkNavigationActive, travelledDistance]);
   const renderedSegments = useMemo(() => landmarkProgressSegments(visibleLandmarks), [visibleLandmarks]);
-
-  useEffect(() => {
-    if (!map || !container.current) return;
-    const root = container.current;
-    const applyLabels = () => {
-      const labels: Array<[string, string]> = [
-        ['.maplibregl-ctrl-zoom-in', text('Zoom in')],
-        ['.maplibregl-ctrl-zoom-out', text('Zoom out')],
-        ['.maplibregl-ctrl-compass', text('Reset bearing to north')],
-      ];
-      for (const [selector, label] of labels) {
-        const control = root.querySelector<HTMLButtonElement>(selector);
-        if (control) {
-          control.setAttribute('aria-label', label);
-          control.setAttribute('title', label);
-        }
-      }
-    };
-    applyLabels();
-    const observer = new MutationObserver(applyLabels);
-    observer.observe(root, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [map, uiLanguage]);
 
   useEffect(() => {
     if (!container.current || mapRef.current) return;
@@ -273,7 +250,7 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
   return <div className={navigating ? "navigation-map-inner relative h-full w-full overflow-hidden" : "relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl"}>
     <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label={text("Navigation map")} />
     {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">{text("Loading map…")}</div>}
-    {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{text(error)}</div>}
+    {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{uiMessage(uiLanguage ?? 'English', error)}</div>}
     {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining} revealRouteId={revealRouteId} geometry={geometry} cumulativeDistances={cumulativeDistances} onRevealComplete={setDrawnRouteId}/><EndpointMarkers map={map} start={start} destination={destination} language={uiLanguage ?? 'English'}/><LandmarkMarkers map={map} landmarks={mapLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive} revealRouteId={revealRouteId} language={uiLanguage ?? 'English'}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation} language={uiLanguage ?? 'English'}/>}</>}
     {ready && !error && routeSearch && <RouteSearchOverlay map={map} origin={currentLocation ?? (routeSearchOrigin === undefined ? start : routeSearchOrigin)} mode={routeSearch} navigating={navigating}/>}
     {developerDock && createPortal(<><div className="dev-camera-content">{map && vehiclePanel}</div><div className="dev-diagnostics-content">{performancePanel}{landmarkPanel}</div></>, developerDock)}
