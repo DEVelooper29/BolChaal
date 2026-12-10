@@ -110,24 +110,31 @@ def build_graph(tools, model, saver):
         for choice in choices:
             for landmark in choice.get("nearby", []):
                 frequency[landmark["id"]] = frequency.get(landmark["id"], 0) + 1
+        language = state["turn"]["language"]
+        async def display_name(name):
+            translated = await spoken_place_name(name, language)
+            return await localize_place_name(state, translated) if translated == name else translated
         for index, choice in enumerate(choices, 1):
             landmarks = sorted(choice.get("nearby", []), key=lambda item: frequency[item["id"]])
-            near = ", ".join(item["name"] for item in landmarks)
-            label = choice["name"]
+            near_names = [await display_name(item["name"]) for item in landmarks]
+            near = ", ".join(near_names)
+            label = await display_name(choice["name"])
             if near:
                 label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
             detail = choice.get("locality") or (choice.get("address") if choice.get("source") == "openstreetmap" else None)
             if detail:
                 label += f" ({detail})"
-            names.append(f"{index}. {label}")
+            display_index = await message(state, str(index), ("पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ")[index - 1] if 1 <= index <= 5 else str(index), str(index))
+            names.append(f"{display_index}. {label}")
         count = len(choices)
         if discovery:
             prompt = await message(state, "Here are a few places near you. Anywhere you'd like to go? ",
                              "आसपास की कुछ जगहें हैं। इनमें से कहीं चलें? ",
                              "ನಿಮ್ಮ ಹತ್ತಿರದ ಕೆಲವು ಸ್ಥಳಗಳು. ಇವುಗಳಲ್ಲಿ ಎಲ್ಲಿಗಾದರೂ ಹೋಗೋಣವೇ? ")
         else:
+            hindi_count = await localize_numbers(state, str(count))
             prompt = await message(state, f"I found {count} possible places. Which one did you mean? ",
-                             f"{count} संभावित जगहें मिलीं। आपका मतलब कौन सी जगह है? ",
+                             f"{hindi_count} संभावित जगहें मिलीं। आपका मतलब कौन सी जगह है? ",
                              f"{count} ಸ್ಥಳಗಳು ಸಿಕ್ಕಿವೆ. ನೀವು ಯಾವ ಸ್ಥಳವನ್ನು ಉದ್ದೇಶಿಸಿದ್ದೀರಿ? ")
         return respond(prompt + " ".join(names), "awaiting_selection", choices=choices,
                        choice_id=str(uuid4()) if refresh else state["choice_id"], retry="")
@@ -587,6 +594,20 @@ def build_graph(tools, model, saver):
             "ambur dum biryani": "अंबूर दम बिरयानी",
         }
         return known.get(" ".join(name.casefold().split()), name)
+
+    async def localize_numbers(state, value):
+        if state["turn"]["language"] != "Hindi":
+            return value
+        translator = getattr(model, "localize", None)
+        if not translator:
+            return value
+        try:
+            translated = await translator(value, "Hindi")
+            if translated and re.search(r"[\u0900-\u097F]", translated) and not re.search(r"[A-Za-z0-9]", translated):
+                return translated
+        except CredentialError:
+            logger.warning("[agent] number_localization_unavailable")
+        return value
 
     async def localize_place_name(state, name):
         if state["turn"]["language"] != "Hindi" or not name:
