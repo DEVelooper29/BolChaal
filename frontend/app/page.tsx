@@ -15,6 +15,8 @@ import OnboardingTour from '@/components/home/OnboardingTour';
 import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
 import LandmarkFeedback from '@/components/home/LandmarkFeedback';
 import LanguageMenu from '@/components/home/LanguageMenu';
+import LanguageSetup from '@/components/home/LanguageSetup';
+import { uiText, type UiLanguage } from '@/lib/i18n';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
@@ -63,7 +65,7 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const { session, setShowLogin, signOut, showLogin, request } = useAuth();
+  const { session, setShowLogin, signOut, showLogin, request, uiLanguage, saveUiLanguage } = useAuth();
   const personalPreferencesRef = useRef<Record<string, number>>({});
   const [landmarkOnboardingRequired, setLandmarkOnboardingRequired] = useState(false);
   const [landmarkOnboardingChecked, setLandmarkOnboardingChecked] = useState(false);
@@ -73,9 +75,7 @@ function HomeContent() {
 
   // Keep the existing SQLite-backed agent session separate when accounts switch.
   const agentSessionKey = session ? `bolchaal-session:${session.user.id}` : 'bolchaal-session';
-  const [language, setLanguage] = useState('Auto-detect');
-  const [detectedLanguage, setDetectedLanguage] = useState('English');
-  const currentLanguage = language === 'Auto-detect' ? detectedLanguage : language;
+  const currentLanguage: UiLanguage = uiLanguage ?? 'English';
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
   const [backendReady, setBackendReady] = useState(false);
@@ -121,19 +121,19 @@ function HomeContent() {
     return () => { active = false; };
   }, [session?.user.id, request]);
   const startupMessage = servicesReady
-    ? 'Navigation services are ready.'
+    ? uiText(currentLanguage, 'Navigation services are ready.')
     : backendReady
-      ? 'Starting the AI navigation assistant…'
+      ? uiText(currentLanguage, 'Starting the AI navigation assistant…')
       : agentReady
-        ? 'Connecting to the navigation backend…'
-        : 'Waking up navigation services…';
+        ? uiText(currentLanguage, 'Connecting to the navigation backend…')
+        : uiText(currentLanguage, 'Waking up navigation services…');
   const [changingTravelMode, setChangingTravelMode] = useState(false);
   const travelModeChanging = useRef(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mapSearchPending, setMapSearchPending] = useState<'request' | 'route' | 'landmarks' | null>(null);
   const [simulationRoutePending, setSimulationRoutePending] = useState(false);
-  const [status, setStatus] = useState('Tap the microphone and tell me where you want to go.');
+  const [status, setStatus] = useState(uiText(currentLanguage, 'Tap the microphone and tell me where you want to go.'));
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
   const [demoLocation, setDemoLocation] = useState(false);
@@ -475,7 +475,7 @@ function HomeContent() {
       sessionId,
       turnId: traceId || crypto.randomUUID(),
       language: currentLanguage,
-      autoDetectLanguage: language === 'Auto-detect' && event.event === 'text',
+      autoDetectLanguage: false,
       coordinates,
       ...(['text', 'choice', 'location', 'retry', 'travel_mode_change'].includes(event.event)
         ? { personalPreferences: personalPreferencesRef.current } : {}),
@@ -506,7 +506,6 @@ function HomeContent() {
       }
       lastAgentFailure.current = '';
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
-      if (result.language) setDetectedLanguage(result.language);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
       if (!backgroundUpdate && (result.needsLocation || result.choices.length)) {
         setPromptReply(result.reply);
@@ -530,7 +529,7 @@ function HomeContent() {
             result.navigationEvent === 'arrived' || result.navigationEvent === 'off_route' ? 'critical' :
             result.navigationEvent === 'checkpoint_next' || result.navigationEvent === 'checkpoint_approaching' ? 'landmark' :
             event.event === 'navigation_start' ? 'navigation' : 'conversation';
-          speak(result.reply, result.language, result.speechSegments, speechPriority, result.landmarkDeadline);
+          speak(result.reply, currentLanguage, result.speechSegments, speechPriority, result.landmarkDeadline);
         }
       }
       if (phase === 'home' && result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
@@ -561,7 +560,7 @@ function HomeContent() {
         setMapSearchPending(null);
       }
     }
-  }, [language, currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage, agentSessionKey]);
+  }, [currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage, agentSessionKey]);
 
   useEffect(() => {
     let active = true;
@@ -616,17 +615,10 @@ function HomeContent() {
       })
       .then(payload => {
         if (!active || !Array.isArray(payload.languages)) return;
-        const catalogue = payload.languages as LanguageOption[];
-        if (!catalogue.some(item => item.enabled)) return;
-        setLanguageOptions(catalogue);
-        const preferredLanguage = sessionStorage.getItem('bolchaal-language');
-        setLanguage(current => {
-          if (preferredLanguage && catalogue.some(item => item.value === preferredLanguage && item.enabled)) {
-            return preferredLanguage;
-          }
-          return current === 'Auto-detect' || catalogue.some(item => item.value === current && item.enabled)
-            ? current : 'Auto-detect';
-        });
+        const catalogue = (payload.languages as LanguageOption[]).filter(item =>
+          ['English', 'Hindi'].includes(item.value) && item.enabled
+        );
+        setLanguageOptions(catalogue.length ? catalogue : FALLBACK_LANGUAGES);
       })
       .catch(() => clientError('language_catalog_unavailable'));
     return () => { active = false; };
@@ -635,8 +627,6 @@ function HomeContent() {
   const restore = useRef(submit);
   restore.current = submit;
   useEffect(() => {
-    const preferredLanguage = sessionStorage.getItem('bolchaal-language');
-    if (preferredLanguage && FALLBACK_LANGUAGES.some(item => item.value === preferredLanguage)) setLanguage(preferredLanguage);
     const demo = sessionStorage.getItem('bolchaal-demo-location') === 'true';
     if (demo) { setDemoLocation(true); setStart(SIDDAPURA_DEMO_LOCATION); }
     if (servicesReady && sessionStorage.getItem(agentSessionKey)) void restore.current({ event: 'restore' }, demo ? SIDDAPURA_DEMO_LOCATION : undefined);
@@ -685,12 +675,8 @@ function HomeContent() {
     const voiceStarted = performance.now();
     clientLog('audio_processing_started', { bytes: blob.size, mimeType: blob.type || 'unknown' });
     try {
-      const selectedLanguage = language === 'Auto-detect'
-        ? null
-        : languageOptions.find(item => item.value === language && item.enabled);
       const form = new FormData();
       form.append('audio', blob, 'bolchaal-recording.webm');
-      if (selectedLanguage?.sttCode) form.append('language', selectedLanguage.sttCode);
       setStatus('Understanding your voice…');
       const sttStarted = performance.now();
       const transcription = await fetch('/api/transcribe', { method: 'POST', headers: { 'X-Request-ID': voiceTrace }, body: form });
@@ -711,7 +697,7 @@ function HomeContent() {
       console.info('[perf]', { component: 'browser', stage: 'voice.processing_total', trace: voiceTrace, duration_ms: Math.round(performance.now() - voiceStarted) });
       clientLog('audio_processing_finished'); setBusy(false);
     }
-  }, [language, languageOptions, start, submit]);
+  }, [start, submit]);
 
   const beginRecording = async () => {
     if (!servicesReady) { setStatus(startupMessage); return; }
@@ -980,7 +966,7 @@ function HomeContent() {
     ? samplePresentationPose(navigationRoute.geometry, navigationRoute.cumulativeDistances, navState.distanceTravelled) : null;
   const vehicleLocation = navState.currentLocation ?? (previewPose ? { ...previewPose.coordinate, heading: previewPose.heading, speed: 0, accuracy: 0, timestamp: 0 } : null);
 
-  const locationLabel = demoLocation ? 'Siddapura · Demo' : locationPending ? 'Locating…' : start ? 'My location' : locationError ? 'Location unavailable' : 'Locating…';
+  const locationLabel = demoLocation ? uiText(currentLanguage, 'Siddapura · Demo') : locationPending ? uiText(currentLanguage, 'Locating…') : start ? uiText(currentLanguage, 'My location') : locationError ? uiText(currentLanguage, 'Location unavailable') : uiText(currentLanguage, 'Locating…');
 
   return <div className="shared-navigation" data-phase={phase}>
   <main className="home-layout min-h-screen" inert={phase !== 'home'}>
@@ -988,117 +974,113 @@ function HomeContent() {
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <div className="home-brand">
           <span className="home-brand-icon" aria-hidden="true"><AudioLines size={23} strokeWidth={2.25}/></span>
-          <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">Speak your way there</div></div>
+          <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">{uiText(currentLanguage, 'Speak your way there')}</div></div>
         </div>
         <div className="home-header-actions">
-          {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError('Unable to sign out.'))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>Sign in</button>}
+          {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError('Unable to sign out.'))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>{uiText(currentLanguage, 'Sign in')}</button>}
           <span className="home-location" title={locationLabel}><MapPin size={14} aria-hidden="true"/><span>{locationLabel}</span></span>
-          <button type="button" className="home-guide-toggle home-console-toggle" aria-label="Replay onboarding guide" title="Quick guide" onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>Guide</span></button>
-          {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={consoleOpen ? 'Close developer console' : 'Open developer console'} aria-expanded={consoleOpen} title={consoleOpen ? 'Close developer console' : 'Open developer console'} onClick={() => setConsoleOpen(open => !open)}>
-            <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>Dev tools</span>
+          <button type="button" className="home-guide-toggle home-console-toggle" aria-label={uiText(currentLanguage, 'Replay onboarding guide')} title={uiText(currentLanguage, 'Quick guide')} onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>{uiText(currentLanguage, 'Guide')}</span></button>
+          {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} aria-expanded={consoleOpen} title={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} onClick={() => setConsoleOpen(open => !open)}>
+            <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>{uiText(currentLanguage, 'Dev tools')}</span>
           </button>}
         </div>
       </div>
     </header>
     <PrototypeBanner/>
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section ref={homeFloatingPane} id="voice-navigation" aria-label="Voice navigation and route details" className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
+      <section ref={homeFloatingPane} id="voice-navigation" aria-label={uiText(currentLanguage, 'Voice navigation and route details')} className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
         <div className="voice-pane-body">
           <div data-tour="speak">
           <div className="voice-pane-header">
             <div className="voice-pane-identity">
               <span className="voice-pane-icon"><AudioLines size={19} strokeWidth={2.1} aria-hidden="true"/></span>
-              <div><strong>Voice companion</strong><small>Powered by BolChaal</small></div>
+              <div><strong>{uiText(currentLanguage, 'Voice companion')}</strong><small>{uiText(currentLanguage, 'Powered by BolChaal')}</small></div>
             </div>
-            <LanguageMenu value={language} languages={languageOptions} onChange={value => {
-              setLanguage(value);
-              if (value === 'Auto-detect') sessionStorage.removeItem('bolchaal-language');
-              else sessionStorage.setItem('bolchaal-language', value);
-            }}/>
+            <LanguageMenu uiLanguage={currentLanguage}/>
           </div>
 
           <div className="voice-intro">
-            <h1>{destination && route ? 'Ready to go?' : 'Where to next?'}</h1>
-            <p>{destination && route ? 'Change your destination anytime.' : 'Just say where you want to go.'}</p>
+            <h1>{uiText(currentLanguage, destination && route ? 'Ready to go?' : 'Where to next?')}</h1>
+            <p>{uiText(currentLanguage, destination && route ? 'Change your destination anytime.' : 'Just say where you want to go.')}</p>
           </div>
           <div className="service-readiness" data-ready={servicesReady} role="status" aria-live="polite">
             <span className="service-readiness-dot" aria-hidden="true"/>
             <div className="service-readiness-copy">
               <strong>{startupMessage}</strong>
-              {!servicesReady && <small>{startupAttempts > 1 ? "Still starting — we'll keep retrying automatically." : 'The first connection can take up to a minute.'}</small>}
+              {!servicesReady && <small>{uiText(currentLanguage, startupAttempts > 1 ? "Still starting — we'll keep retrying automatically." : 'The first connection can take up to a minute.')}</small>}
             </div>
           </div>
           <div className="voice-hero" data-state={listening ? 'listening' : busy || !servicesReady ? 'processing' : 'idle'}>
             <div ref={waveformRef} className="voice-orb-row">
               <div className="voice-wave" aria-hidden="true">{[12, 23, 16, 32, 21, 13].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${i * 95}ms` }}/>)}</div>
-              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy || !servicesReady} aria-label={listening ? 'Stop recording' : !servicesReady ? 'Navigation services are starting' : 'Start recording'} aria-pressed={listening} className="voice-orb">
+              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy || !servicesReady} aria-label={uiText(currentLanguage, listening ? 'Stop recording' : !servicesReady ? 'Navigation services are starting' : 'Start recording')} aria-pressed={listening} className="voice-orb">
                 {listening ? <Pause size={30} aria-hidden="true"/> : <Mic size={30} aria-hidden="true"/>}
               </button>
               <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
             </div>
-            <div className="voice-hero-label" aria-live="polite">{listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : !servicesReady ? 'Connecting to navigation services…' : 'Tap to speak'}</div>
+            <div className="voice-hero-label" aria-live="polite">{uiText(currentLanguage, listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : !servicesReady ? 'Connecting to navigation services…' : 'Tap to speak')}</div>
             <p className="voice-hero-example">“{DEMO_DESTINATION_EXAMPLE}”</p>
           </div>
 
           </div>
           <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && servicesReady && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
             <Keyboard size={17} aria-hidden="true"/>
-            <input id="heard-input" aria-label="Heard transcript or typed request" value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} disabled={!servicesReady} placeholder={servicesReady ? 'Or type a destination…' : 'Connecting to navigation services…'}/>
-            <button type="submit" aria-label="Send request" title="Send request" disabled={!servicesReady || busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
+            <input id="heard-input" aria-label={uiText(currentLanguage, 'Heard transcript or typed request')} value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} disabled={!servicesReady} placeholder={uiText(currentLanguage, servicesReady ? 'Or type a destination…' : 'Connecting to navigation services…')}/>
+            <button type="submit" aria-label={uiText(currentLanguage, 'Send request')} title={uiText(currentLanguage, 'Send request')} disabled={!servicesReady || busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
           </form>
           <div data-tour="location">
           <div className="voice-quick-actions">
-            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{locationPending ? 'Getting location…' : locationError ? 'Retry location' : needsLocation ? 'Share location' : 'My location'}</button>
-            <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{spoken ? 'Stop speaking' : 'Stop audio'}</button>
+            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{uiText(currentLanguage, locationPending ? 'Getting location…' : locationError ? 'Retry location' : needsLocation ? 'Share location' : 'My location')}</button>
+            <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{uiText(currentLanguage, spoken ? 'Stop speaking' : 'Stop audio')}</button>
           </div>
           <div className="demo-location-notice" data-selected={demoLocation}>
-            <MapPin size={17} aria-hidden="true"/><div><strong>{demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura'}</strong><p>{demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.'}</p></div>
-            <button type="button" disabled={busy || listening || locationPending || demoLocation} onClick={() => void useDemoLocation()}>{demoLocation ? 'Set ✓' : 'Use Siddapura'}</button>
+            <MapPin size={17} aria-hidden="true"/><div><strong>{uiText(currentLanguage, demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura')}</strong><p>{uiText(currentLanguage, demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.')}</p></div>
+            <button type="button" disabled={busy || listening || locationPending || demoLocation} onClick={() => void useDemoLocation()}>{uiText(currentLanguage, demoLocation ? 'Set ✓' : 'Use Siddapura')}</button>
           </div>
           </div>
           <button type="button" className="mobile-assistant-summary" aria-expanded={hasPrompt ? dismissedPrompt !== promptRevision : mobileDetails || Boolean(error || retryTurn || retryAvailable)} aria-controls={hasPrompt ? 'mobile-agent-sheet' : 'assistant-details'} onClick={() => hasPrompt ? setDismissedPrompt(null) : setMobileDetails(value => !value)}>
-            <Sparkles size={16} aria-hidden="true"/><span><strong>{hasPrompt ? (needsLocation ? 'Location needed' : 'Choose a destination') : busy ? 'Working on it…' : spoken ? 'Speaking…' : 'Assistant'}</strong><small>{hasPrompt ? 'Tap to respond' : status}</small></span><ChevronDown size={16} aria-hidden="true"/>
+            <Sparkles size={16} aria-hidden="true"/><span><strong>{uiText(currentLanguage, hasPrompt ? (needsLocation ? 'Location needed' : 'Choose a destination') : busy ? 'Working on it…' : spoken ? 'Speaking…' : 'Assistant')}</strong><small>{hasPrompt ? uiText(currentLanguage, 'Tap to respond') : status}</small></span><ChevronDown size={16} aria-hidden="true"/>
           </button>
           <div id="assistant-details" className="voice-assistant" data-mobile-expanded={mobileDetails || Boolean(error || retryTurn || retryAvailable)}>
             <Sparkles size={17} className="voice-assistant-icon" aria-hidden="true"/>
             <div className="voice-assistant-content">
-              <div className="voice-assistant-label">YOUR ASSISTANT {spoken && <span className="voice-speaking">Speaking</span>}</div>
+              <div className="voice-assistant-label">{uiText(currentLanguage, 'YOUR ASSISTANT')} {spoken && <span className="voice-speaking">{uiText(currentLanguage, 'Speaking')}</span>}</div>
               <p aria-live="polite">{status}</p>
               {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{index + 1}. {choice.name}</span>{choice.nearby?.length ? <small>Near {choice.nearby.map(item => item.name).join(', ')}</small> : null}</button></li>)}</ol>}
-              {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>Retry request</button>}
+              {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>{uiText(currentLanguage, 'Retry request')}</button>}
               {error && <p role="alert" className="voice-error">{error}</p>}
             </div>
           </div>
 
-          {!routePreview && destination && route && <section className="voice-route-card" key={route.routeId} aria-label="Route summary">
+          {!routePreview && destination && route && <section className="voice-route-card" key={route.routeId} aria-label={uiText(currentLanguage, 'Route summary')}>
             <div className="voice-route-heading">
-              <div><p>YOUR DESTINATION</p><h2>{destination.name}</h2></div>
+              <div><p>{uiText(currentLanguage, 'YOUR DESTINATION')}</p><h2>{destination.name}</h2></div>
               <span className="voice-destination-icon"><MapPin size={21} aria-hidden="true"/></span>
             </div>
             <div className="voice-route-metrics">
               <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
-              <div><b>{formatDistance(route.distanceMeters)}</b><span>Estimated journey</span></div>
+              <div><b>{formatDistance(route.distanceMeters)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
             </div>
-            <div className="travel-mode-picker" role="group" aria-label="Travel mode">{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
-            {changingTravelMode && <p role="status" className="travel-mode-status">Calculating route…</p>}
+            <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
+            {changingTravelMode && <p role="status" className="travel-mode-status" >{uiText(currentLanguage, 'Calculating route…')}</p>}
             <div data-tour="start">
-            <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{demoLocation ? 'Start demo journey' : 'Start navigation'}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
-            {simulationEnabled && !demoLocation && <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/>Simulate journey</button>}
+            <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{uiText(currentLanguage, demoLocation ? 'Start demo journey' : 'Start navigation')}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
+            {simulationEnabled && !demoLocation && <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation('simulation'); }} className="voice-simulate"><PlayCircle size={16} aria-hidden="true"/ >{uiText(currentLanguage, 'Simulate journey')}</button>}
             </div>
             <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
-              <summary><Route size={16} aria-hidden="true"/><span>Route landmarks</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
+              <summary><Route size={16} aria-hidden="true"/><span>{uiText(currentLanguage, 'Route landmarks')}</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
               <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{i + 1}</span>{l.name}</li>)}</ol>
             </details>}
-            {route.landmarks.length === 0 && <p className="voice-route-attribution">No reference landmarks available for this route.</p>}
+            {route.landmarks.length === 0 && <p className="voice-route-attribution" >{uiText(currentLanguage, 'No reference landmarks available for this route.')}</p>}
             <p className="voice-route-attribution">{route.attribution}</p>
             </div>
           </section>}
         </div>
       </section>
-      <section className="home-map-shell order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.</p></section>
+      <section className="home-map-shell order-1 min-h-[380px] lg:order-2 lg:min-h-[650px]"><div ref={homeMapSlot} className="home-map-slot h-[52vh] min-h-[380px] overflow-hidden rounded-3xl bg-slate-200 shadow-sm ring-1 ring-slate-200 lg:h-[calc(100vh-150px)]" aria-hidden="true"/><p className="mt-2 px-1 text-xs text-slate-500">{uiText(currentLanguage, 'Map tiles by OpenFreeMap. Map data © OpenStreetMap contributors. Prototype routing via OSRM.')}</p></section>
     </div>
-    <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.</footer>
+    <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">{uiText(currentLanguage, 'BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.')}</footer>
     {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
           onRoute={acceptSimulationRoute}
           onRoutePendingChange={setSimulationRoutePending}
@@ -1143,9 +1125,10 @@ function HomeContent() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour suspended={showLogin || (Boolean(session) && (!landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour suspended={showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <LanguageSetup open={Boolean(session) && !uiLanguage} onSelect={saveUiLanguage}/>
   <LandmarkOnboarding
-    open={landmarkOnboardingRequired && Boolean(session)}
+    open={landmarkOnboardingRequired && Boolean(session) && Boolean(uiLanguage)}
     language={currentLanguage}
     request={request}
     speak={(text, replyLanguage, onComplete) => speak(text, replyLanguage ?? currentLanguage, undefined, 'landmark', undefined, onComplete)}
