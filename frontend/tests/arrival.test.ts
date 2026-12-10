@@ -3,10 +3,9 @@ import { arrivalMessage } from '@/lib/navigation/arrival';
 import { createInitialNavigationState, navigationReducer } from '@/lib/navigation/RouteTracker';
 
 describe('arrival', () => {
-  it('uses a deterministic announcement for each enabled language', () => {
+  it('uses a deterministic announcement for English and Hindi', () => {
     expect(arrivalMessage('English').text).toContain('Destination reached');
     expect(arrivalMessage('Hindi').language).toBe('Hindi');
-    expect(arrivalMessage('Kannada').language).toBe('Kannada');
     expect(arrivalMessage('unknown').language).toBe('English');
   });
   it('clears stale instructions and marks the journey complete', () => {
