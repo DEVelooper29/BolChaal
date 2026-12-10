@@ -13,17 +13,17 @@ export default function InstructionBanner({ step, distance, landmark, landmarkDi
   const instruction = (value: string | undefined) => {
     if (!value) return text('Continue on the route');
     if (lang === 'English') return value;
-    const patterns: Array<[RegExp, string]> = [
-      [/^Turn left/i, 'बाएँ मुड़ें'], [/^Turn right/i, 'दाएँ मुड़ें'],
-      [/^Slight left/i, 'हल्का बाएँ मुड़ें'], [/^Slight right/i, 'हल्का दाएँ मुड़ें'],
-      [/^Sharp left/i, 'तेज़ बाएँ मुड़ें'], [/^Sharp right/i, 'तेज़ दाएँ मुड़ें'],
-      [/^Make a U-turn/i, 'यू-टर्न लें'], [/^Continue/i, 'आगे बढ़ें'],
-      [/^Head ([a-z]+)/i, 'की ओर बढ़ें'], [/^Arrive/i, 'मंज़िल पर पहुँचें'],
-    ];
-    for (const [pattern, hindi] of patterns) {
-      const match = value.match(pattern);
-      if (match) return value.replace(pattern, hindi);
+    const turn = value.match(/^(Turn|Slight|Sharp) (left|right)(?: onto (.+))?$/i);
+    if (turn) {
+      const direction = turn[2].toLowerCase() === 'left' ? 'बाएँ मुड़ें' : 'दाएँ मुड़ें';
+      const modifier = turn[1].toLowerCase() === 'slight' ? 'हल्का ' : turn[1].toLowerCase() === 'sharp' ? 'तेज़ ' : '';
+      return turn[3] ? `${turn[3]} पर ${modifier}${direction}` : `${modifier}${direction}`;
     }
+    const continueMatch = value.match(/^Continue(?: straight)?(?: onto (.+))?$/i);
+    if (continueMatch) return continueMatch[1] ? `${continueMatch[1]} पर आगे बढ़ें` : 'सीधे आगे बढ़ें';
+    if (/^Make a U-turn/i.test(value)) return 'यू-टर्न लें';
+    if (/^Arrive/i.test(value)) return 'मंज़िल पर पहुँचें';
+    if (/^Head /i.test(value)) return value.replace(/^Head /i, 'की ओर बढ़ें ');
     return text(value);
   };
   if (arrived) return <section className="navigation-instruction navigation-arrived app-card" aria-label={text("Destination reached")}>
