@@ -12,7 +12,7 @@ import MobileLandmarkCard from './MobileLandmarkCard';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
 import { useAuth } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
 type VoiceControls = { listening: boolean; busy: boolean; speaking: boolean; error: string; onToggle: () => void; onStopSpeaking: () => void };
@@ -46,13 +46,13 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
     <div className="navigation-map-shell" ref={mapSlotRef}>
       {changingTravelMode && <div className="navigation-reroute-status" role="status">{text('Calculating new route…')}</div>}
       <InstructionBanner arrived={arrived} destinationName={destinationName} step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
-        <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> min</small></strong><span>{text('Remaining')}</span></div><div><strong>{remainingDistance}</strong><span>{text('Distance')}</span></div></div>
+        <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> {text('min')}</small></strong><span>{text('Remaining')}</span></div><div><strong>{remainingDistance}</strong><span>{text('Distance')}</span></div></div>
         <button className="navigation-end navigation-desktop-trip" type="button" disabled={changingTravelMode} onClick={onClose}>{text(arrived ? 'Done' : 'End navigation')}</button>
       </InstructionBanner>
       <div className="navigation-mobile-meta"><button type="button" className="navigation-coverage-toggle" aria-expanded={coverageOpen} aria-controls="navigation-coverage" onClick={() => setCoverageOpen(value => !value)} >{text('Prototype')} · 10 km</button>{coverageOpen && <div id="navigation-coverage" className="navigation-coverage-note" role="status">{text('Landmark coverage is currently limited to a 10 km radius around Siddapura, Bengaluru. Always verify directions.')}</div>}</div>
       <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>km/h</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
-        {voice.error && <p className="navigation-voice-error" role="alert">{voice.error}</p>}
+        {voice.error && <p className="navigation-voice-error" role="alert">{uiMessage(lang, voice.error)}</p>}
         <form id="navigation-text-composer" className="navigation-conversation app-card" data-expanded={typing} onKeyDown={event => { if (event.key === 'Escape' && typing) closeTyping(); }} onSubmit={event => { event.preventDefault(); if (conversation.busy || !conversation.value.trim()) return; conversation.onSend(); if (typing) closeTyping(); }}>
           <input ref={inputRef} aria-label={text("Ask BolChaal during navigation")} value={conversation.value} maxLength={1000} onChange={event => conversation.onChange(event.target.value)} placeholder={text("Ask something along the way…")}/>
           <button type="submit" aria-label={text("Send navigation question")} disabled={conversation.busy || !conversation.value.trim()}><ArrowUp size={17}/></button>
