@@ -2,11 +2,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LogOut } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
+import { useAuth } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 function nonEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 export function AccountChip({ user, disabled, onSignOut }: { user: User; disabled: boolean; onSignOut: () => Promise<void> }) {
+  const { uiLanguage } = useAuth();
+  const lang = uiLanguage ?? 'English';
   const metadata = user.user_metadata ?? {};
   const name = nonEmpty(metadata.full_name) || nonEmpty(metadata.name) || nonEmpty(user.email?.split('@')[0]) || 'Account';
   const photo = nonEmpty(metadata.avatar_url) || nonEmpty(metadata.picture);
@@ -56,7 +60,7 @@ export function AccountChip({ user, disabled, onSignOut }: { user: User; disable
         </div>
       </div>
       <div className="home-account-menu-actions">
-        <button type="button" disabled={disabled} onClick={() => { setOpen(false); void onSignOut(); }}><LogOut size={16} strokeWidth={1.8} aria-hidden="true"/><span>Sign out</span></button>
+        <button type="button" disabled={disabled} onClick={() => { setOpen(false); void onSignOut(); }}><LogOut size={16} strokeWidth={1.8} aria-hidden="true"/><span>{uiText(lang, 'Sign out')}</span></button>
       </div>
     </div>}
   </div>;
