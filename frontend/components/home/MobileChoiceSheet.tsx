@@ -5,6 +5,7 @@ import type { AgentResponse } from '@/types';
 import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiMessage, uiText } from '@/lib/i18n';
 import { hindiPlaceName } from '@/lib/placeNames';
+import { formatLocalizedNumber } from '@/lib/i18n';
 
 type Props = {
   open: boolean; needsLocation: boolean; choices: AgentResponse['choices'];
