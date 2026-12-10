@@ -53,12 +53,17 @@ export default function LanguageSetup({ open, onSelect }: {
           event.stopPropagation();
         }
         if (event.key === 'Tab') {
-          if (event.shiftKey && document.activeElement === firstOption.current) {
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+          );
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
             event.preventDefault();
-            continueButton.current?.focus();
-          } else if (!event.shiftKey && document.activeElement === continueButton.current) {
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
             event.preventDefault();
-            firstOption.current?.focus();
+            first?.focus();
           }
         }
       }}
