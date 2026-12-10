@@ -19,7 +19,7 @@ describe('first-login language setup', () => {
     expect(screen.queryByText(/ಕನ್ನಡ|Kannada/)).toBeNull();
 
     const continueButton = screen.getByRole('button', { name: 'Continue · आगे बढ़ें' });
-    expect(continueButton).toBeDisabled();
+    expect((continueButton as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
     expect(screen.getByRole('button', { name: 'हिन्दी' }).getAttribute('aria-pressed')).toBe('true');
