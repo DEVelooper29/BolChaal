@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { ChevronRight, LocateFixed, MapPin, Sparkles, X } from 'lucide-react';
 import type { AgentResponse } from '@/types';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiMessage, uiText } from '@/lib/i18n';
 
 type Props = {
@@ -13,7 +13,7 @@ type Props = {
 
 export default function MobileChoiceSheet({ open, needsLocation, choices, reply, error, busy, demoSelected, onDismiss, onLocation, onDemo, onChoice }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   useEffect(() => {
