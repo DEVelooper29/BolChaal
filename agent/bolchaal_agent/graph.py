@@ -375,9 +375,10 @@ def build_graph(tools, model, saver):
             landmark = trip_context(state)["nextLandmark"]
             if landmark:
                 metres = landmark["distanceMeters"]
+                spoken_name = landmark.get("displayName") or landmark["name"]
                 return respond(await message(
                     state, f"{landmark['name']} is about {metres} metres from here.",
-                    f"{landmark['name']} यहाँ से लगभग {metres} मीटर दूर है।",
+                    f"{spoken_name} यहाँ से लगभग {metres} मीटर दूर है।",
                     f"{landmark['name']} ಇಲ್ಲಿಂದ ಸುಮಾರು {metres} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.",
                 ), start=start)
         if not auto_detect_text and start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
