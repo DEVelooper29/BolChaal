@@ -12,9 +12,9 @@ import MobileLandmarkCard from './MobileLandmarkCard';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
 import { useUiLanguage } from '@/providers/AuthProvider';
-import { uiMessage, uiText } from '@/lib/i18n';
+import { formatLocalizedDistance, formatLocalizedNumber, uiMessage, uiText } from '@/lib/i18n';
+import { hindiPlaceName } from '@/lib/placeNames';
 
-const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
 type VoiceControls = { listening: boolean; busy: boolean; speaking: boolean; error: string; onToggle: () => void; onStopSpeaking: () => void };
 type LiveAvatar = Exclude<NavigationAvatar, 'sports-car'>;
 const liveAvatars = [{ id: 'car', label: 'Car', Icon: CarFront }, { id: 'cyclist', label: 'Cycle', Icon: Bike }, { id: 'pedestrian', label: 'Human', Icon: Footprints }] as const;
@@ -36,8 +36,9 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
   const openTyping = () => { flushSync(() => setTyping(true)); inputRef.current?.focus(); };
   const closeTyping = () => { setTyping(false); keyboardRef.current?.focus(); };
   const arrived = state.status === 'arrived';
-  const remainingMinutes = state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—';
-  const remainingDistance = state.activeRoute ? distance(state.remainingDistance) : '—';
+  const remainingMinutes = state.activeRoute ? formatLocalizedNumber(Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)), lang) : '—';
+  const remainingDistance = state.activeRoute ? formatLocalizedDistance(state.remainingDistance, lang) : '—';
+  const displayPlaceName = (name: string) => lang === 'Hindi' ? hindiPlaceName(name) : name;
   const label = text(voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak');
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
@@ -50,7 +51,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
         <button className="navigation-end navigation-desktop-trip" type="button" disabled={changingTravelMode} onClick={onClose}>{text(arrived ? 'Done' : 'End navigation')}</button>
       </InstructionBanner>
       <div className="navigation-mobile-meta"><button type="button" className="navigation-coverage-toggle" aria-expanded={coverageOpen} aria-controls="navigation-coverage" onClick={() => setCoverageOpen(value => !value)} >{text('Prototype')} · 10 km</button>{coverageOpen && <div id="navigation-coverage" className="navigation-coverage-note" role="status">{text('Landmark coverage is currently limited to a 10 km radius around Siddapura, Bengaluru. Always verify directions.')}</div>}</div>
-      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>km/h</span></div>
+      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>{text('km/h')}</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
         {voice.error && <p className="navigation-voice-error" role="alert">{uiMessage(lang, voice.error)}</p>}
         <form id="navigation-text-composer" className="navigation-conversation app-card" data-expanded={typing} onKeyDown={event => { if (event.key === 'Escape' && typing) closeTyping(); }} onSubmit={event => { event.preventDefault(); if (conversation.busy || !conversation.value.trim()) return; conversation.onSend(); if (typing) closeTyping(); }}>
@@ -60,7 +61,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
         </form>
         {!typing && !arrived && <MobileLandmarkCard landmark={state.nextLandmark} distance={state.distanceToNextLandmark}/>}
         <div className="navigation-action-row">
-          <div className="navigation-mobile-trip" aria-label={text(arrived ? 'Journey complete' : 'Remaining journey')}>{arrived ? <><strong>{text('Arrived')}</strong><span>{text('Returning home…')}</span></> : <><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} {text("Remaining")}</span></>}</div>
+          <div className="navigation-mobile-trip" aria-label={text(arrived ? 'Journey complete' : 'Remaining journey')}>{arrived ? <><strong>{text('Arrived')}</strong><span>{text('Returning home…')}</span></> : <><strong>{remainingMinutes}<small> {text('min')}</small></strong><span>{remainingDistance} {text("Remaining")}</span></>}</div>
           <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label={text("Type a navigation question")} aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : openTyping()}><Keyboard size={20} aria-hidden="true"/></button>
         <button type="button" className="navigation-voice app-card" aria-label={text(voice.listening ? 'Stop recording' : voice.speaking && !voice.busy ? 'Stop speaking' : 'Start recording')} disabled={voice.busy} onClick={voice.speaking && !voice.listening ? voice.onStopSpeaking : voice.onToggle}>
           <span className="navigation-mic-icon"><VoiceIcon size={19} className={voice.busy ? 'animate-spin' : undefined}/></span><span aria-live="polite">{label}</span><AudioLines size={22} className={voice.listening || voice.speaking ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}/>
