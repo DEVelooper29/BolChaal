@@ -385,6 +385,22 @@ const hindi: Record<string, string> = {
   "Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.": "पहचान-स्थलों का डेटा अभी बेंगलुरु के सिद्धापुरा के आसपास 10 km तक सीमित है।",
   "BolChaal startup": "BolChaal शुरू हो रहा है",
   "The map style could not be loaded. Check your connection and try again.": "मैप स्टाइल लोड नहीं हो सकी। अपना इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+  "Zoom in": "ज़ूम इन",
+  "Zoom out": "ज़ूम आउट",
+  "Reset bearing to north": "दिशा उत्तर पर रीसेट करें",
+  "loading": "लोड हो रहा है",
+  "ready": "तैयार",
+  "fallback": "वैकल्पिक मोड",
+  "preview": "पूर्वावलोकन",
+  "following": "अनुसरण",
+  "transitioning": "बदलाव जारी है",
+  "exploring": "खोज रहे हैं",
+  "navigating": "नेविगेशन जारी है",
+  "paused": "रुका हुआ",
+  "arrived": "पहुँच गए",
+  "stopped": "रुका हुआ",
+  "route_ready": "रास्ता तैयार है",
+  "Starting": "शुरू हो रहा है",
 };
 
 export function uiText(language: UiLanguage, text: string): string {
