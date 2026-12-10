@@ -588,6 +588,19 @@ def build_graph(tools, model, saver):
         }
         return known.get(" ".join(name.casefold().split()), name)
 
+    async def localize_place_name(state, name):
+        if state["turn"]["language"] != "Hindi" or not name:
+            return name
+        translator = getattr(model, "localize_place_name", None)
+        if translator:
+            try:
+                value = await translator(name, "Hindi")
+                if value and re.search(r"[\\u0900-\\u097F]", value) and not re.search(r"[A-Za-z0-9]", value):
+                    return value
+            except CredentialError:
+                logger.warning("[agent] place_name_localization_unavailable")
+        return name
+
     async def natural_navigation_reply(state, facts, fallback):
         generator = getattr(model, "navigation_cue", None)
         if generator:
@@ -632,6 +645,8 @@ def build_graph(tools, model, saver):
         if not prefix:
             return text
         road = await spoken_place_name((step or {}).get("name"), state["turn"]["language"])
+        if road == (step or {}).get("name"):
+            road = await localize_place_name(state, road)
         road_suffix = await message(
             state,
             f" onto {road}" if road else "",
@@ -647,6 +662,8 @@ def build_graph(tools, model, saver):
 
     async def landmark_guidance(state, landmark, steps):
         name = await spoken_place_name(landmark["name"], state["turn"]["language"])
+        if name == landmark["name"]:
+            name = await localize_place_name(state, name)
         return await message(
             state, f"{name} is our next marker. Stay with this road for now—I'll guide you through the turns as they come.",
             f"ठीक है, अगला पहचान-स्थल {name} है। अभी इसी रास्ते पर चलते रहें—आने वाले मोड़ों पर मैं आपको बताता रहूँगा।",
@@ -655,6 +672,8 @@ def build_graph(tools, model, saver):
 
     async def navigation_start(state):
         destination = await spoken_place_name(state["destination"]["name"], state["turn"]["language"])
+        if destination == state["destination"]["name"]:
+            destination = await localize_place_name(state, destination)
         reply = await message(
             state, f"Let's go to {destination}.",
             f"चलिए {destination} चलते हैं।", f"{destination}ಗೆ ಹೋಗೋಣ.",
@@ -703,10 +722,14 @@ def build_graph(tools, model, saver):
         facts["previousSpokenUpdate"] = state.get("last_reply") or None
         next_name = (progress.nextLandmark or {}).get("name")
         spoken_next_name = await spoken_place_name(next_name, state["turn"]["language"]) if next_name else None
+        if spoken_next_name == next_name and next_name and state["turn"]["language"] == "Hindi":
+            spoken_next_name = await localize_place_name(state, next_name)
         instruction = (progress.nextManeuver or {}).get("instruction")
         speech_segments = []
         if progress.arrived:
             destination_name = await spoken_place_name(state["destination"]["name"], state["turn"]["language"])
+            if destination_name == state["destination"]["name"]:
+                destination_name = await localize_place_name(state, destination_name)
             fallback = await message(state, f"You have reached {destination_name}. Navigation is complete.",
                                f"आप {destination_name} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
                                f"ನೀವು {state['destination']['name']} ತಲುಪಿದ್ದೀರಿ. ನ್ಯಾವಿಗೇಶನ್ ಪೂರ್ಣಗೊಂಡಿದೆ.")
