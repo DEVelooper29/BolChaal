@@ -1,13 +1,13 @@
 import { ArrowUp, CheckCircle2, CornerUpLeft, CornerUpRight, Flag, RotateCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RouteLandmark, RouteStep } from '@/types';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 const format = (meters: number) => meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
 
 export default function InstructionBanner({ step, distance, landmark, landmarkDistance, children, arrived = false, destinationName }: { arrived?: boolean; destinationName?: string; step: RouteStep | null; distance: number; landmark?: RouteLandmark | null; landmarkDistance?: number; children?: ReactNode }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   const instruction = (value: string | undefined) => {
