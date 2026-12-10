@@ -32,7 +32,7 @@ export default function LandmarkFeedback({ open, saving, error, onAnswer }: Prop
 
         <div className="px-6 py-6">
           <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Choose the option that best describes your experience.
+            {text('Choose the option that best describes your experience.')}
           </p>
 
           {error && <p role="alert" className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700" >{text(error)}</p>}
