@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AudioLines, X } from 'lucide-react';
 import { authClient } from '@/lib/auth/client';
 import { useAuth } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 export function normalizePhone(value: string) {
   const digits = value.replace(/[\s()-]/g,'');
@@ -12,7 +13,8 @@ export function normalizePhone(value: string) {
 }
 
 export function LoginModal() {
-  const {showLogin,setShowLogin,error: configError} = useAuth();
+  const {showLogin,setShowLogin,error: configError,uiLanguage} = useAuth();
+  const lang = uiLanguage ?? 'English';
   const [phone,setPhone] = useState('');
   const [sent,setSent] = useState('');
   const [otp,setOtp] = useState('');
@@ -84,17 +86,17 @@ export function LoginModal() {
   if (!showLogin) return null;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError('');
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'Sign-in failed.'); }
+    try { await fn(); } catch (e) { setError(uiText(lang, e instanceof Error ? e.message : 'Sign-in failed.')); }
     finally { setBusy(false); }
   };
-  return <div role="dialog" aria-modal="true" aria-label="Sign in to BolChaal" className="auth-map-overlay">
+  return <div role="dialog" aria-modal="true" aria-label={uiText(lang, "Sign in to BolChaal")} className="auth-map-overlay">
     <div ref={paneRef} tabIndex={-1} className="auth-map-pane space-y-4" style={position ? ({ "--auth-map-x": `${position.x}px`, "--auth-map-y": `${position.y}px` } as CSSProperties) : undefined}>
       <div className="auth-map-header">
         <div className="auth-map-brand"><span className="auth-map-brand-icon"><AudioLines size={23} strokeWidth={2.25} aria-hidden="true"/></span><span className="auth-map-wordmark">BolChaal<span>.</span></span></div>
-        <button type="button" disabled={busy} className="auth-map-close" onClick={()=>setShowLogin(false)} aria-label="Close sign-in"><X size={18} aria-hidden="true"/></button>
+        <button type="button" disabled={busy} className="auth-map-close" onClick={()=>setShowLogin(false)} aria-label={uiText(lang, "Close sign-in")}><X size={18} aria-hidden="true"/></button>
       </div>
-      <h1 className="auth-map-title">Speak your way there.</h1>
-      <p className="auth-map-copy">Sign in to your BolChaal account. You can also continue as a guest.</p>
+      <h1 className="auth-map-title">{uiText(lang, "Speak your way there.")}</h1>
+      <p className="auth-map-copy">{uiText(lang, "Sign in to your BolChaal account. You can also continue as a guest.")}</p>
       <button disabled={busy || !!configError} className="auth-map-google w-full rounded-xl border p-3 font-semibold" onClick={()=>void run(async()=>{
         const {error} = await authClient().auth.signInWithOAuth({provider:'google', options:{redirectTo:window.location.origin + '/'}});
         if(error) throw new Error('Google sign-in failed. Please try again.');
@@ -103,7 +105,7 @@ export function LoginModal() {
         <path fill="#34A853" d="M24 44c5.51 0 10.13-1.83 13.55-4.97l-6.61-5.14c-1.83 1.23-4.17 1.96-6.94 1.96-5.33 0-9.86-3.6-11.48-8.44H5.7v5.3A20 20 0 0 0 24 44z"/>
         <path fill="#FBBC05" d="M12.52 27.41a12 12 0 0 1 0-6.82v-5.3H5.7a20 20 0 0 0 0 17.42l6.82-5.3z"/>
         <path fill="#EA4335" d="M24 12.15c3.01 0 5.71 1.04 7.84 3.08l5.88-5.88C34.12 5.99 29.51 4 24 4A20 20 0 0 0 5.7 15.29l6.82 5.3C14.14 15.75 18.67 12.15 24 12.15z"/>
-      </svg><span>Continue with Google</span></button>
+      </svg><span>{uiText(lang, "Continue with Google")}</span></button>
       {process.env.NEXT_PUBLIC_ENABLE_PHONE_OTP === 'true' && <form className="space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{
         if (sent) {
           const {error} = await authClient().auth.verifyOtp({phone:sent,token:otp,type:'sms'});
@@ -116,12 +118,12 @@ export function LoginModal() {
           setSent(number);setRetryAt(Date.now()+60000);
         }
       });}}>
-        {!sent ? <input className="auth-map-input w-full rounded-xl border p-3" aria-label="Mobile number" type="tel" autoComplete="tel" placeholder="+91 mobile number" value={phone} onChange={e=>setPhone(e.target.value)} required/> : <input className="w-full rounded-xl border p-3" aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={e=>setOtp(e.target.value)} pattern="[0-9]{6}" required/>}
-        <button disabled={busy || !!configError} className="w-full rounded-xl bg-emerald-700 p-3 text-white">{sent?'Verify OTP':'Send OTP'}</button>
-        {sent && <button type="button" disabled={busy} onClick={()=>{setSent('');setOtp('');}} className="text-sm text-emerald-800">Change number / request new code</button>}
+        {!sent ? <input className="auth-map-input w-full rounded-xl border p-3" aria-label={uiText(lang, "Mobile number")} type="tel" autoComplete="tel" placeholder={uiText(lang, "+91 mobile number")} value={phone} onChange={e=>setPhone(e.target.value)} required/> : <input className="w-full rounded-xl border p-3" aria-label={uiText(lang, "Verification code")} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={e=>setOtp(e.target.value)} pattern="[0-9]{6}" required/>}
+        <button disabled={busy || !!configError} className="w-full rounded-xl bg-emerald-700 p-3 text-white">{uiText(lang, sent ? 'Verify OTP' : 'Send OTP')}</button>
+        {sent && <button type="button" disabled={busy} onClick={()=>{setSent('');setOtp('');}} className="text-sm text-emerald-800">{uiText(lang, "Change number / request new code")}</button>}
       </form>}
       {(configError||error) && <p role="alert" className="text-sm text-red-700">{configError||error}</p>}
-      <div className="auth-map-guest-row"><button type="button" disabled={busy} className="auth-map-guest text-sm" onClick={()=>setShowLogin(false)}>Continue as guest</button></div>
+      <div className="auth-map-guest-row"><button type="button" disabled={busy} className="auth-map-guest text-sm" onClick={()=>setShowLogin(false)}>{uiText(lang, "Continue as guest")}</button></div>
     </div>
   </div>;
 }
