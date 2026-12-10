@@ -176,7 +176,7 @@ class LanguageModel:
 
     @staticmethod
     def _matches_response_language(text: str, language: str) -> bool:
-        has_devanagari = bool(re.search(r"[\\u0900-\\u097F]", text))
+        has_devanagari = bool(re.search(r"[\u0900-\u097F]", text))
         if language == "Hindi":
             return has_devanagari
         if language == "English":
@@ -189,7 +189,7 @@ class LanguageModel:
             "cues": {f"[[{index}]]": cue for index, cue in enumerate(cues, 1)},
             "language": language,
         })
-        if result is None:
+        if result is None or not self._matches_response_language(result.text, language):
             return None
         pattern = r"\[\[(\d+)\]\]"
         if re.findall(pattern, result.text) != [str(i) for i in range(1, len(cues) + 1)]:
