@@ -293,9 +293,13 @@ def build_graph(tools, model, saver):
             landmark = trip_context(state)["nextLandmark"]
             if landmark:
                 metres = landmark["distanceMeters"]
+                spoken_distance = await localize_numbers(state, str(metres))
+                spoken_name = await spoken_place_name(landmark["name"], state["turn"]["language"])
+                if spoken_name == landmark["name"]:
+                    spoken_name = await localize_place_name(state, spoken_name)
                 return respond(await message(
                     state, f"{landmark['name']} is about {metres} metres from here.",
-                    f"{landmark['name']} यहाँ से लगभग {metres} मीटर दूर है।",
+                    f"{spoken_name} यहाँ से लगभग {spoken_distance} मीटर दूर है।",
                     f"{landmark['name']} ಇಲ್ಲಿಂದ ಸುಮಾರು {metres} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.",
                 ), start=start)
         if not auto_detect_text and start is None and normalized in {"bus stop", "museum", "meuseum", "temple", "hospital"}:
@@ -353,9 +357,12 @@ def build_graph(tools, model, saver):
                                        "पहले एक जगह चुनते हैं। कहाँ चलें?",
                                        "ಮೊದಲು ಒಂದು ಸ್ಥಳ ಆಯ್ಕೆ ಮಾಡೋಣ. ಎಲ್ಲಿಗೆ ಹೋಗೋಣ?"), **cleared)
             distance = round(state["route"]["distanceMeters"])
+            hindi_distance = await localize_numbers(state, str(distance))
             reply = state["last_reply"] if intent.action == "repeat" else await message(
-                state, f"The original route was {distance} metres.", f"मूल मार्ग {distance} मीटर था।",
+                state, f"The original route was {distance} metres.", f"मूल मार्ग {hindi_distance} मीटर था।",
                 f"ಮೂಲ ಮಾರ್ಗ {distance} ಮೀಟರ್ ಇತ್ತು.")
+            if intent.action == "repeat" and state["turn"]["language"] == "Hindi":
+                reply = await localize_text(state, reply)
             return respond(reply, **cleared)
         if intent.action == "navigate" and intent.destination.strip():
             if state.get("start") is None:
