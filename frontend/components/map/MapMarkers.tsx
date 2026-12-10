@@ -138,7 +138,7 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
         entry.popup.remove();
         entry.marker.setPopup(null);
         entry.button.disabled = true;
-        entry.button.setAttribute('aria-label', `${uiText(language, 'Passed landmark')}: ${landmark.name}`);
+        entry.button.setAttribute('aria-label', `${uiText(language, 'Passed landmark')}: ${landmark.displayName ?? landmark.name}`);
         entry.button.classList.add('bolchaal-landmark-completed');
         entry.button.textContent = '✓';
         entry.marker.getElement().classList.add('bolchaal-landmark-completing');
