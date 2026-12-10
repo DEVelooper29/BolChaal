@@ -11,7 +11,7 @@ import InstructionBanner from './InstructionBanner';
 import MobileLandmarkCard from './MobileLandmarkCard';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiMessage, uiText } from '@/lib/i18n';
 
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
@@ -21,7 +21,7 @@ const liveAvatars = [{ id: 'car', label: 'Car', Icon: CarFront }, { id: 'cyclist
 type ConversationControls = { value: string; busy: boolean; onChange: (value: string) => void; onSend: () => void };
 
 export default function NavigationView({ mode, destinationName, liveAvatar = 'car', onLiveAvatarChange, changingTravelMode = false, state, controls, mapSlotRef, developerDockRef, onClose, voice, conversation }: { mode: LocationProviderMode; destinationName?: string; liveAvatar?: LiveAvatar; onLiveAvatarChange?: (avatar: LiveAvatar) => void; changingTravelMode?: boolean; state: NavigationState; controls: ReturnType<typeof useNavigation>['controls']; mapSlotRef: Ref<HTMLDivElement>; developerDockRef: Ref<HTMLDivElement>; onClose: () => void; voice: VoiceControls; conversation: ConversationControls }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   const [consoleOpen, setConsoleOpen] = useState(false);
