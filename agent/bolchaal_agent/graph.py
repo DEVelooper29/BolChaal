@@ -90,7 +90,7 @@ def build_graph(tools, model, saver):
 
     async def message(state, en, hi, kn):
         language = state["turn"]["language"]
-        if language in {"English", "Hindi"}:
+        if language in {"English", "Hindi", "Kannada"}:
             return localized(language, en, hi, kn)
         return await localize_text(state, en)
 
