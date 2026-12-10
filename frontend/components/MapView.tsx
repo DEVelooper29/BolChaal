@@ -93,6 +93,29 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
   const renderedSegments = useMemo(() => landmarkProgressSegments(visibleLandmarks), [visibleLandmarks]);
 
   useEffect(() => {
+    if (!map || !container.current) return;
+    const root = container.current;
+    const applyLabels = () => {
+      const labels: Array<[string, string]> = [
+        ['.maplibregl-ctrl-zoom-in', text('Zoom in')],
+        ['.maplibregl-ctrl-zoom-out', text('Zoom out')],
+        ['.maplibregl-ctrl-compass', text('Reset bearing to north')],
+      ];
+      for (const [selector, label] of labels) {
+        const control = root.querySelector<HTMLButtonElement>(selector);
+        if (control) {
+          control.setAttribute('aria-label', label);
+          control.setAttribute('title', label);
+        }
+      }
+    };
+    applyLabels();
+    const observer = new MutationObserver(applyLabels);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [map, uiLanguage, text]);
+
+  useEffect(() => {
     if (!container.current || mapRef.current) return;
     maplibregl.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
     const instance = new maplibregl.Map({ container: container.current, style: OPENFREEMAP_STYLE, center: start ? toLngLat(start) : DEFAULT_CENTER, zoom: 16, pitch: 45, attributionControl: false, canvasContextAttributes: { antialias: true } });
