@@ -2,7 +2,7 @@
 
 import { Bike, CarFront, Footprints, Pause, Play, RotateCcw } from 'lucide-react';
 import type { NavigationState } from '@/lib/navigation/types';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 const speeds = [
@@ -13,7 +13,7 @@ const speeds = [
 ];
 
 export default function SimulationControls({ state, controls }: { state: NavigationState; controls: { start(): void; pause(): void; resume(): void; reset(): void; setSpeed(value: number): void; setMultiplier(value: number): void; seek(value: number): void; setNoise(value: number): void; startDeviation(value?: number): void; returnToRoute(): void } }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const speed = state.currentSpeed ?? 8.333;
   const selected = speeds.reduce((best, next) => Math.abs(next.value - speed) < Math.abs(best.value - speed) ? next : best);
@@ -36,7 +36,7 @@ export default function SimulationControls({ state, controls }: { state: Navigat
 }
 
 export function SimulationDiagnostics({ state }: { state: NavigationState }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   return <section className="dev-diagnostic-block" aria-label={text("Simulation diagnostics")}>
     <h3>{text('Simulation')}</h3>
