@@ -4,6 +4,7 @@ import { ChevronRight, LocateFixed, MapPin, Sparkles, X } from 'lucide-react';
 import type { AgentResponse } from '@/types';
 import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiMessage, uiText } from '@/lib/i18n';
+import { hindiPlaceName } from '@/lib/placeNames';
 
 type Props = {
   open: boolean; needsLocation: boolean; choices: AgentResponse['choices'];
@@ -16,6 +17,7 @@ export default function MobileChoiceSheet({ open, needsLocation, choices, reply,
   const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
+  const placeName = (value: string) => lang === 'Hindi' ? hindiPlaceName(value) : value;
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -42,7 +44,7 @@ export default function MobileChoiceSheet({ open, needsLocation, choices, reply,
       {choices.length > 0 && <div className="mobile-sheet-options">
         {needsLocation && <p className="mobile-sheet-caption">{text('Matching places')}</p>}
         {choices.map(choice => <button type="button" className="mobile-sheet-option" key={choice.id} disabled={busy} onClick={() => onChoice(choice.id)}>
-          <MapPin size={21} aria-hidden="true"/><span><strong>{choice.name}</strong>{choice.nearby?.length ? <small>{text('Near')} {choice.nearby.slice(0, 2).map(item => item.name).join(', ')}</small> : choice.address ? <small>{choice.address}</small> : null}</span><ChevronRight size={19} aria-hidden="true"/>
+          <MapPin size={21} aria-hidden="true"/><span><strong>{placeName(choice.name)}</strong>{choice.nearby?.length ? <small>{text('Near')} {choice.nearby.slice(0, 2).map(item => placeName(item.name)).join(', ')}</small> : choice.address ? <small>{choice.address}</small> : null}</span><ChevronRight size={19} aria-hidden="true"/>
         </button>)}
       </div>}
       {busy && <p className="mobile-sheet-caption" role="status">{text('Processing your response…')}</p>}
