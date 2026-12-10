@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { FlaskConical, MapPin, Pause, Play } from 'lucide-react';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 const coverage = 'Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.';
 
 export default function PrototypeBanner() {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const localizedCoverage = uiText(lang, coverage); 
   const [paused, setPaused] = useState(false);
