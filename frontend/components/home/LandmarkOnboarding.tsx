@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { uiText, type UiLanguage } from '@/lib/i18n';
+import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -234,11 +234,11 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(payload?.detail || payload?.error || text('Could not save your landmarks.'));
+        throw new Error(uiMessage(lang, payload?.detail || payload?.error || text('Could not save your landmarks.')));
       }
       onComplete(Array.isArray(payload?.landmarkIds) ? payload.landmarkIds : []);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : text('Could not save your landmarks.'));
+      setError(uiMessage(lang, cause instanceof Error ? cause.message : text('Could not save your landmarks.')));
     } finally {
       setSaving(false);
     }
@@ -250,12 +250,12 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/65 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[2rem] bg-white shadow-2xl ring-1 ring-white/20">
         <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-cyan-700 px-6 py-7 text-white sm:px-8">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">Your one-time setup</p>
-          <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">Make directions feel familiar</h2>
-          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">Tell BolChaal three landmarks near your home. I’ll ask for each one separately.</p>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">{text('Your one-time setup')}</p>
+          <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">{text('Make directions feel familiar')}</h2>
+          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">{text('Tell BolChaal three landmarks near your home. I’ll ask for each one separately.')}</p>
           <div className="mt-5 rounded-2xl border border-white/20 bg-white/10 p-4">
-            <p className="text-sm font-semibold">One landmark at a time</p>
-            <p className="mt-1 text-xs leading-5 text-teal-100">Say only the landmark name after each prompt. The microphone starts automatically.</p>
+            <p className="text-sm font-semibold">{text('One landmark at a time')}</p>
+            <p className="mt-1 text-xs leading-5 text-teal-100">{text('Say only the landmark name after each prompt. The microphone starts automatically.')}</p>
             {promptingIndex !== null && listeningIndex === null && (
               <p aria-live="polite" className="mt-3 text-sm font-semibold text-white">
                 {text('Asking for Landmark ' + (promptingIndex + 1) + '…')}
@@ -284,10 +284,10 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
                 />
               </div>
-              {name.trim() && <span className="text-teal-700" aria-label="Name entered">✓</span>}
+              {name.trim() && <span className="text-teal-700" aria-label={text("Name entered")}>✓</span>}
             </div>
           ))}
-          {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700">{error}</p>}
+          {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700" >{uiMessage(lang, error)}</p>}
           <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs font-medium text-slate-500">{text('Landmarks added')}: {names.filter(name => name.trim()).length}/3</p>
             <button
