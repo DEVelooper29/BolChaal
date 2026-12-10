@@ -3,7 +3,7 @@
 import { Bike, CarFront, Footprints, Pause, Play, RotateCcw } from 'lucide-react';
 import type { NavigationState } from '@/lib/navigation/types';
 import { useUiLanguage } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 const speeds = [
   { value: 8.333, label: 'Driving', detail: '30 km/h', Icon: CarFront },
@@ -41,6 +41,6 @@ export function SimulationDiagnostics({ state }: { state: NavigationState }) {
   return <section className="dev-diagnostic-block" aria-label={text("Simulation diagnostics")}>
     <h3>{text('Simulation')}</h3>
     <dl><div><dt>{text('Status')}</dt><dd>{text(state.status)}</dd></div><div><dt>{text('Off route')}</dt><dd>{state.distanceFromRoute.toFixed(1)} m</dd></div><div><dt>{text('GPS accuracy')}</dt><dd>{state.locationAccuracy?.toFixed(0) ?? '—'} m</dd></div><div><dt>{text('Progress')}</dt><dd>{Math.round(state.routeProgress * 100)}%</dd></div></dl>
-    {state.error && <p role="alert">{uiText(uiLanguage ?? 'English', state.error)}</p>}
+    {state.error && <p role="alert">{uiMessage(uiLanguage ?? 'English', state.error)}</p>}
   </section>;
 }
