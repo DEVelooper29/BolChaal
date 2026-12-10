@@ -254,6 +254,39 @@ def test_new_misspelled_destination_takes_priority_over_old_choices(tmp_path):
     assert revised["choices"] == []
 
 
+class DestinationRecordingTools(Tools):
+    def __init__(self, scores):
+        super().__init__(scores)
+        self.queries = []
+
+    async def search_destination(self, query, locality, start=None, exclude=None):
+        self.queries.append(query)
+        return await super().search_destination(query, locality, start, exclude)
+
+
+@pytest.mark.parametrize(("text", "language", "expected_query"), [
+    ("I want to go to Siddhapura bus stop", "English", "Siddhapura bus stop"),
+    ("mujhe siddhapura bustop jaan hai", "Hindi", "siddhapura bustop"),
+    ("Mujhe Siddhapura bus stop jaana hai", "Hindi", "Siddhapura bus stop"),
+])
+def test_natural_english_and_romanized_hindi_commands_search_the_place_name(
+    tmp_path, text, language, expected_query,
+):
+    tools, model = DestinationRecordingTools([]), Model()
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, model)
+    with TestClient(app) as client:
+        reply, _ = turn(
+            client, str(uuid4()), text=text, language=language,
+            autoDetectLanguage=False, coordinates=START,
+        )
+
+    assert reply["status"] == "reply"
+    assert tools.queries == [expected_query]
+    # Explicit destination commands are extracted deterministically; an LLM
+    # must not reinterpret the destination under the selected UI language.
+    assert model.calls == 0
+
+
 def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
     class ChatModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
