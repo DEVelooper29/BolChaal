@@ -10,6 +10,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from .graph import build_graph
 from .language import LanguageModel, Settings
+from .hindi import hindi_numeric_text
 from .logging_config import configure_file_logging
 from .models import Turn
 from .tools import NavigationTools, logger, trace_id
@@ -176,6 +177,11 @@ def create_app(settings=None, navigation=None, language_model=None):
                 "needsLocation": state.get("status") == "missing_input" and state.get("needs_location", False),
                 "retryAvailable": bool(state.get("retry")),
             }
+            if response["language"] == "Hindi":
+                response["reply"] = hindi_numeric_text(response["reply"])
+                response["speechSegments"] = [
+                    hindi_numeric_text(segment) for segment in response["speechSegments"]
+                ]
             await conn.execute("INSERT INTO turn_replies VALUES (?, ?, ?, ?)",
                                (session, turn_id, request, json.dumps(response)))
             await conn.commit()
