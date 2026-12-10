@@ -58,7 +58,7 @@ def build_graph(tools, model, saver):
             try:
                 translated = await translator(text, language)
                 if translated:
-                    if language != "Hindi" or re.search(r"[\\u0900-\\u097F]", translated):
+                    if language != "Hindi" or re.search(r"[\u0900-\u097F]", translated):
                         return translated
             except CredentialError:
                 logger.warning("[agent] static_localization_unavailable language=%s", language)
@@ -338,11 +338,11 @@ def build_graph(tools, model, saver):
         if intent.reply and intent.action in {"chat", "clarify"}:
             reply = intent.reply
             language = state["turn"]["language"]
-            has_devanagari = bool(re.search(r"[\\u0900-\\u097F]", reply))
+            has_devanagari = bool(re.search(r"[\u0900-\u097F]", reply))
             language_mismatch = (language == "Hindi" and not has_devanagari) or (language == "English" and has_devanagari)
             if language_mismatch:
                 reply = await localize_text(state, reply)
-                has_devanagari = bool(re.search(r"[\\u0900-\\u097F]", reply))
+                has_devanagari = bool(re.search(r"[\u0900-\u097F]", reply))
                 still_mismatched = (language == "Hindi" and not has_devanagari) or (language == "English" and has_devanagari)
                 if still_mismatched:
                     reply = await message(
@@ -539,7 +539,7 @@ def build_graph(tools, model, saver):
                 and "keep an eye out" in str(facts.get("previousSpokenUpdate") or "").casefold()
             )
             language = state["turn"]["language"]
-            has_devanagari = bool(reply and re.search(r"[\\u0900-\\u097F]", reply))
+            has_devanagari = bool(reply and re.search(r"[\u0900-\u097F]", reply))
             correct_language = (
                 (language == "Hindi" and has_devanagari)
                 or (language == "English" and not has_devanagari)
