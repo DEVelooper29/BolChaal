@@ -1,9 +1,9 @@
 import { AudioLines } from 'lucide-react';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 export default function LoadingScreen() {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   return <main className="bolchaal-splash" aria-label={uiText(lang, "BolChaal startup")}>
     <svg className="splash-map" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
