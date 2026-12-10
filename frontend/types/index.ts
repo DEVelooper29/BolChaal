@@ -2,8 +2,6 @@ export type Coordinates = { latitude: number; longitude: number };
 export type Place = {
   id: string;
   name: string;
-  displayName?: string;
-  displayAliases?: string[];
   aliases: string[];
   category: string;
   description: string | null;
@@ -45,6 +43,8 @@ export type RouteLandmark = {
   osmId?: string;
   osmType?: 'node' | 'way' | 'relation';
   name: string;
+  displayName?: string;
+  displayAliases?: string[];
   aliases: string[];
   category: string | null;
   latitude: number;
