@@ -1,6 +1,7 @@
 import type { RouteLandmark } from '@/types';
 import type { UiLanguage } from '@/lib/i18n';
 import { uiText } from '@/lib/i18n';
+import { hindiPlaceName } from '@/lib/placeNames';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -53,7 +54,7 @@ export function createLandmarkPopupContent(landmark: RouteLandmark, language: Ui
   eyebrow.textContent = uiText(language, 'Route landmark');
   const name = document.createElement('h3');
   name.className = 'landmark-popup-name';
-  name.textContent = landmark.name;
+  name.textContent = hindiPlaceName(landmark.name, language);
   const category = document.createElement('div');
   category.className = 'landmark-popup-category';
   category.textContent = formatLandmarkCategory(landmark.category, language);
@@ -70,7 +71,7 @@ export function createLandmarkPopupContent(landmark: RouteLandmark, language: Ui
     label.textContent = uiText(language, 'Also known as');
     const values = document.createElement('div');
     values.className = 'landmark-popup-alias-values';
-    values.textContent = [...new Set(aliases)].join(' · ');
+    values.textContent = [...new Set(aliases)].map(alias => hindiPlaceName(alias, language)).join(' · ');
     section.append(label, values);
     card.append(section);
   }
