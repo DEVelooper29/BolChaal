@@ -59,9 +59,9 @@ async function checkServiceHealth(path: string): Promise<boolean> {
 }
 
 export default function Home() {
-  const { session, loading, showLogin } = useAuth();
+  const { session, loading, showLogin, uiLanguage } = useAuth();
   if (loading) return <LoadingScreen/>;
-  return <><div className="auth-app-content" inert={showLogin}><HomeContent key={session?.user.id ?? 'guest'}/></div><LoginModal/></>;
+  return <><div className="auth-app-content" inert={showLogin || (Boolean(session) && !uiLanguage)}><HomeContent key={session?.user.id ?? 'guest'}/></div><LoginModal/></>;
 }
 
 function HomeContent() {
