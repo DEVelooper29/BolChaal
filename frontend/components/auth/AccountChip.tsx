@@ -2,14 +2,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LogOut } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 function nonEmpty(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 export function AccountChip({ user, disabled, onSignOut }: { user: User; disabled: boolean; onSignOut: () => Promise<void> }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const metadata = user.user_metadata ?? {};
   const name = nonEmpty(metadata.full_name) || nonEmpty(metadata.name) || nonEmpty(user.email?.split('@')[0]) || 'Account';
