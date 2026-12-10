@@ -123,7 +123,8 @@ def build_graph(tools, model, saver):
                 label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
             detail = choice.get("locality") or (choice.get("address") if choice.get("source") == "openstreetmap" else None)
             if detail:
-                label += f" ({detail})"
+                display_detail = await display_name(detail) if language == "Hindi" else detail
+                label += f" ({display_detail})"
             display_index = await message(state, str(index), ("पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ")[index - 1] if 1 <= index <= 5 else str(index), str(index))
             names.append(f"{display_index}. {label}")
         count = len(choices)
