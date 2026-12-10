@@ -440,6 +440,8 @@ def build_graph(tools, model, saver):
             reply = state["last_reply"] if intent.action == "repeat" else await message(
                 state, f"The original route was {distance} metres.", f"मूल मार्ग {distance} मीटर था।",
                 f"ಮೂಲ ಮಾರ್ಗ {distance} ಮೀಟರ್ ಇತ್ತು.")
+            if intent.action == "repeat" and state["turn"]["language"] == "Hindi":
+                reply = await localize_text(state, reply)
             return respond(reply, **cleared)
         if intent.action == "navigate" and intent.destination.strip():
             if state.get("start") is None:
