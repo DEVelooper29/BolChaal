@@ -16,7 +16,7 @@ import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
 import LandmarkFeedback from '@/components/home/LandmarkFeedback';
 import LanguageMenu from '@/components/home/LanguageMenu';
 import LanguageSetup from '@/components/home/LanguageSetup';
-import { uiText, type UiLanguage } from '@/lib/i18n';
+import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
@@ -134,6 +134,10 @@ function HomeContent() {
   const [mapSearchPending, setMapSearchPending] = useState<'request' | 'route' | 'landmarks' | null>(null);
   const [simulationRoutePending, setSimulationRoutePending] = useState(false);
   const [status, setStatus] = useState(uiText(currentLanguage, 'Tap the microphone and tell me where you want to go.'));
+  useEffect(() => {
+    setStatus(uiText(currentLanguage, 'Tap the microphone and tell me where you want to go.'));
+    setError('');
+  }, [currentLanguage]);
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
   const [demoLocation, setDemoLocation] = useState(false);
@@ -369,7 +373,7 @@ function HomeContent() {
   };
 
   const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null, onComplete?: () => void) => {
-    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); onComplete?.(); return; }
+    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus(uiText(currentLanguage, 'Speech playback is not supported in this browser.')); onComplete?.(); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
     const selectedSpeechLanguage = languageOptions.find(item => item.value === replyLanguage);
@@ -534,8 +538,8 @@ function HomeContent() {
       }
       if (phase === 'home' && result.status === 'navigation_active' && event.event === 'text' && result.route) setPendingVoiceStart(true);
       if (result.status === 'arrived') {
-        if (phaseRef.current === 'navigating' || phaseRef.current === 'entering') announceArrival(result.language || currentLanguage);
-        else if (phaseRef.current === 'home') setStatus(result.reply || 'Destination reached.');
+        if (phaseRef.current === 'navigating' || phaseRef.current === 'entering') announceArrival(currentLanguage);
+        else if (phaseRef.current === 'home') setStatus(result.reply || uiText(currentLanguage, 'Destination reached'));
       }
       if (event.event === 'text') setTranscript('');
       return result;
@@ -639,7 +643,7 @@ function HomeContent() {
     automaticLocationRequested.current = true;
 
     if (sessionStorage.getItem('bolchaal-demo-location') === 'true') {
-      setStatus('Siddapura demo location is ready. Tell me your destination.');
+      setStatus(uiText(currentLanguage, 'Siddapura demo location is ready. Tell me your destination.'));
       return;
     }
 
@@ -647,21 +651,21 @@ function HomeContent() {
     setLocationPending(true);
     setLocationError(false);
     setError('');
-    setStatus('Getting your current location…');
+    setStatus(uiText(currentLanguage, 'Getting your current location…'));
 
     void getLocation()
       .then(() => {
         if (sessionStorage.getItem('bolchaal-demo-location') === 'true') return;
         setLocationError(false);
         setError('');
-        setStatus('Your location is ready. Tell me your destination.');
+        setStatus(uiText(currentLanguage, 'Your location is ready. Tell me your destination.'));
       })
       .catch(cause => {
         if (sessionStorage.getItem('bolchaal-demo-location') === 'true') return;
         const message = cause instanceof Error ? cause.message : 'Location unavailable.';
         setLocationError(true);
         setError(message);
-        setStatus('Could not set your location automatically. Tap Retry location or use Siddapura demo.');
+        setStatus(uiText(currentLanguage, 'Could not set your location automatically. Tap Retry location or use Siddapura demo.'));
       })
       .finally(() => {
         locationRequestPending.current = false;
@@ -677,22 +681,22 @@ function HomeContent() {
     try {
       const form = new FormData();
       form.append('audio', blob, 'bolchaal-recording.webm');
-      setStatus('Understanding your voice…');
+      setStatus(uiText(currentLanguage, 'Understanding your voice…'));
       const sttStarted = performance.now();
       const transcription = await fetch('/api/transcribe', { method: 'POST', headers: { 'X-Request-ID': voiceTrace }, body: form });
       const transcriptionData = await transcription.json();
       console.info('[perf]', { component: 'browser', stage: 'voice.transcription', trace: voiceTrace, duration_ms: Math.round(performance.now() - sttStarted), status: transcription.status });
       clientLog('transcription_response', { status: transcription.status, ok: transcription.ok, transcriptCharacters: String(transcriptionData.text || '').length });
-      if (!transcription.ok) throw new Error(transcriptionData.error || 'Speech recognition failed.');
+      if (!transcription.ok) throw new Error(transcriptionData.error || uiText(currentLanguage, 'Speech recognition failed.'));
       const text = String(transcriptionData.text || '').trim();
-      if (!text) throw new Error('I could not hear that clearly. Please try again.');
+      if (!text) throw new Error(uiText(currentLanguage, 'I could not hear that clearly. Please try again.'));
       setTranscript(text);
-      setStatus('Sending your request…');
+      setStatus(uiText(currentLanguage, 'Sending your request…'));
       await submit({ event: 'text', text }, start ?? undefined, undefined, voiceTrace);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'Something went wrong.';
+      const message = uiMessage(currentLanguage, e instanceof Error ? e.message : 'Something went wrong.');
       clientError('audio_processing_failed', { reason: message });
-      setError(message); setStatus(message); speak(message);
+      setError(message); setStatus(message); speak(message, currentLanguage);
     } finally {
       console.info('[perf]', { component: 'browser', stage: 'voice.processing_total', trace: voiceTrace, duration_ms: Math.round(performance.now() - voiceStarted) });
       clientLog('audio_processing_finished'); setBusy(false);
@@ -715,11 +719,11 @@ function HomeContent() {
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         void processAudio(blob);
       };
-      recorder.start(); clientLog('recording_started', { mimeType: recorder.mimeType || 'unknown' }); setListening(true); setStatus('Listening… Tap stop when you are done speaking.');
-    } catch (e) { clientError('recording_start_failed', { reason: e instanceof Error ? e.name : 'unknown' }); setError('Microphone permission is required. Please allow microphone access and try again.'); }
+      recorder.start(); clientLog('recording_started', { mimeType: recorder.mimeType || 'unknown' }); setListening(true); setStatus(uiText(currentLanguage, 'Listening… Tap stop when you are done speaking.'));
+    } catch (e) { clientError('recording_start_failed', { reason: e instanceof Error ? e.name : 'unknown' }); setError(uiText(currentLanguage, 'Microphone permission is required. Please allow microphone access and try again.')); }
   };
 
-  const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus('Processing your voice…'); };
+  const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus(uiText(currentLanguage, 'Processing your voice…')); };
 
   const requestLocation = async () => {
     if (locationRequestPending.current || busy || listening || sending.current) return;
@@ -741,7 +745,7 @@ function HomeContent() {
       const message = cause instanceof Error ? cause.message : 'Location unavailable.';
       setLocationError(true);
       setError(message);
-      setStatus('Could not get your location. Allow access and retry, or use Siddapura demo.');
+      setStatus(uiText(currentLanguage, 'Could not get your location. Allow access and retry, or use Siddapura demo.'));
     } finally {
       locationRequestPending.current = false;
       setLocationPending(false);
@@ -757,7 +761,7 @@ function HomeContent() {
     if (needsLocation) await submit({ event: 'location' }, SIDDAPURA_DEMO_LOCATION);
     else {
       setRoute(null); setDestination(null);
-      setStatus('Siddapura demo location is ready. Tell me where you want to go.');
+      setStatus(uiText(currentLanguage, 'Siddapura demo location is ready. Tell me where you want to go.'));
     }
   };
   const useExample = (text: string) => { setTranscript(text); document.getElementById('heard-input')?.focus(); };
@@ -766,7 +770,7 @@ function HomeContent() {
     if (!landmarkFeedback || landmarkFeedbackSaving) return;
     setLandmarkFeedbackSaving(true);
     setLandmarkFeedbackError('');
-    speak('Saving your landmark feedback.', currentLanguage);
+    speak(uiText(currentLanguage, 'Saving your landmark feedback.'), currentLanguage);
     try {
       const response = await request('/api/navigation/landmark-feedback', {
         method: 'POST',
@@ -783,12 +787,12 @@ function HomeContent() {
         personalPreferencesRef.current[id] = Math.max(-0.15, Math.min(0.20, previous + delta));
       }
       setLandmarkFeedback(null);
-      speak(helpful
+      speak(uiText(currentLanguage, helpful
         ? 'Thank you. I will remember that these landmarks were helpful.'
-        : 'Thank you. I will use your feedback to improve future landmark choices.',
+        : 'Thank you. I will use your feedback to improve future landmark choices.'),
         currentLanguage);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not save your feedback.';
+      const message = uiMessage(currentLanguage, cause instanceof Error ? cause.message : 'Could not save your feedback.');
       setLandmarkFeedbackError(message);
       speak(message, currentLanguage);
     } finally {
@@ -801,7 +805,7 @@ function HomeContent() {
     setStart(source);
     setDestination({ id: 'simulation-destination', name: 'Simulation destination', ...target, source: 'bolchaal' });
     setRoute(simulationRoute);
-    setStatus('Actual OSRM route loaded. Start simulation when ready.');
+    setStatus(uiText(currentLanguage, 'Actual OSRM route loaded. Start simulation when ready.'));
   };
 
   const beginNavigation = async (mode: LocationProviderMode) => {
@@ -924,13 +928,13 @@ function HomeContent() {
     const navigating = phase === 'navigating';
     if (phase !== 'home' && !navigating) return;
     const origin = navigating ? navState.currentLocation : start ?? route.snappedStart;
-    if (!origin) { setError('Waiting for your current location. Try again.'); return; }
+    if (!origin) { setError(uiText(currentLanguage, 'Waiting for your current location. Try again.')); return; }
     travelModeChanging.current = true;
     setChangingTravelMode(true);
     pendingNavigationLocation.current = null;
     stopSpeaking();
     setError('');
-    setStatus('Finding a route for your selected travel mode…');
+    setStatus(uiText(currentLanguage, 'Finding a route for your selected travel mode…'));
     try {
       // Let any in-flight progress request finish before changing the agent route.
       while (sending.current) await new Promise(resolve => window.setTimeout(resolve, 100));
@@ -938,21 +942,21 @@ function HomeContent() {
       const coordinates = { latitude: origin.latitude, longitude: origin.longitude };
       if (destination.id === 'simulation-destination') {
         const response = await fetch('/api/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({start: coordinates, destination: { latitude: destination.latitude, longitude: destination.longitude }, travelMode: next}) });
-        if (!response.ok) throw new Error('Could not calculate the new route.');
+        if (!response.ok) throw new Error(uiText(currentLanguage, 'Could not calculate the new route.'));
         const result: RouteResult = await response.json();
-        if (result.travelMode !== next) throw new Error('The routing service did not return the selected mode.');
-        setRoute(result); setStart(coordinates); setStatus('Route updated.');
+        if (result.travelMode !== next) throw new Error(uiText(currentLanguage, 'The routing service did not return the selected mode.'));
+        setRoute(result); setStart(coordinates); setStatus(uiText(currentLanguage, 'Route updated.'));
       } else {
         const result = await submit({ event: 'travel_mode_change', travelMode: next }, coordinates);
         if (!result || result.route?.travelMode !== next || !['route_ready','navigation_active'].includes(result.status)) {
-          setError(result?.reply || 'Could not change travel mode. Your previous route is unchanged.');
+          setError(uiMessage(currentLanguage, result?.reply || 'Could not change travel mode. Your previous route is unchanged.'));
           return;
         }
       }
       lastNavigationUpdate.current = Date.now();
     } catch {
-      setError('Could not change travel mode. Your previous route is unchanged.');
-      setStatus('Travel mode change failed.');
+      setError(uiText(currentLanguage, 'Could not change travel mode. Your previous route is unchanged.'));
+      setStatus(uiText(currentLanguage, 'Travel mode change failed.'));
     } finally {
       pendingNavigationLocation.current = null;
       travelModeChanging.current = false;
@@ -977,7 +981,7 @@ function HomeContent() {
           <div><div className="home-brand-name">BolChaal<span>.</span></div><div className="home-brand-tagline">{uiText(currentLanguage, 'Speak your way there')}</div></div>
         </div>
         <div className="home-header-actions">
-          {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError('Unable to sign out.'))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>{uiText(currentLanguage, 'Sign in')}</button>}
+          {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError(uiText(currentLanguage, 'Unable to sign out.')))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>{uiText(currentLanguage, 'Sign in')}</button>}
           <span className="home-location" title={locationLabel}><MapPin size={14} aria-hidden="true"/><span>{locationLabel}</span></span>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label={uiText(currentLanguage, 'Replay onboarding guide')} title={uiText(currentLanguage, 'Quick guide')} onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>{uiText(currentLanguage, 'Guide')}</span></button>
           {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} aria-expanded={consoleOpen} title={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} onClick={() => setConsoleOpen(open => !open)}>
@@ -1087,7 +1091,7 @@ function HomeContent() {
           mapToolsRef={setHomeDeveloperDock}
           registerMapPicker={handler => {
             mapPickerRef.current = handler;
-            setStatus(handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.');
+            setStatus(uiText(currentLanguage, handler ? 'Click the map to set that simulation coordinate.' : 'Simulation coordinate selected.'));
           }}
         />}
   </main>
@@ -1145,7 +1149,7 @@ function HomeContent() {
     speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
     onAnswer={answer => {
       if (answer === null) {
-        speak('Skipping landmark feedback. Thank you for completing your journey.', currentLanguage);
+        speak(uiText(currentLanguage, 'Skipping landmark feedback. Thank you for completing your journey.'), currentLanguage);
         setLandmarkFeedback(null);
       } else void submitLandmarkFeedback(answer);
     }}
