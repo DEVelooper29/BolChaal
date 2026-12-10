@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, AudioLines, Check, Keyboard, MapPin, Mic, Navigation, Route, Terminal, X } from 'lucide-react';
 import { DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 const STORAGE_KEY = 'bolchaal-onboarding-v1';
@@ -33,7 +33,7 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   developerEnabled?: boolean; developerOpen?: boolean; onOpenDeveloper?(): void;
   onDemoLocation(): void; onExample(text: string): void;
 }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   const [mounted,setMounted] = useState(false);
