@@ -32,6 +32,11 @@ export function useAuth() {
   return value;
 }
 
+export function useUiLanguage(): UiLanguage {
+  const value = useContext(Context);
+  return value?.uiLanguage ?? 'English';
+}
+
 export function AuthProvider({children}: {children: ReactNode}) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
