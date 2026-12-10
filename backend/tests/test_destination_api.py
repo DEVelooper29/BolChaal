@@ -75,6 +75,24 @@ def test_command_prefixes_and_common_variants_are_normalized():
     assert normalize_destination_query("Please, take me to Shri Aai Mathaji Bus Stop!") == "sri aai mathaji busstop"
     assert normalize_destination_query("Can you take me to City Market?") == "city market"
     assert normalize_destination_query("me to cubban park") == "cubban park"
+    assert normalize_destination_query("I want to go to Siddhapura bus stop") == "siddhapura busstop"
+    assert normalize_destination_query("Siddhapura bustop") == "siddhapura busstop"
+
+
+def test_siddhapura_bustop_spelling_matches_siddapura_bus_stop():
+    supabase = FakeLandmarkSupabase([
+        landmark(
+            302,
+            name="Siddapura Bus Stop",
+            aliases=["Siddapura Bus Stand", "Siddharpura Bus Stop"],
+            category="bus_stop",
+        ),
+    ])
+    response = client_with(supabase).get(
+        "/api/destination", params={"q": "Siddhapura bustop"}
+    )
+    assert response.status_code == 200
+    assert response.json()["results"][0]["name"] == "Siddapura Bus Stop"
 
 
 def test_rank_matches_selects_clear_winner_and_keeps_close_candidates():
