@@ -435,6 +435,14 @@ const hindi: Record<string, string> = {
   "The map style could not be loaded.": "मैप स्टाइल लोड नहीं हो सकी।",
   "Navigation updates are unavailable. Please check the logs and API credentials.": "नेविगेशन अपडेट उपलब्ध नहीं हैं। कृपया लॉग और API कुंजियाँ जाँचें।",
   "Prototype notice: Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.": "प्रोटोटाइप सूचना: पहचान-स्थलों का डेटा अभी बेंगलुरु के सिद्धापुरा के आसपास 10 km तक सीमित है।",
+  "Navigation": "नेविगेशन",
+  "Finding landmarks along your route": "आपके रास्ते पर पहचान-स्थल ढूँढे जा रहे हैं",
+  "Updating your route": "आपका रास्ता अपडेट किया जा रहा है",
+  "Finding your route": "आपका रास्ता ढूँढा जा रहा है",
+  "Checking your request": "आपके अनुरोध की जाँच की जा रही है",
+  "Selecting useful checkpoints…": "काम के पहचान-स्थल चुने जा रहे हैं…",
+  "Calculating directions and landmarks…": "दिशाएँ और पहचान-स्थल तय किए जा रहे हैं…",
+  "Connecting to your navigation assistant…": "आपके नेविगेशन सहायक से जुड़ रहे हैं…",
 };
 
 export function uiText(language: UiLanguage, text: string): string {
