@@ -734,12 +734,12 @@ function HomeContent() {
       setLocationError(false);
       setDemoLocation(false);
       sessionStorage.removeItem('bolchaal-demo-location');
-      setStatus('Getting your current location…');
+      setStatus(uiText(currentLanguage, 'Getting your current location…'));
       const coordinates = await getLocation();
       if (needsLocation) await submit({ event: 'location' }, coordinates);
       else {
         if (route) { setRoute(null); setDestination(null); }
-        setStatus('Your location is ready. Tell me your destination.');
+        setStatus(uiText(currentLanguage, 'Your location is ready. Tell me your destination.'));
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Location unavailable.';
