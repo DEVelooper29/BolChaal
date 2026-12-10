@@ -754,6 +754,11 @@ def build_graph(tools, model, saver):
             return respond("", "navigation_active", **updates,
                            announced_navigation_ids=announced_base)
         facts = await localize_named_data(state, progress.model_dump())
+        destination = state.get("destination") or {}
+        facts["destination"] = {
+            "name": destination.get("name"),
+            "displayName": destination.get("displayName") or destination.get("name"),
+        }
         facts["previousSpokenUpdate"] = state.get("last_reply") or None
         next_landmark = facts.get("nextLandmark") or {}
         next_name = next_landmark.get("displayName") or next_landmark.get("name")
