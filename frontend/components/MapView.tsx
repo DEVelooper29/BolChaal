@@ -18,7 +18,7 @@ import type { VehicleLayerStatus, NavigationAvatar } from './map/VehicleCustomLa
 import MapBuildings from './map/MapBuildings';
 import RouteSearchOverlay, { type RouteSearchMode } from './map/RouteSearchOverlay';
 import VehicleTuningControls from './map/VehicleTuningControls';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
 import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavigationTransition';
@@ -32,7 +32,7 @@ const DEFAULT_MAP_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], lati
 type MapViewProps = { revealRouteId?: string; routeSearch?: RouteSearchMode | null; routeSearchOrigin?: Coordinates | null; start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
 
 export default function MapView({ revealRouteId, routeSearch = null, routeSearchOrigin, start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight, getOverviewLeftInset, avatar = 'car' }: MapViewProps) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
