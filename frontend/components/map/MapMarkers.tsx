@@ -169,7 +169,8 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
     const interval = Math.min(300, 3000 / Math.max(1, ordered.length - 1));
     ordered.forEach((landmark, index) => {
       const existing = registry.get(landmark.id);
-      const entry = existing ?? createLandmarkMarker(map, landmark);
+      const entry = existing ?? createLandmarkMarker(map, landmark, language);
+      if (existing) entry.popup.setDOMContent(createLandmarkPopupContent(landmark, language));
       registry.set(landmark.id, entry);
       if (shouldReveal && !existing) {
         entry.button.style.setProperty('--landmark-reveal-delay', `${index * interval}ms`);
@@ -204,6 +205,7 @@ export function UserLocationMarker({ map, location, language = 'English' }: { ma
     } else {
       marker.current.setLngLat(toLngLat(location));
     }
+    marker.current.getElement().setAttribute('aria-label', uiText(language, 'Current location'));
     marker.current.setRotation(location.heading ?? 0);
   }, [language, location, map]);
   useEffect(() => () => { marker.current?.remove(); marker.current = null; }, []);
