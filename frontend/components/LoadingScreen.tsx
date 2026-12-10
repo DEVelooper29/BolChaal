@@ -1,6 +1,10 @@
 import { AudioLines } from 'lucide-react';
+import { useAuth } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 export default function LoadingScreen() {
+  const { uiLanguage } = useAuth();
+  const lang = uiLanguage ?? 'English';
   return <main className="bolchaal-splash" aria-label="BolChaal startup">
     <svg className="splash-map" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
       <g stroke="currentColor" strokeWidth="1.5">
@@ -16,10 +20,10 @@ export default function LoadingScreen() {
         <span className="splash-logo"><AudioLines size={44} strokeWidth={2.2}/></span>
       </div>
       <h1>BolChaal<span>.</span></h1>
-      <p className="splash-tagline">Speak your way there.</p>
+      <p className="splash-tagline">{uiText(lang, "Speak your way there.")}</p>
       <div className="splash-progress" aria-hidden="true"><span/></div>
-      <p className="splash-status">Getting things ready<span aria-hidden="true">…</span></p>
+      <p className="splash-status">{uiText(lang, "Getting things ready")}<span aria-hidden="true">…</span></p>
     </div>
-    <p className="splash-footer">Voice-first navigation <span aria-hidden="true">·</span> Built for Bharat</p>
+    <p className="splash-footer">{uiText(lang, "Voice-first navigation")} <span aria-hidden="true">·</span> {uiText(lang, "Built for Bharat")}</p>
   </main>;
 }
