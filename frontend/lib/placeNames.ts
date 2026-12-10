@@ -23,6 +23,6 @@ const KNOWN_HINDI_NAMES: Record<string, string> = {
 
 export function hindiPlaceName(name: string, language: UiLanguage = 'Hindi'): string {
   if (language !== 'Hindi') return name;
-  const normalized = name.trim().replace(/\\s+/g, ' ').toLocaleLowerCase('en-IN');
+  const normalized = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-IN');
   return KNOWN_HINDI_NAMES[normalized] ?? name;
 }
