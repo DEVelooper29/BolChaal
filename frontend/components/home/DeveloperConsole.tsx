@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref, type PointerEven
 import { Activity, GripHorizontal, Minus, SlidersHorizontal, Terminal, X } from 'lucide-react';
 import type { Coordinates, RouteResult } from '@/types';
 import SimulationRouteBuilder from '@/components/navigation/SimulationRouteBuilder';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 type DeveloperConsoleProps = {
@@ -17,7 +17,7 @@ type DeveloperConsoleProps = {
 };
 
 export default function DeveloperConsole({ open, onOpenChange, onRoute, onRoutePendingChange, registerMapPicker, mapToolsRef }: DeveloperConsoleProps) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   return <DeveloperConsoleDock open={open} onOpenChange={onOpenChange} mapToolsRef={mapToolsRef} subtitle={uiText(uiLanguage ?? 'English', 'Route preview')}>
     <SimulationRouteBuilder onRoute={onRoute} onRoutePendingChange={onRoutePendingChange} registerMapPicker={registerMapPicker}/>
   </DeveloperConsoleDock>;
@@ -35,7 +35,7 @@ export function DeveloperConsoleDock({ open, onOpenChange, children, mapToolsRef
   open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode;
   mapToolsRef?: Ref<HTMLDivElement>; diagnostics?: ReactNode; subtitle?: string;
 }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const localizedTabs = tabs.map(item => ({ ...item, label: text(item.label) }));
   const [tab, setTab] = useState<Tab>('simulation');
