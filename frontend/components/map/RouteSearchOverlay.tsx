@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import { Route } from 'lucide-react';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Coordinates } from '@/types';
+import { useUiLanguage } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 export type RouteSearchMode = 'request' | 'route' | 'landmarks';
 
@@ -13,6 +15,8 @@ export default function RouteSearchOverlay({ map, origin, mode, navigating = fal
   map: MapLibreMap | null; origin: Coordinates | null;
   mode: RouteSearchMode; navigating?: boolean;
 }) {
+  const uiLanguage = useUiLanguage();
+  const text = (value: string) => uiText(uiLanguage, value);
   const ambientRef = useRef<HTMLDivElement>(null);
   const latitude = origin?.latitude;
   const longitude = origin?.longitude;
@@ -58,9 +62,9 @@ export default function RouteSearchOverlay({ map, origin, mode, navigating = fal
     <div className="route-search-hud" role="status" aria-live="polite">
       <span className="route-search-spinner" aria-hidden="true"><Route size={21} strokeWidth={1.65}/><i/></span>
       <div className="route-search-hud-copy">
-        <span className="route-search-kicker">BOLCHAAL <span>·</span> NAVIGATION</span>
-        <strong>{mode === 'landmarks' ? 'Finding landmarks along your route' : mode === 'route' ? (navigating ? 'Updating your route' : 'Finding your route') : 'Checking your request'}</strong>
-        <small>{mode === 'landmarks' ? 'Selecting useful checkpoints…' : mode === 'route' ? 'Calculating directions and landmarks…' : 'Connecting to your navigation assistant…'}</small>
+        <span className="route-search-kicker">BOLCHAAL <span>·</span> {text('Navigation')}</span>
+        <strong>{text(mode === 'landmarks' ? 'Finding landmarks along your route' : mode === 'route' ? (navigating ? 'Updating your route' : 'Finding your route') : 'Checking your request')}</strong>
+        <small>{text(mode === 'landmarks' ? 'Selecting useful checkpoints…' : mode === 'route' ? 'Calculating directions and landmarks…' : 'Connecting to your navigation assistant…')}</small>
         <span className="route-search-progress" aria-hidden="true"><i/></span>
       </div>
     </div>

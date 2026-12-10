@@ -49,19 +49,44 @@ def build_graph(tools, model, saver):
                 "speech_segments": speech_segments or [],
                 "navigation_event": navigation_event, **updates}
 
+    def allowed_place_names(state):
+        names = []
+        destination = state.get("destination")
+        if isinstance(destination, dict) and destination.get("name"):
+            names.append(str(destination["name"]))
+        for choice in state.get("choices") or []:
+            if choice.get("name"):
+                names.append(str(choice["name"]))
+            names.extend(str(item.get("name")) for item in choice.get("nearby") or [] if item.get("name"))
+        route = state.get("route") or {}
+        names.extend(str(item.get("name")) for item in route.get("landmarks") or [] if item.get("name"))
+        names.extend(str(item.get("name")) for item in route.get("steps") or [] if item.get("name"))
+        return list(dict.fromkeys(names))
+
+    def response_matches_language(state, value):
+        language = state["turn"]["language"]
+        validator = getattr(model, "_matches_response_language", None)
+        if validator:
+            try:
+                return validator(value, language, allowed_place_names(state))
+            except TypeError:
+                return validator(value, language)
+        has_devanagari = bool(re.search(r"[\u0900-\u097F]", value))
+        return has_devanagari if language == "Hindi" else not has_devanagari
+
     async def localize_text(state, text):
         language = state["turn"]["language"]
-        if language in {"English", "Hindi", "Kannada"}:
+        if language == "English":
             return text
         translator = getattr(model, "localize", None)
         if translator:
             try:
                 translated = await translator(text, language)
-                if translated:
+                if translated and response_matches_language(state, translated):
                     return translated
             except CredentialError:
                 logger.warning("[agent] static_localization_unavailable language=%s", language)
-        return text
+        return "इस समय एक समस्या आई है। कृपया फिर कोशिश करें।" if language == "Hindi" else text
 
     async def message(state, en, hi, kn):
         language = state["turn"]["language"]
@@ -282,11 +307,15 @@ def build_graph(tools, model, saver):
         finally:
             logger.info("[perf] component=agent stage=intent_inference trace=%s duration_ms=%.3f", trace_id.get(), (perf_counter() - inference_started) * 1000)
         if intent is None:
-            return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
+            return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "मैं आपकी बात समझ नहीं पाया। कृपया फिर कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
         if state["turn"].get("autoDetectLanguage"):
             resolved_turn = {**state["turn"], "language": intent.responseLanguage, "autoDetectLanguage": False}
             state = {**state, "turn": resolved_turn}
+        else:
+            # The signed-in user's UI language is the response-language contract.
+            # Do not let an LLM infer or override it from the latest spoken sentence.
+            intent = intent.model_copy(update={"responseLanguage": state["turn"]["language"]})
         logger.info("[agent] intent trace=%s action=%s language=%s", trace_id.get(), intent.action, state["turn"]["language"])
         cleared = {"pending_text": "", "turn": state["turn"]}
         if intent.action == "start_navigation" and state.get("route"):
@@ -331,8 +360,20 @@ def build_graph(tools, model, saver):
                 "मैं पास की जगहें ढूँढ सकता हूँ, पहचान की जगहों से रास्ता बता सकता हूँ और सफ़र में बात कर सकता हूँ। कहाँ चलें?",
                 "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಬಹುದು, ಗುರುತುಗಳ ಮೂಲಕ ದಾರಿ ಹೇಳಬಹುದು, ಪ್ರಯಾಣದಲ್ಲಿ ಮಾತಾಡಬಹುದು. ಎಲ್ಲಿಗೆ ಹೋಗೋಣ?"), **cleared)
         if intent.reply and intent.action in {"chat", "clarify"}:
+            reply = intent.reply
+            language = state["turn"]["language"]
+            language_mismatch = not response_matches_language(state, reply)
+            if language_mismatch:
+                reply = await localize_text(state, reply)
+                if not response_matches_language(state, reply):
+                    reply = await message(
+                        state,
+                        "I'm here to help with your journey. What would you like to know?",
+                        "मैं आपकी यात्रा में मदद के लिए यहाँ हूँ। आप क्या जानना चाहेंगे?",
+                        "ನಿಮ್ಮ ಪ್ರಯಾಣಕ್ಕೆ ಸಹಾಯ ಮಾಡಲು ನಾನು ಇಲ್ಲಿದ್ದೇನೆ. ನಿಮಗೆ ಏನು ತಿಳಿಯಬೇಕು?",
+                    )
             return respond(
-                intent.reply,
+                reply,
                 "navigation_active" if state.get("navigation_active") else "reply",
                 **cleared,
                 navigation_active=bool(state.get("navigation_active")),
@@ -518,8 +559,11 @@ def build_graph(tools, model, saver):
                 and "keep an eye out" in reply.casefold()
                 and "keep an eye out" in str(facts.get("previousSpokenUpdate") or "").casefold()
             )
+            language = state["turn"]["language"]
+            correct_language = bool(reply) and response_matches_language(state, reply)
             if (
                 reply
+                and correct_language
                 and not repeated_watch_phrase
                 and not any(phrase in reply.casefold() for phrase in robotic_phrases)
             ):
@@ -656,7 +700,11 @@ def build_graph(tools, model, saver):
                 ]
                 fallback = options[variation]
         else:
-            fallback = instruction or await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            fallback = (
+                await maneuver_text(state, progress.nextManeuver or {})
+                if progress.nextManeuver
+                else await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            )
         landmark_cue = progress.event in {"checkpoint_next", "checkpoint_approaching"}
         warning = state.get("credential_warning", "")
         try:

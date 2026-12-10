@@ -18,6 +18,8 @@ import type { VehicleLayerStatus, NavigationAvatar } from './map/VehicleCustomLa
 import MapBuildings from './map/MapBuildings';
 import RouteSearchOverlay, { type RouteSearchMode } from './map/RouteSearchOverlay';
 import VehicleTuningControls from './map/VehicleTuningControls';
+import { useUiLanguage } from '@/providers/AuthProvider';
+import { uiMessage, uiText } from '@/lib/i18n';
 import type { VehicleTuning } from '@/lib/map/vehicleTransform';
 import { NAVIGATION_TRANSITION_MS, type NavigationPhase } from '@/hooks/useNavigationTransition';
 import { chaseCameraTarget, DEFAULT_CHASE_TUNING, PEDESTRIAN_CHASE_PITCH, NavigationPresentationController, type ChaseCameraState, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
@@ -30,6 +32,8 @@ const DEFAULT_MAP_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], lati
 type MapViewProps = { revealRouteId?: string; routeSearch?: RouteSearchMode | null; routeSearchOrigin?: Coordinates | null; start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
 
 export default function MapView({ revealRouteId, routeSearch = null, routeSearchOrigin, start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight, getOverviewLeftInset, avatar = 'car' }: MapViewProps) {
+  const uiLanguage = useUiLanguage();
+  const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const clickHandler = useRef(onMapClick);
@@ -107,6 +111,30 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
     instance.on('click', clicked);
     return () => { instance.remove(); mapRef.current = null; };
   }, []); // MapLibre owns its initial center; subsequent movement is handled below.
+
+  useEffect(() => {
+    if (!map || !container.current) return;
+    const containerElement = container.current;
+    const localizeControls = () => {
+      const labels = { zoomIn: uiText(uiLanguage ?? 'English', 'Zoom in'), zoomOut: uiText(uiLanguage ?? 'English', 'Zoom out'), compass: uiText(uiLanguage ?? 'English', 'Reset bearing to north') };
+      const controls: Array<[string, string]> = [
+        ['.maplibregl-ctrl-zoom-in', labels.zoomIn],
+        ['.maplibregl-ctrl-zoom-out', labels.zoomOut],
+        ['.maplibregl-ctrl-compass', labels.compass],
+      ];
+      for (const [selector, label] of controls) {
+        const button = containerElement.querySelector<HTMLButtonElement>(selector);
+        if (button) {
+          button.setAttribute('aria-label', label);
+          button.setAttribute('title', label);
+        }
+      }
+    };
+    localizeControls();
+    const observer = new MutationObserver(localizeControls);
+    observer.observe(containerElement, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [map, uiLanguage]);
 
   useEffect(() => {
     if (!map || !container.current || typeof ResizeObserver === 'undefined') return;
@@ -217,15 +245,15 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
 
   const layerLocation = phase ? currentLocation ?? { ...(start ?? DEFAULT_MAP_COORDINATE), heading: null, speed: 0, accuracy: 0, timestamp: 0 } : currentLocation;
   const vehiclePanel = <VehicleTuningControls tuning={vehicleTuning} chaseTuning={chaseTuning} status={vehicleStatus} diagnostics={diagnostics} onTuningChange={setVehicleTuning} onChaseTuningChange={setChaseTuning} docked/>;
-  const performancePanel = <section className="dev-diagnostic-block" aria-label="Rendering diagnostics"><h3>Rendering</h3><div className="dev-metric-grid"><div><span>Performance</span><strong>{diagnostics?.fps.toFixed(1) ?? '—'} <small>FPS</small></strong></div><div><span>Render status</span><strong className="dev-status-value">{vehicleStatus}</strong></div></div><dl><div><dt>Heading</dt><dd>{diagnostics?.heading.toFixed(1) ?? '—'}°</dd></div><div><dt>Camera</dt><dd>{diagnostics?.cameraState ?? 'preview'}</dd></div><div><dt>Position</dt><dd>{diagnostics ? `${diagnostics.position.latitude.toFixed(5)}, ${diagnostics.position.longitude.toFixed(5)}` : '—'}</dd></div><div><dt>Distance</dt><dd>{diagnostics?.distance.toFixed(1) ?? '—'} m</dd></div></dl></section>;
-  const landmarkPanel = landmarkDiagnostics && <div className="navigation-landmark-diagnostics font-mono text-xs leading-5 text-white"><b className="text-emerald-300">Landmark diagnostics</b><p>Supabase fetched: {landmarkDiagnostics.supabaseFetched}</p><p>Backend returned: {landmarkDiagnostics.backendReturned}</p><p>Map rendered: {visibleLandmarks.length}</p><p>RPC pages: {landmarkDiagnostics.pagesFetched}</p><p>Backend segments: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>Rendered segments: {renderedSegments.join(' · ')}</p></div>;
+  const performancePanel = <section className="dev-diagnostic-block" aria-label={text("Rendering diagnostics")}><h3>{text("Rendering")}</h3><div className="dev-metric-grid"><div><span>{text("Performance")}</span><strong>{diagnostics?.fps.toFixed(1) ?? '—'} <small>{text("FPS")}</small></strong></div><div><span>{text("Render status")}</span><strong className="dev-status-value">{text(vehicleStatus)}</strong></div></div><dl><div><dt>{text('Heading')}</dt><dd>{diagnostics?.heading.toFixed(1) ?? '—'}°</dd></div><div><dt>{text('Camera')}</dt><dd>{diagnostics?.cameraState ?? 'preview'}</dd></div><div><dt>{text('Position')}</dt><dd>{diagnostics ? `${diagnostics.position.latitude.toFixed(5)}, ${diagnostics.position.longitude.toFixed(5)}` : '—'}</dd></div><div><dt>{text('Distance')}</dt><dd>{diagnostics?.distance.toFixed(1) ?? '—'} m</dd></div></dl></section>;
+  const landmarkPanel = landmarkDiagnostics && <div className="navigation-landmark-diagnostics font-mono text-xs leading-5 text-white"><b className="text-emerald-300">{text("Landmark diagnostics")}</b><p>{text('Supabase fetched')}: {landmarkDiagnostics.supabaseFetched}</p><p>{text('Backend returned')}: {landmarkDiagnostics.backendReturned}</p><p>{text('Map rendered')}: {visibleLandmarks.length}</p><p>{text('RPC pages')}: {landmarkDiagnostics.pagesFetched}</p><p>{text('Backend segments')}: {landmarkDiagnostics.progressSegments.join(' · ')}</p><p>{text('Rendered segments')}: {renderedSegments.join(' · ')}</p></div>;
   return <div className={navigating ? "navigation-map-inner relative h-full w-full overflow-hidden" : "relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl"}>
-    <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label="Navigation map" />
-    {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">Loading map…</div>}
-    {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{error}</div>}
-    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining} revealRouteId={revealRouteId} geometry={geometry} cumulativeDistances={cumulativeDistances} onRevealComplete={setDrawnRouteId}/><EndpointMarkers map={map} start={start} destination={destination}/><LandmarkMarkers map={map} landmarks={mapLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive} revealRouteId={revealRouteId}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation}/>}</>}
+    <div ref={container} className="bolchaal-map h-full min-h-[360px] w-full" aria-label={text("Navigation map")} />
+    {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">{text("Loading map…")}</div>}
+    {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{uiMessage(uiLanguage ?? 'English', error)}</div>}
+    {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining} revealRouteId={revealRouteId} geometry={geometry} cumulativeDistances={cumulativeDistances} onRevealComplete={setDrawnRouteId}/><EndpointMarkers map={map} start={start} destination={destination} language={uiLanguage ?? 'English'}/><LandmarkMarkers map={map} landmarks={mapLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive} revealRouteId={revealRouteId} language={uiLanguage ?? 'English'}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation} language={uiLanguage ?? 'English'}/>}</>}
     {ready && !error && routeSearch && <RouteSearchOverlay map={map} origin={currentLocation ?? (routeSearchOrigin === undefined ? start : routeSearchOrigin)} mode={routeSearch} navigating={navigating}/>}
     {developerDock && createPortal(<><div className="dev-camera-content">{map && vehiclePanel}</div><div className="dev-diagnostics-content">{performancePanel}{landmarkPanel}</div></>, developerDock)}
-    {currentLocation && cameraState === 'exploring' && <button type="button" className="navigation-recenter absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" aria-label="Recenter map" onClick={() => presentation.current?.recenter()}><span aria-hidden="true">◎</span> <span className="navigation-recenter-label">Recenter</span></button>}
+    {currentLocation && cameraState === 'exploring' && <button type="button" className="navigation-recenter absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" aria-label={text("Recenter map")} onClick={() => presentation.current?.recenter()}><span aria-hidden="true">◎</span> <span className="navigation-recenter-label">{text("Recenter")}</span></button>}
   </div>;
 }

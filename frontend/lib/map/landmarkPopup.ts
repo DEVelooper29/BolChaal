@@ -1,4 +1,6 @@
 import type { RouteLandmark } from '@/types';
+import type { UiLanguage } from '@/lib/i18n';
+import { uiText } from '@/lib/i18n';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -12,12 +14,16 @@ function categoryPaths(category: string): string[] {
   return ['M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z', 'M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'];
 }
 
-export function formatLandmarkCategory(category: string | null): string {
+export function formatLandmarkCategory(category: string | null, language: UiLanguage = 'English'): string {
   const label = (category ?? '').trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  return label ? label.charAt(0).toUpperCase() + label.slice(1) : 'Landmark';
+  if (!label) return uiText(language, 'Landmark');
+  const normalized = label.toLowerCase();
+  return uiText(language, normalized) === normalized
+    ? label.charAt(0).toUpperCase() + label.slice(1)
+    : uiText(language, normalized);
 }
 
-export function createLandmarkPopupContent(landmark: RouteLandmark): HTMLElement {
+export function createLandmarkPopupContent(landmark: RouteLandmark, language: UiLanguage = 'English'): HTMLElement {
   const card = document.createElement('article');
   card.className = 'landmark-popup-card';
 
@@ -44,13 +50,13 @@ export function createLandmarkPopupContent(landmark: RouteLandmark): HTMLElement
   details.className = 'landmark-popup-details';
   const eyebrow = document.createElement('div');
   eyebrow.className = 'landmark-popup-eyebrow';
-  eyebrow.textContent = 'Route landmark';
+  eyebrow.textContent = uiText(language, 'Route landmark');
   const name = document.createElement('h3');
   name.className = 'landmark-popup-name';
   name.textContent = landmark.name;
   const category = document.createElement('div');
   category.className = 'landmark-popup-category';
-  category.textContent = formatLandmarkCategory(landmark.category);
+  category.textContent = formatLandmarkCategory(landmark.category, language);
   details.append(eyebrow, name, category);
   header.append(icon, details);
   card.append(header);
@@ -61,7 +67,7 @@ export function createLandmarkPopupContent(landmark: RouteLandmark): HTMLElement
     section.className = 'landmark-popup-aliases';
     const label = document.createElement('div');
     label.className = 'landmark-popup-alias-label';
-    label.textContent = 'Also known as';
+    label.textContent = uiText(language, 'Also known as');
     const values = document.createElement('div');
     values.className = 'landmark-popup-alias-values';
     values.textContent = [...new Set(aliases)].join(' · ');

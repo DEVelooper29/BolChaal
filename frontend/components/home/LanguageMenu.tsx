@@ -1,144 +1,21 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Languages } from 'lucide-react';
-import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
+import { Languages } from 'lucide-react';
+import type { UiLanguage } from '@/lib/i18n';
+import { uiText } from '@/lib/i18n';
 
-const AUTO_OPTION = {
-  value: 'Auto-detect',
-  code: 'auto',
-  nativeName: 'Auto-detect',
-  locale: 'en-IN',
-};
-
-// Keep the MVP language picker intentionally small even when the backend
-// catalogue contains additional planned or newly enabled languages.
-const MVP_LANGUAGE_CODES = new Set(['en', 'hi', 'kn']);
-
-export default function LanguageMenu({
-  value,
-  onChange,
-  languages = FALLBACK_LANGUAGES,
-}: {
-  value: string;
-  onChange(value: string): void;
-  languages?: LanguageOption[];
-}) {
-  const catalogue = languages.length ? languages : FALLBACK_LANGUAGES;
-  const available = catalogue.filter(item => MVP_LANGUAGE_CODES.has(item.code) && item.enabled);
-  const selectable = [AUTO_OPTION, ...available];
-  const selected = Math.max(0, selectable.findIndex(item => item.value === value));
-  const current = selectable[selected] ?? AUTO_OPTION;
-
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const optionButtons = useRef<(HTMLButtonElement | null)[]>([]);
-  const menuId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    optionButtons.current[selected]?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open, selected]);
-
-  const close = () => { setOpen(false); trigger.current?.focus(); };
-  const choose = (next: string) => { onChange(next); close(); };
-
-  const keyboard = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && open) {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-
-    event.preventDefault();
-    if (!open) {
-      setOpen(true);
-      return;
-    }
-
-    const activeIndex = optionButtons.current.findIndex(button => button === document.activeElement);
-    const next = event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? selectable.length - 1
-        : (Math.max(0, activeIndex) + (event.key === 'ArrowDown' ? 1 : -1) + selectable.length) % selectable.length;
-    optionButtons.current[next]?.focus();
-  };
-
-  return <div
-    ref={root}
-    className="voice-language language-menu"
-    onKeyDown={keyboard}
-    onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}
-  >
-    <button
-      ref={trigger}
-      id="language"
-      type="button"
-      className="language-trigger"
-      aria-label={'Conversation language: ' + current.value}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-controls={open ? menuId : undefined}
-      title={value === 'Auto-detect' ? 'Automatically detect each voice command' : 'Manual language override'}
-      onClick={() => setOpen(previous => !previous)}
+// Speech-to-text stays in automatic language-detection mode.
+// The account's saved UI language controls all assistant replies and UI copy.
+export default function LanguageMenu({ uiLanguage }: { uiLanguage: UiLanguage }) {
+  return (
+    <div
+      className="voice-language language-menu"
+      role="status"
+      aria-label={uiText(uiLanguage, 'Speech input language')}
+      title={uiText(uiLanguage, 'Speech input language')}
     >
       <Languages size={13} aria-hidden="true" />
-      <span>{current.nativeName}</span>
-      <ChevronDown size={12} className="language-chevron" aria-hidden="true" />
-    </button>
-
-    {open && <div
-      id={menuId}
-      role="menu"
-      aria-label="Conversation language"
-      className="language-options"
-      style={{ width: '230px', maxHeight: 'min(360px, 70vh)', overflowY: 'auto' }}
-    >
-      <div className="language-menu-caption" aria-hidden="true">Language mode</div>
-      <button
-        type="button"
-        ref={node => { optionButtons.current[0] = node; }}
-        role="menuitemradio"
-        aria-checked={value === AUTO_OPTION.value}
-        tabIndex={selected === 0 ? 0 : -1}
-        onClick={() => choose(AUTO_OPTION.value)}
-      >
-        <span className="language-option-copy">
-          <strong>Auto-detect</strong>
-          <small>Detect the language of each command</small>
-        </span>
-        {value === AUTO_OPTION.value && <Check size={15} aria-hidden="true" />}
-      </button>
-
-      <div className="language-menu-caption" aria-hidden="true">Manual override</div>
-      {available.map((item, index) => (
-        <button
-          type="button"
-          key={item.code}
-          ref={node => { optionButtons.current[index + 1] = node; }}
-          role="menuitemradio"
-          aria-checked={item.value === value}
-          tabIndex={selected === index + 1 ? 0 : -1}
-          onClick={() => choose(item.value)}
-        >
-          <span className="language-option-copy">
-            <strong lang={item.locale}>{item.nativeName}</strong>
-            {item.nativeName !== item.value && <small>{item.value}</small>}
-          </span>
-          {item.value === value && <Check size={15} aria-hidden="true" />}
-        </button>
-      ))}
-    </div>}
-  </div>;
+      <span>{uiText(uiLanguage, 'Auto-detect')}</span>
+    </div>
+  );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -24,10 +25,15 @@ type Props = {
 
 const emptyNames = ['', '', ''];
 
-const localeFor = (language: string) => language === 'Hindi'
-  ? 'hi-IN' : language === 'Kannada' ? 'kn-IN' : 'en-IN';
+const localeFor = (language: UiLanguage) => language === 'Hindi' ? 'hi-IN' : 'en-IN';
 
 export default function LandmarkOnboarding({ open, language, request, speak, onComplete }: Props) {
+  const lang: UiLanguage = language === 'Hindi' ? 'Hindi' : 'English';
+  const text = (value: string) => uiText(lang, value);
+  const landmarkLabel = (index: number) => text('Landmark ' + (index + 1));
+  const promptLabel = (index: number) => lang === 'Hindi'
+    ? ['पहली जगह', 'दूसरी जगह', 'तीसरी जगह'][index]
+    : 'Landmark ' + (index + 1);
   const [names, setNames] = useState<string[]>(emptyNames);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -69,7 +75,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     };
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      setError('Voice recognition is unavailable. Please type the three landmark names below.');
+      setError(text('Voice recognition is unavailable. Please type the three landmark names below.'));
       setPromptingIndex(null);
       return;
     }
@@ -77,7 +83,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     let receivedTranscript = false;
     let blocked = false;
     const recognition = new Recognition();
-    recognition.lang = localeFor(languageRef.current);
+    recognition.lang = localeFor(languageRef.current === 'Hindi' ? 'Hindi' : 'English');
     recognition.interimResults = false;
     recognition.continuous = false;
 
@@ -106,9 +112,9 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
         blocked = true;
         blockedRef.current = true;
-        setError('Microphone access is blocked. Allow it in your browser, or type the names below.');
+        setError(text('Microphone access is blocked. Allow it in your browser, or type the names below.'));
       } else if (event?.error !== 'aborted') {
-        setError('I did not catch that. Listening again…');
+        setError(text('I did not catch that. Listening again…'));
       }
     };
 
@@ -123,7 +129,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
           timerRef.current = window.setTimeout(() => captureLandmark(index), 500);
         } else {
           setPromptingIndex(null);
-          setError('I could not hear Landmark ' + (index + 1) + '. You can type it in the field below.');
+          setError(text('I could not hear Landmark ' + (index + 1) + '. You can type it in the field below.'));
         }
         return;
       }
@@ -132,7 +138,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         timerRef.current = window.setTimeout(() => captureLandmark(index + 1), 350);
       } else {
         setPromptingIndex(null);
-        speakRef.current('Thank you. I have all three landmarks.', languageRef.current);
+        speakRef.current(text('Thank you. I have all three landmarks.'), languageRef.current);
       }
     };
 
@@ -143,7 +149,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       recognitionRef.current = null;
       setListeningIndex(null);
       setPromptingIndex(null);
-      setError('The microphone could not start. Please type the names below.');
+      setError(text('The microphone could not start. Please type the names below.'));
     }
   };
 
@@ -152,7 +158,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     setPromptingIndex(index);
     setListeningIndex(null);
     setError('');
-    speakRef.current('Landmark ' + (index + 1), languageRef.current, () => {
+    speakRef.current(promptLabel(index), languageRef.current, () => {
       // Start listening only after the spoken landmark prompt has finished.
       startListeningForLandmark(index);
     });
@@ -176,7 +182,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     setPromptingIndex(null);
     setListeningIndex(null);
 
-    speakRef.current('Say 3 landmarks near your home location.', languageRef.current, async () => {
+    speakRef.current(text('Say 3 landmarks near your home location.'), languageRef.current, async () => {
       if (!activeRef.current) return;
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -187,7 +193,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         if (activeRef.current) captureLandmark(0);
       } catch {
         if (activeRef.current) {
-          setError('Allow microphone access to speak the landmarks, or type all three below.');
+          setError(text('Allow microphone access to speak the landmarks, or type all three below.'));
         }
       }
     });
@@ -212,7 +218,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   const save = async () => {
     const landmarkNames = namesRef.current.map(name => name.trim());
     if (landmarkNames.some(name => !name)) {
-      setError('Please provide all three landmark names.');
+      setError(text('Please provide all three landmark names.'));
       return;
     }
 
@@ -228,11 +234,11 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(payload?.detail || payload?.error || 'Could not save your landmarks.');
+        throw new Error(uiMessage(lang, payload?.detail || payload?.error || text('Could not save your landmarks.')));
       }
       onComplete(Array.isArray(payload?.landmarkIds) ? payload.landmarkIds : []);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your landmarks.');
+      setError(uiMessage(lang, cause instanceof Error ? cause.message : text('Could not save your landmarks.')));
     } finally {
       setSaving(false);
     }
@@ -244,21 +250,21 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/65 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[2rem] bg-white shadow-2xl ring-1 ring-white/20">
         <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-cyan-700 px-6 py-7 text-white sm:px-8">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">Your one-time setup</p>
-          <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">Make directions feel familiar</h2>
-          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">Tell BolChaal three landmarks near your home. I’ll ask for each one separately.</p>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">{text('Your one-time setup')}</p>
+          <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">{text('Make directions feel familiar')}</h2>
+          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">{text('Tell BolChaal three landmarks near your home. I’ll ask for each one separately.')}</p>
           <div className="mt-5 rounded-2xl border border-white/20 bg-white/10 p-4">
-            <p className="text-sm font-semibold">One landmark at a time</p>
-            <p className="mt-1 text-xs leading-5 text-teal-100">Say only the landmark name after each prompt. The microphone starts automatically.</p>
+            <p className="text-sm font-semibold">{text('One landmark at a time')}</p>
+            <p className="mt-1 text-xs leading-5 text-teal-100">{text('Say only the landmark name after each prompt. The microphone starts automatically.')}</p>
             {promptingIndex !== null && listeningIndex === null && (
               <p aria-live="polite" className="mt-3 text-sm font-semibold text-white">
-                Asking for Landmark {promptingIndex + 1}…
+                {text('Asking for Landmark ' + (promptingIndex + 1) + '…')}
               </p>
             )}
             {listeningIndex !== null && (
               <p aria-live="polite" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
                 <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-300" />
-                Listening for Landmark {listeningIndex + 1}…
+                {text('Listening for Landmark ' + (listeningIndex + 1) + '…')}
               </p>
             )}
           </div>
@@ -269,28 +275,28 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
             <div key={index} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 transition focus-within:border-teal-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-100">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-100 text-sm font-bold text-teal-800">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <label htmlFor={'landmark-name-' + index} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Landmark {index + 1}</label>
+                <label htmlFor={'landmark-name-' + index} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">{landmarkLabel(index)}</label>
                 <input
                   id={'landmark-name-' + index}
                   value={name}
                   onChange={event => updateName(index, event.target.value)}
-                  placeholder={index === 0 ? 'e.g. Hope Farm' : index === 1 ? 'e.g. ITPL' : 'e.g. Brookefield'}
+                  placeholder={index === 0 ? text('e.g. Hope Farm') : index === 1 ? text('e.g. ITPL') : text('e.g. Brookefield')}
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
                 />
               </div>
-              {name.trim() && <span className="text-teal-700" aria-label="Name entered">✓</span>}
+              {name.trim() && <span className="text-teal-700" aria-label={text("Name entered")}>✓</span>}
             </div>
           ))}
-          {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700">{error}</p>}
+          {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700" >{uiMessage(lang, error)}</p>}
           <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs font-medium text-slate-500">{names.filter(name => name.trim()).length} of 3 landmarks added</p>
+            <p className="text-xs font-medium text-slate-500">{text('Landmarks added')}: {names.filter(name => name.trim()).length}/3</p>
             <button
               type="button"
               onClick={() => void save()}
               disabled={saving || names.some(name => !name.trim())}
               className="rounded-xl bg-teal-700 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-teal-700/15 transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {saving ? 'Saving your landmarks…' : 'Save and continue'}
+              {saving ? text('Saving your landmarks…') : text('Save and continue')}
             </button>
           </div>
         </div>

@@ -6,6 +6,8 @@ import type { LocationUpdate } from '@/lib/location/LocationProvider';
 import type { Coordinates, RouteLandmark } from '@/types';
 import { toLngLat } from '@/lib/map/geojson';
 import { createLandmarkPopupContent } from '@/lib/map/landmarkPopup';
+import type { UiLanguage } from '@/lib/i18n';
+import { uiText } from '@/lib/i18n';
 import { advanceLandmarkProgress, selectLandmarksForMap } from '@/lib/navigation/landmarks';
 
 const categoryIcon = (category: string | null) => {
@@ -19,10 +21,10 @@ const categoryIcon = (category: string | null) => {
   return '◆';
 };
 
-function endpointElement(kind: 'start' | 'destination') {
+function endpointElement(kind: 'start' | 'destination', language: UiLanguage) {
   const element = document.createElement('div');
   element.className = 'bolchaal-endpoint-anchor';
-  element.setAttribute('aria-label', kind === 'start' ? 'Route start' : 'Route destination');
+  element.setAttribute('aria-label', uiText(language, kind === 'start' ? 'Route start' : 'Route destination'));
   const pin = document.createElement('div');
   pin.className = `bolchaal-endpoint bolchaal-endpoint-${kind}`;
   pin.setAttribute('aria-hidden', 'true');
@@ -44,14 +46,14 @@ function endpointElement(kind: 'start' | 'destination') {
   return element;
 }
 
-export function EndpointMarkers({ map, start, destination }: { map: MapLibreMap | null; start: Coordinates | null; destination: Coordinates | null }) {
+export function EndpointMarkers({ map, start, destination, language = 'English' }: { map: MapLibreMap | null; start: Coordinates | null; destination: Coordinates | null; language?: UiLanguage }) {
   useEffect(() => {
     if (!map) return;
     const markers: Marker[] = [];
-    if (start) markers.push(new Marker({ element: endpointElement('start'), anchor: 'center' }).setLngLat(toLngLat(start)).addTo(map));
-    if (destination) markers.push(new Marker({ element: endpointElement('destination'), anchor: 'center' }).setLngLat(toLngLat(destination)).addTo(map));
+    if (start) markers.push(new Marker({ element: endpointElement('start', language), anchor: 'center' }).setLngLat(toLngLat(start)).addTo(map));
+    if (destination) markers.push(new Marker({ element: endpointElement('destination', language), anchor: 'center' }).setLngLat(toLngLat(destination)).addTo(map));
     return () => markers.forEach(marker => marker.remove());
-  }, [destination, map, start]);
+  }, [destination, language, map, start]);
   return null;
 }
 
@@ -65,7 +67,7 @@ type LandmarkEntry = {
 
 const PASS_ANIMATION_MS = 1000;
 
-function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark): LandmarkEntry {
+function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark, language: UiLanguage): LandmarkEntry {
   // MapLibre owns the outer element's transform; only animate the inner button.
   const element = document.createElement('div');
   element.className = 'bolchaal-landmark-anchor';
@@ -73,14 +75,14 @@ function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark): Landma
   button.type = 'button';
   button.className = 'bolchaal-landmark';
   button.textContent = categoryIcon(landmark.category);
-  button.setAttribute('aria-label', `Landmark: ${landmark.name}`);
+  button.setAttribute('aria-label', `${uiText(language, 'Landmark')}: ${landmark.name}`);
   element.append(button);
   const popup = new Popup({
     offset: 22,
     closeButton: true,
     className: 'bolchaal-landmark-popup',
     maxWidth: '280px',
-  }).setDOMContent(createLandmarkPopupContent(landmark));
+  }).setDOMContent(createLandmarkPopupContent(landmark, language));
   const marker = new Marker({ element }).setLngLat([landmark.longitude, landmark.latitude]).setPopup(popup).addTo(map);
   return { marker, button, popup, highlighted: false };
 }
@@ -103,7 +105,7 @@ function removeLandmark(entry: LandmarkEntry) {
   entry.marker.remove();
 }
 
-export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId, active = false, revealRouteId }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string; active?: boolean; revealRouteId?: string }) {
+export function LandmarkMarkers({ map, landmarks, travelledDistance, highlightedId, active = false, revealRouteId, language = 'English' }: { map: MapLibreMap | null; landmarks: RouteLandmark[]; travelledDistance: number; highlightedId?: string; active?: boolean; revealRouteId?: string; language?: UiLanguage }) {
   const entries = useRef(new Map<string, LandmarkEntry>());
   const passed = useRef(new Set<string>());
   const previousDistance = useRef(0);
@@ -131,12 +133,12 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
       previousDistance.current = advance.distance;
       for (const landmark of advance.crossed) {
         passed.current.add(landmark.id);
-        const entry = registry.get(landmark.id) ?? createLandmarkMarker(map, landmark);
+        const entry = registry.get(landmark.id) ?? createLandmarkMarker(map, landmark, language);
         registry.set(landmark.id, entry);
         entry.popup.remove();
         entry.marker.setPopup(null);
         entry.button.disabled = true;
-        entry.button.setAttribute('aria-label', `Passed landmark: ${landmark.name}`);
+        entry.button.setAttribute('aria-label', `${uiText(language, 'Passed landmark')}: ${landmark.name}`);
         entry.button.classList.add('bolchaal-landmark-completed');
         entry.button.textContent = '✓';
         entry.marker.getElement().classList.add('bolchaal-landmark-completing');
@@ -167,7 +169,8 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
     const interval = Math.min(300, 3000 / Math.max(1, ordered.length - 1));
     ordered.forEach((landmark, index) => {
       const existing = registry.get(landmark.id);
-      const entry = existing ?? createLandmarkMarker(map, landmark);
+      const entry = existing ?? createLandmarkMarker(map, landmark, language);
+      if (existing) entry.popup.setDOMContent(createLandmarkPopupContent(landmark, language));
       registry.set(landmark.id, entry);
       if (shouldReveal && !existing) {
         entry.button.style.setProperty('--landmark-reveal-delay', `${index * interval}ms`);
@@ -184,26 +187,29 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
       revealed.current = revealRouteId;
       console.info('[perf]', { component: 'browser', stage: 'landmarks.reveal_scheduled', routeId: revealRouteId, count: ordered.length, planned_ms: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : Math.round((ordered.length - 1) * interval + 320), at_ms: Math.round(performance.now()) });
     }
-  }, [active, highlightedId, landmarks, map, travelledDistance, revealRouteId]);
+  }, [active, highlightedId, landmarks, map, travelledDistance, revealRouteId, language]);
 
   return null;
 }
 
-export function UserLocationMarker({ map, location }: { map: MapLibreMap | null; location: LocationUpdate | null | undefined }) {
+export function UserLocationMarker({ map, location, language = 'English' }: { map: MapLibreMap | null; location: LocationUpdate | null | undefined; language?: UiLanguage }) {
   const marker = useRef<Marker | null>(null);
+  const elementRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!map || !location) { marker.current?.remove(); marker.current = null; return; }
+    if (!map || !location) { marker.current?.remove(); marker.current = null; elementRef.current = null; return; }
     if (!marker.current) {
       const element = document.createElement('div');
       element.className = 'bolchaal-user-marker';
       element.innerHTML = '<span>▲</span>';
-      element.setAttribute('aria-label', 'Current location');
+      element.setAttribute('aria-label', uiText(language, 'Current location'));
+      elementRef.current = element;
       marker.current = new Marker({ element, rotationAlignment: 'map' }).setLngLat(toLngLat(location)).addTo(map);
     } else {
       marker.current.setLngLat(toLngLat(location));
     }
+    elementRef.current?.setAttribute('aria-label', uiText(language, 'Current location'));
     marker.current.setRotation(location.heading ?? 0);
-  }, [location, map]);
-  useEffect(() => () => { marker.current?.remove(); marker.current = null; }, []);
+  }, [language, location, map]);
+  useEffect(() => () => { marker.current?.remove(); marker.current = null; elementRef.current = null; }, []);
   return null;
 }
