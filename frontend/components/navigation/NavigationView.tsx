@@ -12,9 +12,11 @@ import MobileLandmarkCard from './MobileLandmarkCard';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import SimulationControls, { SimulationDiagnostics } from './SimulationControls';
 import { useUiLanguage } from '@/providers/AuthProvider';
-import { uiMessage, uiText } from '@/lib/i18n';
+import { formatUiNumber, uiMessage, uiText } from '@/lib/i18n';
 
-const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))} m`;
+const distance = (m: number, lang: 'English' | 'Hindi') => m >= 1000
+  ? `${formatUiNumber(m / 1000, lang)} ${lang === 'Hindi' ? 'किमी' : 'km'}`
+  : `${formatUiNumber(Math.max(0, Math.round(m)), lang)} ${lang === 'Hindi' ? 'मीटर' : 'm'}`;
 type VoiceControls = { listening: boolean; busy: boolean; speaking: boolean; error: string; onToggle: () => void; onStopSpeaking: () => void };
 type LiveAvatar = Exclude<NavigationAvatar, 'sports-car'>;
 const liveAvatars = [{ id: 'car', label: 'Car', Icon: CarFront }, { id: 'cyclist', label: 'Cycle', Icon: Bike }, { id: 'pedestrian', label: 'Human', Icon: Footprints }] as const;
@@ -37,7 +39,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
   const closeTyping = () => { setTyping(false); keyboardRef.current?.focus(); };
   const arrived = state.status === 'arrived';
   const remainingMinutes = state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—';
-  const remainingDistance = state.activeRoute ? distance(state.remainingDistance) : '—';
+  const remainingDistance = state.activeRoute ? distance(state.remainingDistance, lang) : '—';
   const label = text(voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak');
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
   return <div className="navigation-layout">
@@ -50,7 +52,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
         <button className="navigation-end navigation-desktop-trip" type="button" disabled={changingTravelMode} onClick={onClose}>{text(arrived ? 'Done' : 'End navigation')}</button>
       </InstructionBanner>
       <div className="navigation-mobile-meta"><button type="button" className="navigation-coverage-toggle" aria-expanded={coverageOpen} aria-controls="navigation-coverage" onClick={() => setCoverageOpen(value => !value)} >{text('Prototype')} · 10 km</button>{coverageOpen && <div id="navigation-coverage" className="navigation-coverage-note" role="status">{text('Landmark coverage is currently limited to a 10 km radius around Siddapura, Bengaluru. Always verify directions.')}</div>}</div>
-      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)}</strong><span>km/h</span></div>
+      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : formatUiNumber(Math.round(state.currentSpeed * 3.6), lang)}</strong><span>km/h</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
         {voice.error && <p className="navigation-voice-error" role="alert">{uiMessage(lang, voice.error)}</p>}
         <form id="navigation-text-composer" className="navigation-conversation app-card" data-expanded={typing} onKeyDown={event => { if (event.key === 'Escape' && typing) closeTyping(); }} onSubmit={event => { event.preventDefault(); if (conversation.busy || !conversation.value.trim()) return; conversation.onSend(); if (typing) closeTyping(); }}>
