@@ -287,6 +287,35 @@ def test_natural_english_and_romanized_hindi_commands_search_the_place_name(
     assert model.calls == 0
 
 
+def test_hindi_route_keeps_canonical_names_but_displays_and_speaks_devanagari(tmp_path):
+    class HindiModel(Model):
+        async def transliterate_names(self, names):
+            return {
+                name: "सिद्धापुरा बस स्टॉप" if "Stop" in name else name
+                for name in names
+            }
+
+    tools = Tools([0.9])
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, HindiModel())
+    with TestClient(app) as client:
+        session = str(uuid4())
+        ready, _ = turn(
+            client, session, text="Siddapura Bus Stop", language="Hindi",
+            coordinates=START,
+        )
+        distance, _ = turn(client, session, text="distance", language="Hindi")
+        started, _ = turn(
+            client, session, event="navigation_start", language="Hindi",
+            coordinates=START,
+        )
+
+    assert ready["destination"]["name"] == "Stop 0"
+    assert ready["destination"]["displayName"] == "सिद्धापुरा बस स्टॉप"
+    assert "एक सौ" in distance["reply"]
+    assert "Stop 0" not in started["reply"]
+    assert "सिद्धापुरा बस स्टॉप" in started["reply"]
+
+
 def test_chat_needs_no_location_and_keeps_conversation(tmp_path):
     class ChatModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):

@@ -16,7 +16,7 @@ import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
 import LandmarkFeedback from '@/components/home/LandmarkFeedback';
 import LanguageMenu from '@/components/home/LanguageMenu';
 import LanguageSetup from '@/components/home/LanguageSetup';
-import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
+import { formatUiNumber, uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
@@ -37,7 +37,9 @@ function MapLoadingFallback() {
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <MapLoadingFallback/> });
 
 const EMPTY_GEOMETRY: Coordinates[] = [];
-const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+const formatDistance = (m: number, language: UiLanguage) => m >= 1000
+  ? `${formatUiNumber(m / 1000, language)} ${language === 'Hindi' ? 'किमी' : 'km'}`
+  : `${formatUiNumber(Math.round(m), language)} ${language === 'Hindi' ? 'मीटर' : 'm'}`;
 // Browser logs exclude transcript text, destination names, and precise location.
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
@@ -1054,7 +1056,7 @@ function HomeContent() {
             <div className="voice-assistant-content">
               <div className="voice-assistant-label">{uiText(currentLanguage, 'YOUR ASSISTANT')} {spoken && <span className="voice-speaking">{uiText(currentLanguage, 'Speaking')}</span>}</div>
               <p aria-live="polite">{uiMessage(currentLanguage, status)}</p>
-              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{index + 1}. {choice.name}</span>{choice.nearby?.length ? <small>{uiText(currentLanguage, 'Near')} {choice.nearby.map(item => item.name).join(', ')}</small> : null}</button></li>)}</ol>}
+              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{formatUiNumber(index + 1, currentLanguage)}. {choice.displayName ?? choice.name}</span>{choice.nearby?.length ? <small>{uiText(currentLanguage, 'Near')} {choice.nearby.map(item => item.displayName ?? item.name).join(', ')}</small> : null}</button></li>)}</ol>}
               {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>{uiText(currentLanguage, 'Retry request')}</button>}
               {error && <p role="alert" className="voice-error">{uiMessage(currentLanguage, error)}</p>}
             </div>
@@ -1062,12 +1064,12 @@ function HomeContent() {
 
           {!routePreview && destination && route && <section className="voice-route-card" key={route.routeId} aria-label={uiText(currentLanguage, 'Route summary')}>
             <div className="voice-route-heading">
-              <div><p>{uiText(currentLanguage, 'YOUR DESTINATION')}</p><h2>{destination.name}</h2></div>
+              <div><p>{uiText(currentLanguage, 'YOUR DESTINATION')}</p><h2>{destination.displayName ?? destination.name}</h2></div>
               <span className="voice-destination-icon"><MapPin size={21} aria-hidden="true"/></span>
             </div>
             <div className="voice-route-metrics">
-              <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
-              <div><b>{formatDistance(route.distanceMeters)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
+              <strong>{formatUiNumber(Math.max(1, Math.round(route.durationSeconds / 60)), currentLanguage)}<small> {currentLanguage === 'Hindi' ? 'मिनट' : 'min'}</small></strong>
+              <div><b>{formatDistance(route.distanceMeters, currentLanguage)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
             </div>
             <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{uiText(currentLanguage, label)}</button>)}</div>
             {changingTravelMode && <p role="status" className="travel-mode-status" >{uiText(currentLanguage, 'Calculating route…')}</p>}
@@ -1077,8 +1079,8 @@ function HomeContent() {
             </div>
             <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
-              <summary><Route size={16} aria-hidden="true"/><span>{uiText(currentLanguage, 'Route landmarks')}</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
-              <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{i + 1}</span>{l.name}</li>)}</ol>
+              <summary><Route size={16} aria-hidden="true"/><span>{uiText(currentLanguage, 'Route landmarks')}</span><span className="voice-landmark-count">{formatUiNumber(route.landmarks.length, currentLanguage)}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
+              <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{formatUiNumber(i + 1, currentLanguage)}</span>{l.displayName ?? l.name}</li>)}</ol>
             </details>}
             {route.landmarks.length === 0 && <p className="voice-route-attribution" >{uiText(currentLanguage, 'No reference landmarks available for this route.')}</p>}
             <p className="voice-route-attribution">{route.attribution}</p>
@@ -1112,7 +1114,7 @@ function HomeContent() {
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
-    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} changingTravelMode={changingTravelMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.displayName ?? destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} changingTravelMode={changingTravelMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
       conversation={{
         value: transcript, busy: busy || listening,

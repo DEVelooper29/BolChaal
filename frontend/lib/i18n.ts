@@ -1,5 +1,11 @@
 export type UiLanguage = 'English' | 'Hindi';
 
+export function formatUiNumber(value: number, language: UiLanguage): string {
+  return new Intl.NumberFormat(language === 'Hindi' ? 'hi-IN-u-nu-deva' : 'en-IN', {
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
 const hindi: Record<string, string> = {
   'Choose your language': 'अपनी भाषा चुनें',
   'Choose the language you want BolChaal to use.': 'BolChaal के लिए अपनी पसंद की भाषा चुनें।',

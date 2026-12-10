@@ -33,4 +33,15 @@ describe('landmark popup card', () => {
     const card = createLandmarkPopupContent({ ...landmark, aliases: [landmark.name, '', 'Local shop', 'Local shop'] });
     expect(card.querySelector('.landmark-popup-alias-values')?.textContent).toBe('Local shop');
   });
+
+  it('uses the supplied Hindi display name while keeping aliases as plain text', () => {
+    const card = createLandmarkPopupContent({
+      ...landmark,
+      displayName: 'महालक्ष्मी एंटरप्राइजेज',
+      displayAliases: ['महाबलिपुरम रोड'],
+    } as RouteLandmark);
+    expect(card.querySelector('h3')?.textContent).toBe('महालक्ष्मी एंटरप्राइजेज');
+    expect(card.querySelector('.landmark-popup-alias-values')?.textContent).toBe('महाबलिपुरम रोड');
+  });
+
 });

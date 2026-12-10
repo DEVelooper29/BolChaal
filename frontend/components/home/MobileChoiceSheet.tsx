@@ -42,7 +42,7 @@ export default function MobileChoiceSheet({ open, needsLocation, choices, reply,
       {choices.length > 0 && <div className="mobile-sheet-options">
         {needsLocation && <p className="mobile-sheet-caption">{text('Matching places')}</p>}
         {choices.map(choice => <button type="button" className="mobile-sheet-option" key={choice.id} disabled={busy} onClick={() => onChoice(choice.id)}>
-          <MapPin size={21} aria-hidden="true"/><span><strong>{choice.name}</strong>{choice.nearby?.length ? <small>{text('Near')} {choice.nearby.slice(0, 2).map(item => item.name).join(', ')}</small> : choice.address ? <small>{choice.address}</small> : null}</span><ChevronRight size={19} aria-hidden="true"/>
+          <MapPin size={21} aria-hidden="true"/><span><strong>{choice.displayName ?? choice.name}</strong>{choice.nearby?.length ? <small>{text('Near')} {choice.nearby.slice(0, 2).map(item => item.displayName ?? item.name).join(', ')}</small> : choice.displayAddress || choice.address ? <small>{choice.displayAddress ?? choice.address}</small> : null}</span><ChevronRight size={19} aria-hidden="true"/>
         </button>)}
       </div>}
       {busy && <p className="mobile-sheet-caption" role="status">{text('Processing your response…')}</p>}
