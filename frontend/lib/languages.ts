@@ -28,10 +28,5 @@ export const FALLBACK_LANGUAGES: LanguageOption[] = [
     value: 'Hindi', code: 'hi', nativeName: 'हिन्दी', locale: 'hi-IN',
     script: 'Deva', sttCode: 'hi', enabled: true,
     capabilities: { speechToText: 'available', intentUnderstanding: 'available', navigationText: 'available', textToSpeech: 'device-dependent' },
-  },
-  {
-    value: 'Kannada', code: 'kn', nativeName: 'ಕನ್ನಡ', locale: 'kn-IN',
-    script: 'Knda', sttCode: 'kn', enabled: true,
-    capabilities: { speechToText: 'available', intentUnderstanding: 'available', navigationText: 'available', textToSpeech: 'device-dependent' },
-  },
+  }
 ];
