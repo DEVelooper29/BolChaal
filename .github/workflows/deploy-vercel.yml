@@ -79,10 +79,10 @@ jobs:
       - run: uv run --locked pytest
 
   deploy:
-    name: Deploy to Vercel (manual approval)
+    name: Deploy to Vercel (manual trigger)
     needs: [frontend-checks, backend-tests, agent-tests]
-    # Set the repository variable ONLY after configuring production required reviewers.
-    if: github.ref == 'refs/heads/main' && vars.VERCEL_PRODUCTION_ENABLED == 'true'
+    # Deploy only when a user explicitly starts this workflow from the main branch.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment:
       name: production
       url: ${{ steps.deploy.outputs.url }}
@@ -110,7 +110,7 @@ jobs:
           fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       # Run from repository root: the linked Vercel project's Root Directory is frontend.
-      - name: Deploy approved commit
+      - name: Deploy manually requested commit
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
