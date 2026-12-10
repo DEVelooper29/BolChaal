@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Languages } from 'lucide-react';
 import type { UiLanguage } from '@/lib/i18n';
 import { uiMessage, uiText } from '@/lib/i18n';
@@ -12,8 +13,18 @@ export default function LanguageSetup({ open, onSelect }: {
   const [selected, setSelected] = useState<UiLanguage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [mounted, setMounted] = useState(false);
+  const firstOption = useRef<HTMLButtonElement>(null);
+  const continueButton = useRef<HTMLButtonElement>(null);
 
-  if (!open) return null;
+  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    if (!open) return;
+    setSelected(null);
+    setError('');
+    setSaving(false);
+    firstOption.current?.focus();
+  }, [open, mounted]);
 
   const continueSetup = async () => {
     if (!selected || saving) return;
@@ -22,14 +33,36 @@ export default function LanguageSetup({ open, onSelect }: {
     try {
       await onSelect(selected);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'We could not save your language. Please try again.');
+      setError(uiMessage(selected, cause instanceof Error ? cause.message : 'We could not save your language. Please try again.'));
     } finally {
       setSaving(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[150] grid place-items-center bg-white p-5" role="dialog" aria-modal="true" aria-labelledby="language-setup-title">
+  if (!open || !mounted) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[150] grid place-items-center bg-white p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="language-setup-title"
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        if (event.key === 'Tab') {
+          if (event.shiftKey && document.activeElement === firstOption.current) {
+            event.preventDefault();
+            continueButton.current?.focus();
+          } else if (!event.shiftKey && document.activeElement === continueButton.current) {
+            event.preventDefault();
+            firstOption.current?.focus();
+          }
+        }
+      }}
+    >
       <section className="w-full max-w-lg rounded-[2rem] border border-slate-200 bg-white p-7 shadow-2xl sm:p-9">
         <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-teal-50 text-teal-800">
           <Languages size={27} aria-hidden="true" />
@@ -49,6 +82,7 @@ export default function LanguageSetup({ open, onSelect }: {
           {(['English', 'Hindi'] as const).map(language => (
             <button
               key={language}
+              ref={language === 'English' ? firstOption : undefined}
               type="button"
               disabled={saving}
               aria-pressed={selected === language}
@@ -64,6 +98,7 @@ export default function LanguageSetup({ open, onSelect }: {
         {error && <p role="alert" className="mt-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">{uiMessage(selected ?? 'English', error)}</p>}
 
         <button
+          ref={continueButton}
           type="button"
           onClick={() => void continueSetup()}
           disabled={!selected || saving}
@@ -72,6 +107,7 @@ export default function LanguageSetup({ open, onSelect }: {
           {saving ? (selected ? uiText(selected, 'Saving your preference…') : 'Saving…') : selected ? uiText(selected, 'Continue') : 'Continue · आगे बढ़ें'}
         </button>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
