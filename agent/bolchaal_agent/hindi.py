@@ -43,7 +43,7 @@ def hindi_number(value: int) -> str:
         if value >= threshold:
             quotient, remainder = divmod(value, threshold)
             result = f"{hindi_number(quotient)} {label}"
-            return f"{result} {_under_thousand(remainder)}" if remainder else result
+            return f"{result} {hindi_number(remainder)}" if remainder else result
     return _under_thousand(value)
 
 
