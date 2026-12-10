@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, AudioLines, Check, Keyboard, MapPin, Mic, Navigation, Route, Terminal, X } from 'lucide-react';
 import { DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
+import { useAuth } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 const STORAGE_KEY = 'bolchaal-onboarding-v1';
 type Step = 'welcome' | 'location' | 'speak' | 'type' | 'developer' | 'landmarks' | 'start' | 'navigation';
@@ -31,6 +33,9 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   developerEnabled?: boolean; developerOpen?: boolean; onOpenDeveloper?(): void;
   onDemoLocation(): void; onExample(text: string): void;
 }) {
+  const { uiLanguage } = useAuth();
+  const lang = uiLanguage ?? 'English';
+  const text = (value: string) => uiText(lang, value);
   const [mounted,setMounted] = useState(false);
   const [step,setStep] = useState<Step | null>(null);
   const [rect,setRect] = useState<Rect | null>(null);
@@ -81,6 +86,8 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   },[visible,step,simulation,locationReady,demoLocation,routeReady,developerOpen]);
   if (!visible || !step) return null;
   const item=content[step], Icon=item.Icon;
+  const title = text(item.title);
+  const description = text(step==='navigation'&&simulation ? 'Open Dev tools to switch between walking, cycling, driving and fast driving, or adjust playback speed.' : item.description);
   const index=step==='navigation'?order.length:order.indexOf(step);
   const lastStep = step === 'navigation' || index >= order.length - 1;
   const next=()=>{ if(lastStep){finish();return;} setStep(order[index+1]); };
@@ -101,16 +108,16 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   const shade=(x:number,y:number,w:number,h:number,key:string)=><div key={key} className="tour-shade" style={{left:x,top:y,width:Math.max(0,w),height:Math.max(0,h)}}/>;
   return createPortal(<div className="onboarding-tour" data-step={step}>
     {cutout ? <>{shade(0,0,viewport.w,cutout.y,'top')}{shade(0,cutout.y,cutout.x,cutout.h,'left')}{shade(cutout.x+cutout.w,cutout.y,viewport.w-cutout.x-cutout.w,cutout.h,'right')}{shade(0,cutout.y+cutout.h,viewport.w,viewport.h-cutout.y-cutout.h,'bottom')}<div className="tour-spotlight" style={{left:cutout.x,top:cutout.y,width:cutout.w,height:cutout.h}}/></> : shade(0,0,viewport.w,viewport.h,'all')}
-    <section ref={card} role="dialog" aria-label="BolChaal quick guide" className="tour-card" style={{left,top,width,maxHeight:Math.max(100,viewport.h-24)}} key={undefined}>
-      <div className="tour-card-header"><span className="tour-icon"><Icon size={23} aria-hidden="true"/></span><span className="tour-count">{step==='navigation'?'BONUS TIP':String(index+1).padStart(2,'0')+' / '+String(order.length).padStart(2,'0')}</span><button type="button" className="tour-close" aria-label="Skip guide" onClick={finish}><X size={18}/></button></div>
-      <div className="tour-card-copy" key={step}><h2>{item.title}</h2><p>{step==='navigation'&&simulation?'Open Dev tools to switch between walking, cycling, driving and fast driving, or adjust playback speed.':item.description}</p></div>
-      {step==='location'&&<div className="tour-demo"><strong>Trying the prototype?</strong><p>Landmark data covers a 10 km radius around Siddapura, Bengaluru. Try our demo location without GPS permission.</p><button type="button" disabled={busy||demoLocation} onClick={onDemoLocation}>{demoLocation?<Check size={16}/>:<MapPin size={16}/>} {demoLocation?'Siddapura location set':'Use Siddapura location'}</button>{locationReady&&!demoLocation&&<small>Starting location is ready.</small>}</div>}
-      {step==='speak'&&<div className="tour-example"><Mic size={17}/><div><small>TRY SAYING</small><strong>“{DEMO_DESTINATION_EXAMPLE}”</strong></div></div>}
-      {step==='type'&&<div className="tour-examples">{[DEMO_DESTINATION_EXAMPLE,'Find Nexus Whitefield','Find a pharmacy near me'].map(text=><button type="button" key={text} onClick={()=>onExample(text)} disabled={busy}><Keyboard size={14}/><span>{text}</span><ArrowRight size={14}/></button>)}</div>}
-      {step==='developer'&&<div className="tour-developer"><div><Terminal size={16}/><span><b>Simulation</b><small>Preview preset routes; in navigation change avatars, speed and playback.</small></span></div><div><Route size={16}/><span><b>Camera</b><small>Adjust the 3D model and chase-camera perspective.</small></span></div><div><AudioLines size={16}/><span><b>Diagnostics</b><small>Inspect FPS, GPS accuracy and landmark coverage.</small></span></div>{!developerOpen&&onOpenDeveloper&&<button type="button" onClick={onOpenDeveloper}>Open Dev tools <ArrowRight size={14}/></button>}</div>}
-      {step!=='navigation'&&<div className="tour-progress" aria-label={'Step '+(index+1)+' of '+order.length}>{order.map((s,i)=><i key={s} data-done={i<=index}/>)}</div>}
-      <div className="tour-actions"><button type="button" onClick={finish} className="tour-skip">Skip tour</button>{index>0&&step!=='navigation'&&<button type="button" onClick={back} className="tour-back">Back</button>}<button type="button" className="tour-next" onClick={next}>{step==='welcome'?'Get started':lastStep?'Done':'Next'}<ArrowRight size={15}/></button></div>
-      {lastStep&&!routeReady&&step!=='navigation'&&<p className="tour-hint">You're ready to explore. Replay the guide anytime from the header.</p>}
+    <section ref={card} role="dialog" aria-label={text("BolChaal quick guide")} className="tour-card" style={{left,top,width,maxHeight:Math.max(100,viewport.h-24)}} key={undefined}>
+      <div className="tour-card-header"><span className="tour-icon"><Icon size={23} aria-hidden="true"/></span><span className="tour-count">{step==='navigation'?'BONUS TIP':String(index+1).padStart(2,'0')+' / '+String(order.length).padStart(2,'0')}</span><button type="button" className="tour-close" aria-label={text("Skip guide")} onClick={finish}><X size={18}/></button></div>
+      <div className="tour-card-copy" key={step}><h2>{title}</h2><p>{description}</p></div>
+      {step==='location'&&<div className="tour-demo"><strong>{text("Trying the prototype?")}</strong><p>{text("Landmark data covers a 10 km radius around Siddapura, Bengaluru. Try our demo location without GPS permission.")}</p><button type="button" disabled={busy||demoLocation} onClick={onDemoLocation}>{demoLocation?<Check size={16}/>:<MapPin size={16}/>} {text(demoLocation?'Siddapura location set':'Use Siddapura location')}</button>{locationReady&&!demoLocation&&<small>{text('Starting location is ready.')}</small>}</div>}
+      {step==='speak'&&<div className="tour-example"><Mic size={17}/><div><small>{text("TRY SAYING")}</small><strong>“{DEMO_DESTINATION_EXAMPLE}”</strong></div></div>}
+      {step==='type'&&<div className="tour-examples">{[DEMO_DESTINATION_EXAMPLE, lang === 'Hindi' ? 'मुझे नेक्सस व्हाइटफ़ील्ड ले चलो' : 'Find Nexus Whitefield', lang === 'Hindi' ? 'मेरे पास दवा की दुकान ढूँढो' : 'Find a pharmacy near me'].map(text=><button type="button" key={text} onClick={()=>onExample(text)} disabled={busy}><Keyboard size={14}/><span>{text}</span><ArrowRight size={14}/></button>)}</div>}
+      {step==='developer'&&<div className="tour-developer"><div><Terminal size={16}/><span><b>{text("Simulation")}</b><small>{text("Preview preset routes; in navigation change avatars, speed and playback.")}</small></span></div><div><Route size={16}/><span><b>{text("Camera")}</b><small>{text("Adjust the 3D model and chase-camera perspective.")}</small></span></div><div><AudioLines size={16}/><span><b>{text("Diagnostics")}</b><small>{text("Inspect FPS, GPS accuracy and landmark coverage.")}</small></span></div>{!developerOpen&&onOpenDeveloper&&<button type="button" onClick={onOpenDeveloper}>{text("Open Dev tools")} <ArrowRight size={14}/></button>}</div>}
+      {step!=='navigation'&&<div className="tour-progress" aria-label={lang === 'Hindi' ? 'चरण ' + (index + 1) + ' / ' + order.length : 'Step ' + (index+1) + ' of ' + order.length}>{order.map((s,i)=><i key={s} data-done={i<=index}/>)}</div>}
+      <div className="tour-actions"><button type="button" onClick={finish} className="tour-skip">{text("Skip tour")}</button>{index>0&&step!=='navigation'&&<button type="button" onClick={back} className="tour-back">{text("Back")}</button>}<button type="button" className="tour-next" onClick={next}>{text(step==='welcome'?'Get started':lastStep?'Done':'Next')}<ArrowRight size={15}/></button></div>
+      {lastStep&&!routeReady&&step!=='navigation'&&<p className="tour-hint">{text("You're ready to explore. Replay the guide anytime from the header.")}</p>}
     </section>
   </div>,document.body);
 }
