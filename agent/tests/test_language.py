@@ -65,6 +65,8 @@ def test_hindi_number_speech_uses_hindi_words():
     assert hindi_number(21) == "इक्कीस"
     assert hindi_number(125) == "एक सौ पच्चीस"
     assert hindi_number(1_250) == "एक हज़ार दो सौ पचास"
+    assert hindi_number(150_000) == "एक लाख पचास हज़ार"
+    assert hindi_number(12_345_678) == "एक करोड़ तेईस लाख पैंतालीस हज़ार छह सौ अठहत्तर"
     assert hindi_numeric_text("अगले मोड़ पर 250 मीटर और 1.5 km है।") == (
         "अगले मोड़ पर दो सौ पचास मीटर और एक दशमलव पाँच km है।"
     )
