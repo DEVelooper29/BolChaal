@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AudioLines, X } from 'lucide-react';
 import { authClient } from '@/lib/auth/client';
 import { useAuth } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 export function normalizePhone(value: string) {
   const digits = value.replace(/[\s()-]/g,'');
@@ -86,7 +86,7 @@ export function LoginModal() {
   if (!showLogin) return null;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError('');
-    try { await fn(); } catch (e) { setError(uiText(lang, e instanceof Error ? e.message : 'Sign-in failed.')); }
+    try { await fn(); } catch (e) { setError(uiMessage(lang, e instanceof Error ? e.message : 'Sign-in failed.')); }
     finally { setBusy(false); }
   };
   return <div role="dialog" aria-modal="true" aria-label={uiText(lang, "Sign in to BolChaal")} className="auth-map-overlay">
@@ -122,7 +122,7 @@ export function LoginModal() {
         <button disabled={busy || !!configError} className="w-full rounded-xl bg-emerald-700 p-3 text-white">{uiText(lang, sent ? 'Verify OTP' : 'Send OTP')}</button>
         {sent && <button type="button" disabled={busy} onClick={()=>{setSent('');setOtp('');}} className="text-sm text-emerald-800">{uiText(lang, "Change number / request new code")}</button>}
       </form>}
-      {(configError||error) && <p role="alert" className="text-sm text-red-700">{configError||error}</p>}
+      {(configError||error) && <p role="alert" className="text-sm text-red-700">{uiMessage(lang, configError||error)}</p>}
       <div className="auth-map-guest-row"><button type="button" disabled={busy} className="auth-map-guest text-sm" onClick={()=>setShowLogin(false)}>{uiText(lang, "Continue as guest")}</button></div>
     </div>
   </div>;
