@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useAuth } from '@/providers/AuthProvider';
+import { useAuth, useUiLanguage } from '@/providers/AuthProvider';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { AccountChip } from '@/components/auth/AccountChip';
 import LoadingScreen from '@/components/LoadingScreen';
@@ -30,7 +30,11 @@ import { arrivalMessage } from '@/lib/navigation/arrival';
 import { simulationAvatar, type NavigationAvatar } from '@/lib/map/navigationAvatars';
 import { mergePreviewRoute, requestAgentTurn, type RoutePreview } from '@/lib/agentStream';
 
-const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">Loading map…</div> });
+function MapLoadingFallback() {
+  const language = useUiLanguage();
+  return <div className="grid h-full min-h-[360px] place-items-center rounded-2xl bg-slate-100 text-slate-500">{uiText(language, 'Loading map…')}</div>;
+}
+const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => <MapLoadingFallback/> });
 
 const EMPTY_GEOMETRY: Coordinates[] = [];
 const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
@@ -1023,7 +1027,7 @@ function HomeContent() {
               <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
             </div>
             <div className="voice-hero-label" aria-live="polite">{uiText(currentLanguage, listening ? 'Listening · tap to stop' : busy ? 'Understanding your request…' : !servicesReady ? 'Connecting to navigation services…' : 'Tap to speak')}</div>
-            <p className="voice-hero-example">“{DEMO_DESTINATION_EXAMPLE}”</p>
+            <p className="voice-hero-example">“{currentLanguage === 'Hindi' ? 'मुझे Brookfield Mall ले चलो' : DEMO_DESTINATION_EXAMPLE}”</p>
           </div>
 
           </div>
@@ -1043,16 +1047,16 @@ function HomeContent() {
           </div>
           </div>
           <button type="button" className="mobile-assistant-summary" aria-expanded={hasPrompt ? dismissedPrompt !== promptRevision : mobileDetails || Boolean(error || retryTurn || retryAvailable)} aria-controls={hasPrompt ? 'mobile-agent-sheet' : 'assistant-details'} onClick={() => hasPrompt ? setDismissedPrompt(null) : setMobileDetails(value => !value)}>
-            <Sparkles size={16} aria-hidden="true"/><span><strong>{uiText(currentLanguage, hasPrompt ? (needsLocation ? 'Location needed' : 'Choose a destination') : busy ? 'Working on it…' : spoken ? 'Speaking…' : 'Assistant')}</strong><small>{hasPrompt ? uiText(currentLanguage, 'Tap to respond') : status}</small></span><ChevronDown size={16} aria-hidden="true"/>
+            <Sparkles size={16} aria-hidden="true"/><span><strong>{uiText(currentLanguage, hasPrompt ? (needsLocation ? 'Location needed' : 'Choose a destination') : busy ? 'Working on it…' : spoken ? 'Speaking…' : 'Assistant')}</strong><small>{hasPrompt ? uiText(currentLanguage, 'Tap to respond') : uiMessage(currentLanguage, status)}</small></span><ChevronDown size={16} aria-hidden="true"/>
           </button>
           <div id="assistant-details" className="voice-assistant" data-mobile-expanded={mobileDetails || Boolean(error || retryTurn || retryAvailable)}>
             <Sparkles size={17} className="voice-assistant-icon" aria-hidden="true"/>
             <div className="voice-assistant-content">
               <div className="voice-assistant-label">{uiText(currentLanguage, 'YOUR ASSISTANT')} {spoken && <span className="voice-speaking">{uiText(currentLanguage, 'Speaking')}</span>}</div>
-              <p aria-live="polite">{status}</p>
-              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{index + 1}. {choice.name}</span>{choice.nearby?.length ? <small>Near {choice.nearby.map(item => item.name).join(', ')}</small> : null}</button></li>)}</ol>}
+              <p aria-live="polite">{uiMessage(currentLanguage, status)}</p>
+              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{index + 1}. {choice.name}</span>{choice.nearby?.length ? <small>{uiText(currentLanguage, 'Near')} {choice.nearby.map(item => item.name).join(', ')}</small> : null}</button></li>)}</ol>}
               {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>{uiText(currentLanguage, 'Retry request')}</button>}
-              {error && <p role="alert" className="voice-error">{error}</p>}
+              {error && <p role="alert" className="voice-error">{uiMessage(currentLanguage, error)}</p>}
             </div>
           </div>
 
@@ -1065,7 +1069,7 @@ function HomeContent() {
               <strong>{Math.max(1, Math.round(route.durationSeconds / 60))}<small> min</small></strong>
               <div><b>{formatDistance(route.distanceMeters)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
             </div>
-            <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{label}</button>)}</div>
+            <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{uiText(currentLanguage, label)}</button>)}</div>
             {changingTravelMode && <p role="status" className="travel-mode-status" >{uiText(currentLanguage, 'Calculating route…')}</p>}
             <div data-tour="start">
             <button type="button" disabled={!servicesReady || busy || listening || changingTravelMode || !mapReady || phase !== 'home'} onClick={() => { void beginNavigation(demoLocation ? 'simulation' : 'gps'); }} className="voice-start"><Navigation size={17} aria-hidden="true"/>{uiText(currentLanguage, demoLocation ? 'Start demo journey' : 'Start navigation')}<ArrowUp size={17} className="voice-start-arrow" aria-hidden="true"/></button>
