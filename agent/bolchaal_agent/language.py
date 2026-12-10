@@ -223,7 +223,16 @@ class LanguageModel:
 
     async def navigation_cue(self, facts, language):
         result = await self.generate(Narration, NAVIGATE, {"language": language, "facts": facts})
-        if not result or not result.text.strip() or not self._matches_response_language(result.text, language, [str(facts.get(key) or '') for key in ('destination', 'landmark', 'roadName', 'nextLandmark')]):
+        if not result or not result.text.strip():
+            return None
+        allowed_names = []
+        for key in ("destination", "landmark", "roadName", "nextLandmark", "nextManeuver", "checkpointManeuver"):
+            value = facts.get(key)
+            if isinstance(value, dict):
+                value = value.get("name") or value.get("roadName")
+            if isinstance(value, str) and value:
+                allowed_names.append(value)
+        if not self._matches_response_language(result.text, language, allowed_names):
             return None
         return result.text.strip()
 
