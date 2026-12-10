@@ -700,7 +700,11 @@ def build_graph(tools, model, saver):
                 ]
                 fallback = options[variation]
         else:
-            fallback = instruction or await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            fallback = (
+                await maneuver_text(state, progress.nextManeuver or {})
+                if progress.nextManeuver
+                else await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
+            )
         landmark_cue = progress.event in {"checkpoint_next", "checkpoint_approaching"}
         warning = state.get("credential_warning", "")
         try:
