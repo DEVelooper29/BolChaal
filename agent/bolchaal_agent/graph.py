@@ -230,25 +230,39 @@ def build_graph(tools, model, saver):
         landmarks = sorted(route.get("landmarks", []), key=lambda item: item["distanceAlongRoute"])
         remaining_landmarks = [item for item in landmarks if item["distanceAlongRoute"] > distance - 5]
         destination = state.get("destination") or {}
+        destination_context = {
+            "name": destination.get("name"), "category": destination.get("category"),
+            "locality": destination.get("locality"), "address": destination.get("address"),
+            "nearby": destination.get("nearby", []),
+        } if destination else None
+        if destination_context is not None:
+            for key in ("displayName", "displayLocality", "displayAddress"):
+                if destination.get(key):
+                    destination_context[key] = destination[key]
+        next_landmark = None
+        if remaining_landmarks:
+            item = remaining_landmarks[0]
+            next_landmark = {
+                "name": item["name"], "category": item.get("category"),
+                "distanceMeters": round(max(0, item["distanceAlongRoute"] - distance)),
+            }
+            if item.get("displayName"):
+                next_landmark["displayName"] = item["displayName"]
+        route_landmarks = []
+        for item in remaining_landmarks:
+            landmark = {
+                "name": item["name"], "category": item.get("category"),
+                "distanceFromCurrentMeters": round(max(0, item["distanceAlongRoute"] - distance)),
+            }
+            if item.get("displayName"):
+                landmark["displayName"] = item["displayName"]
+            route_landmarks.append(landmark)
         return {
-            "destination": {
-                "name": destination.get("name"), "displayName": destination.get("displayName"), "category": destination.get("category"),
-                "locality": destination.get("locality"), "displayLocality": destination.get("displayLocality"),
-                "address": destination.get("address"), "displayAddress": destination.get("displayAddress"),
-                "nearby": destination.get("nearby", []),
-            } if destination else None,
+            "destination": destination_context,
             "routeDistanceMeters": route.get("distanceMeters"),
             "distanceTravelledMeters": round(distance),
-            "nextLandmark": ({
-                "name": remaining_landmarks[0]["name"],
-                "displayName": remaining_landmarks[0].get("displayName"),
-                "category": remaining_landmarks[0].get("category"),
-                "distanceMeters": round(max(0, remaining_landmarks[0]["distanceAlongRoute"] - distance)),
-            } if remaining_landmarks else None),
-            "routeLandmarks": [{
-                "name": item["name"], "displayName": item.get("displayName"), "category": item.get("category"),
-                "distanceFromCurrentMeters": round(max(0, item["distanceAlongRoute"] - distance)),
-            } for item in remaining_landmarks],
+            "nextLandmark": next_landmark,
+            "routeLandmarks": route_landmarks,
         }
 
     async def begin(state):
