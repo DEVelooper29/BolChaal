@@ -55,11 +55,13 @@ class Place(Coordinates):
     distanceMeters: float | None = None
     matchScore: float | None = Field(default=None, ge=0, le=1)
     matchType: str | None = None
+    displayName: str | None = None
 
 
 class Landmark(BaseModel):
     id: str
     name: str
+    displayName: str | None = None
     relevance: float
     distanceMeters: float
 
@@ -75,6 +77,7 @@ class Step(BaseModel):
     distance: float
     duration: float
     name: str | None = None
+    displayName: str | None = None
     exit: int | None = None
 
 
@@ -86,6 +89,7 @@ class RouteLandmark(BaseModel):
     distanceFromRoute: float
     relevance: float
     maneuverIndex: int | None = None
+    displayName: str | None = None
 
 
 class Route(BaseModel):
