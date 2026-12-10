@@ -85,41 +85,35 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment:
       name: production
-      url: ${{ steps.deploy.outputs.url }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Validate deployment configuration and commit
+      - name: Validate deployment hook configuration
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: |
           set -euo pipefail
-          if [[ -z "${VERCEL_TOKEN:-}" || -z "${VERCEL_ORG_ID:-}" || -z "${VERCEL_PROJECT_ID:-}" ]]; then
-            echo "::error::Configure VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID as production environment secrets."
+          if [[ -z "${VERCEL_DEPLOY_HOOK_URL:-}" ]]; then
+            echo "::error::Add VERCEL_DEPLOY_HOOK_URL as a secret in the production GitHub environment."
             exit 1
           fi
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      # Run from repository root: the linked Vercel project's Root Directory is frontend.
-      - name: Deploy manually requested commit
+          case "$VERCEL_DEPLOY_HOOK_URL" in
+            https://*) ;;
+            *) echo "::error::VERCEL_DEPLOY_HOOK_URL must be an HTTPS URL."; exit 1 ;;
+          esac
+      - name: Trigger Vercel production deployment
         id: deploy
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: |
           set -euo pipefail
-          url="$(npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN")"
-          if [[ "$url" != https://* ]]; then
-            echo "::error::Vercel did not return a deployment URL."
+          response="$(curl --fail --silent --show-error --request POST "$VERCEL_DEPLOY_HOOK_URL")"
+          job_id="$(jq -r '.job.id // empty' <<< "$response")"
+          job_state="$(jq -r '.job.state // empty' <<< "$response")"
+          if [[ -z "$job_id" ]]; then
+            echo "::error::Vercel did not return a deployment job ID."
+            echo "$response"
             exit 1
           fi
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          printf 'Production deployment of `%s`: %s\n' "$GITHUB_SHA" "$url" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Vercel accepted production deployment for branch `main`.\nDeploy job: `%s`\nState: `%s`\n' "$job_id" "$job_state" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vercel accepted deployment job $job_id ($job_state)."
