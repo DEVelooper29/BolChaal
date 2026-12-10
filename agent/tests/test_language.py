@@ -58,6 +58,42 @@ async def test_backend_credential_error_is_preserved():
     assert 'SUPABASE_SECRET_KEY' in error.value.credential_message
 
 
+def test_hindi_number_speech_uses_hindi_words():
+    from bolchaal_agent.hindi import hindi_numeric_text, hindi_number
+
+    assert hindi_number(0) == "शून्य"
+    assert hindi_number(21) == "इक्कीस"
+    assert hindi_number(125) == "एक सौ पच्चीस"
+    assert hindi_number(1_250) == "एक हज़ार दो सौ पचास"
+    assert hindi_numeric_text("अगले मोड़ पर 250 मीटर और 1.5 km है।") == (
+        "अगले मोड़ पर दो सौ पचास मीटर और एक दशमलव पाँच km है।"
+    )
+
+
+@pytest.mark.asyncio
+async def test_place_names_are_transliterated_and_cached_for_hindi():
+    calls = []
+
+    class TransliteratingModel(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            calls.append(data)
+            return schema(names=["सिद्धापुरा बस स्टॉप", "ब्रुकफील्ड मॉल"])
+
+    async with httpx.AsyncClient() as http:
+        model = TransliteratingModel(http, Settings())
+        names = ["Siddapura Bus Stop", "Brookfield Mall"]
+        first = await model.transliterate_names(names)
+        second = await model.transliterate_names(names)
+
+    assert first == {
+        "Siddapura Bus Stop": "सिद्धापुरा बस स्टॉप",
+        "Brookfield Mall": "ब्रुकफील्ड मॉल",
+    }
+    assert second == first
+    assert len(calls) == 1
+    assert calls[0]["names"] == names
+
+
 def test_language_registry_accepts_planned_languages_without_enabling_them():
     from uuid import uuid4
 
