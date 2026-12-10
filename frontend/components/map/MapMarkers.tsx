@@ -75,7 +75,7 @@ function createLandmarkMarker(map: MapLibreMap, landmark: RouteLandmark, languag
   button.type = 'button';
   button.className = 'bolchaal-landmark';
   button.textContent = categoryIcon(landmark.category);
-  button.setAttribute('aria-label', `${uiText(language, 'Landmark')}: ${landmark.name}`);
+  button.setAttribute('aria-label', `${uiText(language, 'Landmark')}: ${landmark.displayName ?? landmark.name}`);
   element.append(button);
   const popup = new Popup({
     offset: 22,
@@ -94,7 +94,7 @@ function updateHighlight(entry: LandmarkEntry, landmark: RouteLandmark, highligh
   entry.button.textContent = categoryIcon(landmark.category);
   if (highlighted) {
     const name = document.createElement('span');
-    name.textContent = landmark.name;
+    name.textContent = landmark.displayName ?? landmark.name;
     entry.button.append(name);
   }
 }
