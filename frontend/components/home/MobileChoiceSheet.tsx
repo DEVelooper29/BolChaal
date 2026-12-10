@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { ChevronRight, LocateFixed, MapPin, Sparkles, X } from 'lucide-react';
 import type { AgentResponse } from '@/types';
 import { useAuth } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 type Props = {
   open: boolean; needsLocation: boolean; choices: AgentResponse['choices'];
@@ -34,7 +34,7 @@ export default function MobileChoiceSheet({ open, needsLocation, choices, reply,
         <button type="button" className="mobile-sheet-close" aria-label={text("Close assistant options")} onClick={onDismiss}><X size={20}/></button>
       </header>
       {reply && <p className="mobile-sheet-reply">{reply}</p>}
-      {error && <p role="alert" className="mobile-sheet-error">{text(error)}</p>}
+      {error && <p role="alert" className="mobile-sheet-error">{uiMessage(lang, error)}</p>}
       {needsLocation && <div className="mobile-sheet-options">
         <button type="button" disabled={busy} onClick={onLocation} className="mobile-sheet-option mobile-sheet-primary"><LocateFixed size={22}/><span><strong>{text('Use current location')}</strong><small>{text('Find places near you using GPS')}</small></span><ChevronRight size={19}/></button>
         <button type="button" disabled={busy || demoSelected} onClick={onDemo} className="mobile-sheet-option"><MapPin size={22}/><span><strong>{text(demoSelected ? 'Siddapura selected' : 'Use Siddapura demo')}</strong><small>{text('Explore without live GPS')}</small></span><ChevronRight size={19}/></button>
