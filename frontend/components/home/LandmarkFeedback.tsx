@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/providers/AuthProvider';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 type Props = {
   open: boolean;
@@ -35,7 +35,7 @@ export default function LandmarkFeedback({ open, saving, error, onAnswer }: Prop
             {text('Choose the option that best describes your experience.')}
           </p>
 
-          {error && <p role="alert" className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700" >{text(error)}</p>}
+          {error && <p role="alert" className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700"  >{uiMessage(lang, error)}</p>}
 
           <div className="mt-5 grid grid-cols-2 gap-3">
             <button type="button" disabled={saving} onClick={() => onAnswer(true)} className="rounded-2xl bg-teal-700 px-4 py-4 text-left text-white shadow-lg shadow-teal-700/15 transition hover:-translate-y-0.5 hover:bg-teal-800 disabled:opacity-50">
