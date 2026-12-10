@@ -564,7 +564,7 @@ def build_graph(tools, model, saver):
         if translator:
             try:
                 value = await translator(name, language)
-                if value and re.search(r"[\\u0900-\\u097F]", value) and not re.search(r"[A-Za-z]", value):
+                if value and re.search(r"[\u0900-\u097F]", value) and not re.search(r"[A-Za-z]", value):
                     return value
             except CredentialError:
                 logger.warning("[agent] place_name_localization_unavailable")
@@ -595,7 +595,7 @@ def build_graph(tools, model, saver):
         if translator:
             try:
                 value = await translator(name, "Hindi")
-                if value and re.search(r"[\\u0900-\\u097F]", value) and not re.search(r"[A-Za-z0-9]", value):
+                if value and re.search(r"[\u0900-\u097F]", value) and not re.search(r"[A-Za-z0-9]", value):
                     return value
             except CredentialError:
                 logger.warning("[agent] place_name_localization_unavailable")
