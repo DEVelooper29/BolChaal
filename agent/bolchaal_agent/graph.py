@@ -57,9 +57,10 @@ def build_graph(tools, model, saver):
 
         def collect(item):
             if isinstance(item, dict):
-                name = item.get("name")
-                if isinstance(name, str) and name.strip():
-                    names.append(name.strip())
+                for key in ("name", "locality", "address", "roadName"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        names.append(value.strip())
                 for nested in item.values():
                     collect(nested)
             elif isinstance(item, list):
@@ -78,9 +79,15 @@ def build_graph(tools, model, saver):
         def decorate(item):
             if isinstance(item, dict):
                 result = {key: decorate(nested) for key, nested in item.items()}
-                name = item.get("name")
-                if isinstance(name, str) and name.strip():
-                    result["displayName"] = translations.get(name.strip(), name)
+                for source_key, display_key in (
+                    ("name", "displayName"),
+                    ("locality", "displayLocality"),
+                    ("address", "displayAddress"),
+                    ("roadName", "displayRoadName"),
+                ):
+                    value = item.get(source_key)
+                    if isinstance(value, str) and value.strip():
+                        result[display_key] = translations.get(value.strip(), value)
                 return result
             if isinstance(item, list):
                 return [decorate(nested) for nested in item]
@@ -171,7 +178,7 @@ def build_graph(tools, model, saver):
             label = choice.get("displayName") or choice["name"]
             if near:
                 label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
-            detail = choice.get("locality") or (choice.get("address") if choice.get("source") == "openstreetmap" else None)
+            detail = choice.get("displayLocality") or (choice.get("displayAddress") if choice.get("source") == "openstreetmap" else None)
             if detail:
                 label += f" ({detail})"
             names.append(f"{index}. {label}")
@@ -215,7 +222,8 @@ def build_graph(tools, model, saver):
         return {
             "destination": {
                 "name": destination.get("name"), "displayName": destination.get("displayName"), "category": destination.get("category"),
-                "locality": destination.get("locality"), "address": destination.get("address"),
+                "locality": destination.get("locality"), "displayLocality": destination.get("displayLocality"),
+                "address": destination.get("address"), "displayAddress": destination.get("displayAddress"),
                 "nearby": destination.get("nearby", []),
             } if destination else None,
             "routeDistanceMeters": route.get("distanceMeters"),
@@ -782,7 +790,7 @@ def build_graph(tools, model, saver):
                 fallback = options[variation]
         else:
             fallback = (
-                await maneuver_text(state, progress.nextManeuver or {})
+                await maneuver_text(state, next_maneuver)
                 if progress.nextManeuver
                 else await message(state, "Stay with this road for now.", "अभी इसी रास्ते पर चलते रहें।", "ಸದ್ಯಕ್ಕೆ ಇದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.")
             )
