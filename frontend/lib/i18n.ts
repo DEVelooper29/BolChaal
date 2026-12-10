@@ -439,6 +439,7 @@ const hindi: Record<string, string> = {
   "Open Dev tools in the top-right corner to preview a preset route without GPS or voice input. Once navigating, use the same panel to experiment with the 3D experience.": "ऊपर दाईं ओर डेवलपर टूल खोलकर GPS या आवाज़ के बिना पहले से तय रास्ते का पूर्वावलोकन करें। नेविगेशन के दौरान इसी पैनल से 3D अनुभव की सेटिंग आज़माएँ।",
   "The map style could not be loaded.": "मैप स्टाइल लोड नहीं हो सकी।",
   "Navigation updates are unavailable. Please check the logs and API credentials.": "नेविगेशन अपडेट उपलब्ध नहीं हैं। कृपया लॉग और API कुंजियाँ जाँचें।",
+  "Prototype notice: Landmark data is currently limited to a 10 km radius around Siddapura, Bengaluru, Karnataka.": "प्रोटोटाइप सूचना: पहचान-स्थलों का डेटा अभी बेंगलुरु के सिद्धापुरा के आसपास 10 km तक सीमित है।",
 };
 
 export function uiText(language: UiLanguage, text: string): string {
