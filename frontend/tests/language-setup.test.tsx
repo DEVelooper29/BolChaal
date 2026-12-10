@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import LanguageSetup from '@/components/home/LanguageSetup';
+
+describe('first-login language setup', () => {
+  beforeEach(() => vi.stubGlobal('React', React));
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('offers exactly English and Hindi, requires a selection, then saves it', async () => {
+    const onSelect = vi.fn().mockResolvedValue(undefined);
+    render(<LanguageSetup open onSelect={onSelect} />);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Choose your language · अपनी भाषा चुनें' });
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'English' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'हिन्दी' })).toBeTruthy();
+    expect(screen.queryByText(/ಕನ್ನಡ|Kannada/)).toBeNull();
+
+    const continueButton = screen.getByRole('button', { name: 'Continue · आगे बढ़ें' });
+    expect(continueButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
+    expect(screen.getByRole('button', { name: 'हिन्दी' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'आगे बढ़ें' }));
+
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('Hindi'));
+    expect(dialog.isConnected).toBe(true);
+  });
+
+  it('does not dismiss the required selection step with Escape', async () => {
+    const onSelect = vi.fn().mockResolvedValue(undefined);
+    render(<LanguageSetup open onSelect={onSelect} />);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
