@@ -194,20 +194,22 @@ export function LandmarkMarkers({ map, landmarks, travelledDistance, highlighted
 
 export function UserLocationMarker({ map, location, language = 'English' }: { map: MapLibreMap | null; location: LocationUpdate | null | undefined; language?: UiLanguage }) {
   const marker = useRef<Marker | null>(null);
+  const elementRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!map || !location) { marker.current?.remove(); marker.current = null; return; }
+    if (!map || !location) { marker.current?.remove(); marker.current = null; elementRef.current = null; return; }
     if (!marker.current) {
       const element = document.createElement('div');
       element.className = 'bolchaal-user-marker';
       element.innerHTML = '<span>▲</span>';
       element.setAttribute('aria-label', uiText(language, 'Current location'));
+      elementRef.current = element;
       marker.current = new Marker({ element, rotationAlignment: 'map' }).setLngLat(toLngLat(location)).addTo(map);
     } else {
       marker.current.setLngLat(toLngLat(location));
     }
-    marker.current.getElement().setAttribute('aria-label', uiText(language, 'Current location'));
+    elementRef.current?.setAttribute('aria-label', uiText(language, 'Current location'));
     marker.current.setRotation(location.heading ?? 0);
   }, [language, location, map]);
-  useEffect(() => () => { marker.current?.remove(); marker.current = null; }, []);
+  useEffect(() => () => { marker.current?.remove(); marker.current = null; elementRef.current = null; }, []);
   return null;
 }
