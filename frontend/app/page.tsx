@@ -1139,7 +1139,7 @@ function HomeContent() {
     open={landmarkOnboardingRequired && Boolean(session) && Boolean(uiLanguage)}
     language={currentLanguage}
     request={request}
-    speak={(text, replyLanguage, onComplete) => speak(text, replyLanguage ?? currentLanguage, undefined, 'landmark', undefined, onComplete)}
+    speak={(text, _replyLanguage, onComplete) => speak(text, currentLanguage, undefined, 'landmark', undefined, onComplete)}
     onComplete={ids => {
       personalPreferencesRef.current = Object.fromEntries(ids.map(id => [id, 0.15]));
       setLandmarkOnboardingRequired(false);
@@ -1150,7 +1150,7 @@ function HomeContent() {
     language={currentLanguage}
     saving={landmarkFeedbackSaving}
     error={landmarkFeedbackError}
-    speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
+    speak={text => speak(text, currentLanguage)}
     onAnswer={answer => {
       if (answer === null) {
         speak(uiText(currentLanguage, 'Skipping landmark feedback. Thank you for completing your journey.'), currentLanguage);
