@@ -116,7 +116,7 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
     if (!map || !container.current) return;
     const containerElement = container.current;
     const localizeControls = () => {
-      const labels: Record<string, string> = langForMapControls(uiLanguage ?? 'English');
+      const labels = { zoomIn: uiText(uiLanguage ?? 'English', 'Zoom in'), zoomOut: uiText(uiLanguage ?? 'English', 'Zoom out'), compass: uiText(uiLanguage ?? 'English', 'Reset bearing to north') };
       const controls: Array<[string, string]> = [
         ['.maplibregl-ctrl-zoom-in', labels.zoomIn],
         ['.maplibregl-ctrl-zoom-out', labels.zoomOut],
