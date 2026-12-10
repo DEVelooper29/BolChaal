@@ -113,6 +113,30 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
   }, []); // MapLibre owns its initial center; subsequent movement is handled below.
 
   useEffect(() => {
+    if (!map || !container.current) return;
+    const containerElement = container.current;
+    const localizeControls = () => {
+      const labels: Record<string, string> = langForMapControls(uiLanguage ?? 'English');
+      const controls: Array<[string, string]> = [
+        ['.maplibregl-ctrl-zoom-in', labels.zoomIn],
+        ['.maplibregl-ctrl-zoom-out', labels.zoomOut],
+        ['.maplibregl-ctrl-compass', labels.compass],
+      ];
+      for (const [selector, label] of controls) {
+        const button = containerElement.querySelector<HTMLButtonElement>(selector);
+        if (button) {
+          button.setAttribute('aria-label', label);
+          button.setAttribute('title', label);
+        }
+      }
+    };
+    localizeControls();
+    const observer = new MutationObserver(localizeControls);
+    observer.observe(containerElement, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [map, uiLanguage]);
+
+  useEffect(() => {
     if (!map || !container.current || typeof ResizeObserver === 'undefined') return;
     const element = container.current;
     let width = element.clientWidth;
