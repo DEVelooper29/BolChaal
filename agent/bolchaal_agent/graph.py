@@ -61,6 +61,10 @@ def build_graph(tools, model, saver):
                     value = item.get(key)
                     if isinstance(value, str) and value.strip():
                         names.append(value.strip())
+                aliases = item.get("aliases")
+                if isinstance(aliases, list):
+                    names.extend(alias.strip() for alias in aliases
+                                 if isinstance(alias, str) and alias.strip())
                 for nested in item.values():
                     collect(nested)
             elif isinstance(item, list):
@@ -88,6 +92,13 @@ def build_graph(tools, model, saver):
                     value = item.get(source_key)
                     if isinstance(value, str) and value.strip():
                         result[display_key] = translations.get(value.strip(), value)
+                aliases = item.get("aliases")
+                if isinstance(aliases, list):
+                    result["displayAliases"] = [
+                        translations.get(alias.strip(), alias)
+                        if isinstance(alias, str) else alias
+                        for alias in aliases
+                    ]
                 return result
             if isinstance(item, list):
                 return [decorate(nested) for nested in item]
