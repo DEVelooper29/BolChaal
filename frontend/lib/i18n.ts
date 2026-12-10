@@ -447,9 +447,18 @@ export function uiText(language: UiLanguage, text: string): string {
 
 export function uiMessage(language: UiLanguage, message: string): string {
   if (language === 'English') return message;
-  const credential = message.match(/^API credentials for ([A-Z0-9_]+) are missing or incorrect\\.?$/);
-  if (credential) return `API कुंजी ${credential[1]} उपलब्ध नहीं है या गलत है।`;
-  return uiText(language, message);
+  const prefix = 'API credentials for ';
+  const suffix = ' are missing or incorrect.';
+  if (message.startsWith(prefix) && message.endsWith(suffix)) {
+    const credentialName = message.slice(prefix.length, -suffix.length);
+    return `API कुंजी ${credentialName} उपलब्ध नहीं है या गलत है।`;
+  }
+  const translated = uiText(language, message);
+  if (translated !== message) return translated;
+  // Agent replies that have already been validated as Hindi can pass through.
+  // Unknown English errors should never leak into the Hindi UI.
+  if (/[\\u0900-\\u097F]/.test(message)) return message;
+  return 'कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।';
 }
 
 export function uiLanguageCode(language: UiLanguage): 'en' | 'hi' {
