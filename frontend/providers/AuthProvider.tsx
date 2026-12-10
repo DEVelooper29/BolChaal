@@ -111,7 +111,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
 
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
     // Only attach bearer tokens to local BolChaal API paths.
-    if (!/^\\/(api|agent)\\//.test(path) || path.startsWith('//')) throw new Error('Invalid API path');
+    if (!/^\/(api|agent)\//.test(path) || path.startsWith('//')) throw new Error('Invalid API path');
     const {data,error} = await authClient().auth.getSession();
     if (error || !data.session || data.session.user.id !== session?.user.id) throw new Error('Sign in to continue.');
     const headers = new Headers(init.headers);
