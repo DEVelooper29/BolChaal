@@ -239,7 +239,10 @@ class LanguageModel:
         for key in ("destination", "landmark", "roadName", "nextLandmark", "nextManeuver", "checkpointManeuver"):
             value = facts.get(key)
             if isinstance(value, dict):
-                value = value.get("name") or value.get("roadName")
+                value = (
+                    value.get("displayName") or value.get("displayRoadName")
+                    or value.get("name") or value.get("roadName")
+                )
             if isinstance(value, str) and value:
                 allowed_names.append(value)
         if not self._matches_response_language(result.text, language, allowed_names):
