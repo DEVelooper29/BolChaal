@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Check, Languages } from 'lucide-react';
 import type { UiLanguage } from '@/lib/i18n';
-import { uiText } from '@/lib/i18n';
+import { uiMessage, uiText } from '@/lib/i18n';
 
 export default function LanguageSetup({ open, onSelect }: {
   open: boolean;
@@ -61,7 +61,7 @@ export default function LanguageSetup({ open, onSelect }: {
           ))}
         </div>
 
-        {error && <p role="alert" className="mt-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+        {error && <p role="alert" className="mt-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">{uiMessage(selected ?? 'English', error)}</p>}
 
         <button
           type="button"
