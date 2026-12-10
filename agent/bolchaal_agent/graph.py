@@ -49,6 +49,31 @@ def build_graph(tools, model, saver):
                 "speech_segments": speech_segments or [],
                 "navigation_event": navigation_event, **updates}
 
+    def allowed_place_names(state):
+        names = []
+        destination = state.get("destination")
+        if isinstance(destination, dict) and destination.get("name"):
+            names.append(str(destination["name"]))
+        for choice in state.get("choices") or []:
+            if choice.get("name"):
+                names.append(str(choice["name"]))
+            names.extend(str(item.get("name")) for item in choice.get("nearby") or [] if item.get("name"))
+        route = state.get("route") or {}
+        names.extend(str(item.get("name")) for item in route.get("landmarks") or [] if item.get("name"))
+        names.extend(str(item.get("name")) for item in route.get("steps") or [] if item.get("name"))
+        return list(dict.fromkeys(names))
+
+    def response_matches_language(state, value):
+        language = state["turn"]["language"]
+        validator = getattr(model, "_matches_response_language", None)
+        if validator:
+            try:
+                return validator(value, language, allowed_place_names(state))
+            except TypeError:
+                return validator(value, language)
+        has_devanagari = bool(re.search(r"[\u0900-\u097F]", value))
+        return has_devanagari if language == "Hindi" else not has_devanagari
+
     async def localize_text(state, text):
         language = state["turn"]["language"]
         if language == "English":
@@ -57,9 +82,8 @@ def build_graph(tools, model, saver):
         if translator:
             try:
                 translated = await translator(text, language)
-                if translated:
-                    if language != "Hindi" or re.search(r"[\u0900-\u097F]", translated):
-                        return translated
+                if translated and response_matches_language(state, translated):
+                    return translated
             except CredentialError:
                 logger.warning("[agent] static_localization_unavailable language=%s", language)
         return "इस समय एक समस्या आई है। कृपया फिर कोशिश करें।" if language == "Hindi" else text
@@ -338,13 +362,10 @@ def build_graph(tools, model, saver):
         if intent.reply and intent.action in {"chat", "clarify"}:
             reply = intent.reply
             language = state["turn"]["language"]
-            has_devanagari = bool(re.search(r"[\u0900-\u097F]", reply))
-            language_mismatch = (language == "Hindi" and not has_devanagari) or (language == "English" and has_devanagari)
+            language_mismatch = not response_matches_language(state, reply)
             if language_mismatch:
                 reply = await localize_text(state, reply)
-                has_devanagari = bool(re.search(r"[\u0900-\u097F]", reply))
-                still_mismatched = (language == "Hindi" and not has_devanagari) or (language == "English" and has_devanagari)
-                if still_mismatched:
+                if not response_matches_language(state, reply):
                     reply = await message(
                         state,
                         "I'm here to help with your journey. What would you like to know?",
@@ -539,11 +560,7 @@ def build_graph(tools, model, saver):
                 and "keep an eye out" in str(facts.get("previousSpokenUpdate") or "").casefold()
             )
             language = state["turn"]["language"]
-            has_devanagari = bool(reply and re.search(r"[\u0900-\u097F]", reply))
-            correct_language = (
-                (language == "Hindi" and has_devanagari)
-                or (language == "English" and not has_devanagari)
-            )
+            correct_language = bool(reply) and response_matches_language(state, reply)
             if (
                 reply
                 and correct_language
