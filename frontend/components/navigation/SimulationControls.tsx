@@ -20,25 +20,27 @@ export default function SimulationControls({ state, controls }: { state: Navigat
   return <section className="dev-simulation-controls" aria-label={text("Simulation controls")}>
     <div className="dev-section-label">{text('Playback')}</div>
     <div className="dev-playback">
-      <button type="button" aria-label="Play or resume" title="Play or resume" onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={17}/></button>
-      <button type="button" aria-label="Pause" title="Pause" onClick={controls.pause}><Pause size={17}/></button>
-      <button type="button" aria-label="Reset" title="Reset" onClick={controls.reset}><RotateCcw size={17}/></button>
+      <button type="button" aria-label={text("Play or resume")} title={text("Play or resume")} onClick={state.status === 'paused' ? controls.resume : controls.start}><Play size={17}/></button>
+      <button type="button" aria-label={text("Pause")} title={text("Pause")} onClick={controls.pause}><Pause size={17}/></button>
+      <button type="button" aria-label={text("Reset")} title={text("Reset")} onClick={controls.reset}><RotateCcw size={17}/></button>
     </div>
     <div className="dev-section-label">{text('Physical speed')}</div>
     <div className="dev-speed-options">{speeds.map(({ value, label, detail, Icon }) => <button key={value} type="button" aria-pressed={selected.value === value} onClick={() => controls.setSpeed(value)}><Icon size={18}/><strong >{text(label)}</strong><small>{detail}</small></button>)}</div>
     <div className="dev-value-row"><span>{text('Playback speed')}</span><b>{state.simulationMultiplier}×</b></div>
     <div className="dev-multiplier">{[1,2,5,10,20].map(value => <button key={value} type="button" aria-pressed={state.simulationMultiplier === value} onClick={() => controls.setMultiplier(value)}>{value}×</button>)}</div>
     <label className="dev-range-label"><span>{text('Route progress')}</span><b>{Math.round(state.routeProgress * 100)}%</b><input type="range" aria-label={text("Route progress")} min="0" max="1" step=".001" value={state.routeProgress} onChange={e => controls.seek(Number(e.target.value))}/></label>
-    <label className="dev-select-label">{text('GPS noise')}<select defaultValue="0" onChange={e => controls.setNoise(Number(e.target.value))}>{[0,5,15,30].map(v => <option key={v} value={v}>{v ? `≈ ${v} m` : 'Disabled'}</option>)}</select></label>
+    <label className="dev-select-label">{text('GPS noise')}<select defaultValue="0" onChange={e => controls.setNoise(Number(e.target.value))}>{[0,5,15,30].map(v => <option key={v} value={v}>{v ? `≈ ${v} m` : text('Disabled')}</option>)}</select></label>
     <div className="dev-deviation"><button type="button" onClick={() => controls.startDeviation(30)}>{text('Deviate 30 m')}</button><button type="button" onClick={controls.returnToRoute}>{text('Return to route')}</button></div>
     <div className="dev-metric-grid"><div><span>{text('Current speed')}</span><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)} <small>km/h</small></strong></div><div><span>{text('Remaining ETA')}</span><strong>{Math.ceil(state.estimatedRemainingDuration / 60)} <small>min</small></strong></div></div>
   </section>;
 }
 
 export function SimulationDiagnostics({ state }: { state: NavigationState }) {
+  const { uiLanguage } = useAuth();
+  const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   return <section className="dev-diagnostic-block" aria-label={text("Simulation diagnostics")}>
     <h3>{text('Simulation')}</h3>
-    <dl><div><dt>{text('Status')}</dt><dd>{state.status}</dd></div><div><dt>{text('Off route')}</dt><dd>{state.distanceFromRoute.toFixed(1)} m</dd></div><div><dt>{text('GPS accuracy')}</dt><dd>{state.locationAccuracy?.toFixed(0) ?? '—'} m</dd></div><div><dt>{text('Progress')}</dt><dd>{Math.round(state.routeProgress * 100)}%</dd></div></dl>
-    {state.error && <p role="alert">{state.error}</p>}
+    <dl><div><dt>{text('Status')}</dt><dd>{text(state.status)}</dd></div><div><dt>{text('Off route')}</dt><dd>{state.distanceFromRoute.toFixed(1)} m</dd></div><div><dt>{text('GPS accuracy')}</dt><dd>{state.locationAccuracy?.toFixed(0) ?? '—'} m</dd></div><div><dt>{text('Progress')}</dt><dd>{Math.round(state.routeProgress * 100)}%</dd></div></dl>
+    {state.error && <p role="alert">{uiText(uiLanguage ?? 'English', state.error)}</p>}
   </section>;
 }
