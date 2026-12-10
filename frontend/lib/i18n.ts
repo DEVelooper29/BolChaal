@@ -445,6 +445,25 @@ const hindi: Record<string, string> = {
   "Connecting to your navigation assistant…": "आपके नेविगेशन सहायक से जुड़ रहे हैं…",
 };
 
+export function formatLocalizedNumber(value: number, language: UiLanguage, fractionDigits = 0): string {
+  const safeDigits = Math.max(0, Math.min(3, Math.trunc(fractionDigits)));
+  return new Intl.NumberFormat(language === 'Hindi' ? 'hi-IN' : 'en-IN', {
+    minimumFractionDigits: safeDigits,
+    maximumFractionDigits: safeDigits,
+    useGrouping: true,
+  }).format(value);
+}
+
+export function formatLocalizedDistance(meters: number, language: UiLanguage): string {
+  if (!Number.isFinite(meters)) return language === 'Hindi' ? 'आगे' : 'ahead';
+  if (meters >= 1000) {
+    const kilometres = meters / 1000;
+    return `${formatLocalizedNumber(kilometres, language, 1)} ${language === 'Hindi' ? 'किमी' : 'km'}`;
+  }
+  const roundedMeters = Math.max(0, Math.round(meters / 10) * 10);
+  return `${formatLocalizedNumber(roundedMeters, language)} ${language === 'Hindi' ? 'मीटर' : 'm'}`;
+}
+
 export function uiText(language: UiLanguage, text: string): string {
   return language === 'Hindi' ? (hindi[text] ?? text) : text;
 }
