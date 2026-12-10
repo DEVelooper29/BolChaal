@@ -36,7 +36,7 @@ const formatDistance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` 
 const clientLog = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.info('[ui]', event, fields);
 const clientError = (event: string, fields: Record<string, string | number | boolean | undefined> = {}) => console.error('[ui]', event, fields);
 type SpeechPriority = 'critical' | 'turn' | 'landmark' | 'navigation' | 'conversation';
-type SpeechJob = { text: string; locale: string; languageCode: string; priority: SpeechPriority; deadline?: number | null };
+type SpeechJob = { text: string; locale: string; languageCode: string; priority: SpeechPriority; deadline?: number | null; onComplete?: () => void };
 
 const SERVICE_CHECK_INTERVAL_MS = 5000;
 const SERVICE_CHECK_TIMEOUT_MS = 15000;
@@ -306,6 +306,7 @@ function HomeContent() {
       if (generation !== speechGeneration.current) return;
       speechPlaying.current = false;
       currentSpeech.current = null;
+      job.onComplete?.();
       window.setTimeout(() => drainSpeech.current(), 180);
     };
     const playBrowserVoice = () => {
@@ -367,14 +368,14 @@ function HomeContent() {
       .catch(browserFallback);
   };
 
-  const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null) => {
-    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); return; }
+  const speak = useCallback((text: string, replyLanguage = currentLanguage, speechSegments?: string[], priority: SpeechPriority = 'conversation', deadline?: number | null, onComplete?: () => void) => {
+    if (!serverTtsEnabled && !('speechSynthesis' in window)) { setStatus('Speech playback is not supported in this browser.'); onComplete?.(); return; }
     const segments = speechSegments?.filter(Boolean).length ? speechSegments.filter(Boolean) : [text];
     if (deadline != null) speechQueue.current = speechQueue.current.filter(job => job.deadline !== deadline);
     const selectedSpeechLanguage = languageOptions.find(item => item.value === replyLanguage);
     const speechLocale = selectedSpeechLanguage?.locale ?? 'en-IN';
     const languageCode = selectedSpeechLanguage?.code ?? 'en';
-    const jobs = segments.map(segment => ({ text: segment, locale: speechLocale, languageCode, priority, deadline }));
+    const jobs = segments.map((segment, index) => ({ text: segment, locale: speechLocale, languageCode, priority, deadline, onComplete: index === segments.length - 1 ? onComplete : undefined }));
     const urgent = priority === 'turn' || priority === 'critical';
     const currentIsLowerPriority = currentSpeech.current && !['turn', 'critical'].includes(currentSpeech.current.priority);
     if (urgent) {
@@ -1147,7 +1148,7 @@ function HomeContent() {
     open={landmarkOnboardingRequired && Boolean(session)}
     language={currentLanguage}
     request={request}
-    speak={(text, replyLanguage) => speak(text, replyLanguage ?? currentLanguage)}
+    speak={(text, replyLanguage, onComplete) => speak(text, replyLanguage ?? currentLanguage, undefined, 'landmark', undefined, onComplete)}
     onComplete={ids => {
       personalPreferencesRef.current = Object.fromEntries(ids.map(id => [id, 0.15]));
       setLandmarkOnboardingRequired(false);
