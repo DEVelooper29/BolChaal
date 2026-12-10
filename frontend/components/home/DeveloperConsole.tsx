@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode, type Ref, type PointerEven
 import { Activity, GripHorizontal, Minus, SlidersHorizontal, Terminal, X } from 'lucide-react';
 import type { Coordinates, RouteResult } from '@/types';
 import SimulationRouteBuilder from '@/components/navigation/SimulationRouteBuilder';
+import { useAuth } from '@/providers/AuthProvider';
+import { uiText } from '@/lib/i18n';
 
 type DeveloperConsoleProps = {
   open: boolean;
@@ -15,7 +17,8 @@ type DeveloperConsoleProps = {
 };
 
 export default function DeveloperConsole({ open, onOpenChange, onRoute, onRoutePendingChange, registerMapPicker, mapToolsRef }: DeveloperConsoleProps) {
-  return <DeveloperConsoleDock open={open} onOpenChange={onOpenChange} mapToolsRef={mapToolsRef} subtitle="Route preview">
+  const { uiLanguage } = useAuth();
+  return <DeveloperConsoleDock open={open} onOpenChange={onOpenChange} mapToolsRef={mapToolsRef} subtitle={uiText(uiLanguage ?? 'English', 'Route preview')}>
     <SimulationRouteBuilder onRoute={onRoute} onRoutePendingChange={onRoutePendingChange} registerMapPicker={registerMapPicker}/>
   </DeveloperConsoleDock>;
 }
@@ -32,6 +35,9 @@ export function DeveloperConsoleDock({ open, onOpenChange, children, mapToolsRef
   open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode;
   mapToolsRef?: Ref<HTMLDivElement>; diagnostics?: ReactNode; subtitle?: string;
 }) {
+  const { uiLanguage } = useAuth();
+  const text = (value: string) => uiText(uiLanguage ?? 'English', value);
+  const localizedTabs = tabs.map(item => ({ ...item, label: text(item.label) }));
   const [tab, setTab] = useState<Tab>('simulation');
   const [position, setPosition] = useState<Position | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -70,18 +76,18 @@ export function DeveloperConsoleDock({ open, onOpenChange, children, mapToolsRef
   const close = () => { setMinimized(false); onOpenChange(false); };
   const minimize = () => { setMinimized(true); onOpenChange(false); };
   return <>
-    {!open && minimized && <button type="button" className="floating-dev-reopen" aria-label="Restore developer panel" onClick={() => onOpenChange(true)}><Terminal size={19}/></button>}
-    <aside ref={panel} className="floating-dev-panel" aria-label="Developer tools" hidden={!open} data-tab={tab}
+    {!open && minimized && <button type="button" className="floating-dev-reopen" aria-label={text('Restore developer panel')} onClick={() => onOpenChange(true)}><Terminal size={19}/></button>}
+    <aside ref={panel} className="floating-dev-panel" aria-label={text('Developer tools')} hidden={!open} data-tab={tab}
       style={position ? { left: position.x, top: position.y, right: 'auto', maxHeight: `calc(100dvh - ${position.y + 12}px)` } : undefined}>
       <div className="floating-dev-header" onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={() => { drag.current = null; }} onDoubleClick={() => setPosition(null)}>
         <span className="floating-dev-icon"><Terminal size={19} aria-hidden="true"/></span>
-        <div className="floating-dev-heading"><strong>Developer tools</strong><small><i/>{subtitle}</small></div>
+        <div className="floating-dev-heading"><strong>{text('Developer tools')}</strong><small><i/>{subtitle}</small></div>
         <GripHorizontal className="floating-dev-grip" size={16} aria-hidden="true"/>
-        <button type="button" aria-label="Minimize developer panel" title="Minimize" onClick={minimize}><Minus size={16}/></button>
-        <button type="button" aria-label="Close developer panel" title="Close" onClick={close}><X size={16}/></button>
+        <button type="button" aria-label={text("Minimize developer panel")} title={text("Minimize")} onClick={minimize}><Minus size={16}/></button>
+        <button type="button" aria-label={text("Close developer panel")} title={text("Close")} onClick={close}><X size={16}/></button>
       </div>
-      <nav className="floating-dev-tabs" aria-label="Developer tool categories">
-        {tabs.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={13} aria-hidden="true"/>{label}</button>)}
+      <nav className="floating-dev-tabs" aria-label={text("Developer tool categories")}>
+        {localizedTabs.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={13} aria-hidden="true"/>{label}</button>)}
       </nav>
       <div className="floating-dev-body">
         <div className="floating-dev-simulation" hidden={tab !== 'simulation'}>{children}</div>
