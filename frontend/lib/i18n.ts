@@ -382,6 +382,13 @@ export function uiText(language: UiLanguage, text: string): string {
   return language === 'Hindi' ? (hindi[text] ?? text) : text;
 }
 
+export function uiMessage(language: UiLanguage, message: string): string {
+  if (language === 'English') return message;
+  const credential = message.match(/^API credentials for ([A-Z0-9_]+) are missing or incorrect\\.?$/);
+  if (credential) return `API कुंजी ${credential[1]} उपलब्ध नहीं है या गलत है।`;
+  return uiText(language, message);
+}
+
 export function uiLanguageCode(language: UiLanguage): 'en' | 'hi' {
   return language === 'Hindi' ? 'hi' : 'en';
 }
