@@ -38,7 +38,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
   const openTyping = () => { flushSync(() => setTyping(true)); inputRef.current?.focus(); };
   const closeTyping = () => { setTyping(false); keyboardRef.current?.focus(); };
   const arrived = state.status === 'arrived';
-  const remainingMinutes = state.activeRoute ? Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)) : '—';
+  const remainingMinutes = state.activeRoute ? formatUiNumber(Math.max(0, Math.ceil(state.estimatedRemainingDuration / 60)), lang) : '—';
   const remainingDistance = state.activeRoute ? distance(state.remainingDistance, lang) : '—';
   const label = text(voice.listening ? 'Listening…' : voice.busy ? 'Processing…' : voice.speaking ? 'Speaking…' : 'Tap to speak');
   const VoiceIcon = voice.listening ? Square : voice.busy ? LoaderCircle : voice.speaking ? Volume2 : Mic;
@@ -48,11 +48,11 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
     <div className="navigation-map-shell" ref={mapSlotRef}>
       {changingTravelMode && <div className="navigation-reroute-status" role="status">{text('Calculating new route…')}</div>}
       <InstructionBanner arrived={arrived} destinationName={destinationName} step={state.nextManeuver} distance={state.distanceToNextManeuver} landmark={state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
-        <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> {text('min')}</small></strong><span>{text('Remaining')}</span></div><div><strong>{remainingDistance}</strong><span>{text('Distance')}</span></div></div>
+        <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> {lang === 'Hindi' ? 'मिनट' : 'min'}</small></strong><span>{text('Remaining')}</span></div><div><strong>{remainingDistance}</strong><span>{text('Distance')}</span></div></div>
         <button className="navigation-end navigation-desktop-trip" type="button" disabled={changingTravelMode} onClick={onClose}>{text(arrived ? 'Done' : 'End navigation')}</button>
       </InstructionBanner>
       <div className="navigation-mobile-meta"><button type="button" className="navigation-coverage-toggle" aria-expanded={coverageOpen} aria-controls="navigation-coverage" onClick={() => setCoverageOpen(value => !value)} >{text('Prototype')} · 10 km</button>{coverageOpen && <div id="navigation-coverage" className="navigation-coverage-note" role="status">{text('Landmark coverage is currently limited to a 10 km radius around Siddapura, Bengaluru. Always verify directions.')}</div>}</div>
-      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : formatUiNumber(Math.round(state.currentSpeed * 3.6), lang)}</strong><span>km/h</span></div>
+      <div className="navigation-speed app-card" aria-label={text("Current speed")}><strong>{state.currentSpeed === null ? '—' : formatUiNumber(Math.round(state.currentSpeed * 3.6), lang)}</strong><span>{lang === 'Hindi' ? 'किमी/घंटा' : 'km/h'}</span></div>
       <div data-tour="navigation-voice" className="navigation-voice-container">
         {voice.error && <p className="navigation-voice-error" role="alert">{uiMessage(lang, voice.error)}</p>}
         <form id="navigation-text-composer" className="navigation-conversation app-card" data-expanded={typing} onKeyDown={event => { if (event.key === 'Escape' && typing) closeTyping(); }} onSubmit={event => { event.preventDefault(); if (conversation.busy || !conversation.value.trim()) return; conversation.onSend(); if (typing) closeTyping(); }}>
