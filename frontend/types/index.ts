@@ -2,6 +2,8 @@ export type Coordinates = { latitude: number; longitude: number };
 export type Place = {
   id: string;
   name: string;
+  displayName?: string;
+  displayAliases?: string[];
   aliases: string[];
   category: string;
   description: string | null;
@@ -13,6 +15,9 @@ export type Place = {
 export type Destination = {
   id: string;
   name: string;
+  displayName?: string;
+  displayLocality?: string;
+  displayAddress?: string;
   latitude: number;
   longitude: number;
   source: 'bolchaal' | 'openstreetmap';
@@ -25,6 +30,7 @@ export type RouteStep = {
   distance: number;
   duration: number;
   name?: string;
+  displayName?: string;
   type?: string;
   modifier?: string;
   maneuverLocation: Coordinates;
@@ -99,7 +105,7 @@ export type AgentResponse = {
   landmarkDeadline?: number | null;
   navigationEvent?: 'maneuver_approaching' | 'checkpoint_next' | 'checkpoint_approaching' | 'arrived' | 'off_route' | null;
   language: string;
-  choices: (Destination & { nearby?: { id: string; name: string }[] })[];
+  choices: (Destination & { nearby?: { id: string; name: string; displayName?: string }[] })[];
   choiceSetId: string | null;
   destination: Destination | null;
   route: RouteResult | null;
