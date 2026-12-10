@@ -8,6 +8,7 @@ import { toLngLat } from '@/lib/map/geojson';
 import { createLandmarkPopupContent } from '@/lib/map/landmarkPopup';
 import type { UiLanguage } from '@/lib/i18n';
 import { uiText } from '@/lib/i18n';
+import { hindiPlaceName } from '@/lib/placeNames';
 import { advanceLandmarkProgress, selectLandmarksForMap } from '@/lib/navigation/landmarks';
 
 const categoryIcon = (category: string | null) => {
@@ -94,7 +95,7 @@ function updateHighlight(entry: LandmarkEntry, landmark: RouteLandmark, highligh
   entry.button.textContent = categoryIcon(landmark.category);
   if (highlighted) {
     const name = document.createElement('span');
-    name.textContent = landmark.name;
+    name.textContent = hindiPlaceName(landmark.name, language);
     entry.button.append(name);
   }
 }
