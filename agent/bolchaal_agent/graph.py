@@ -49,18 +49,72 @@ def build_graph(tools, model, saver):
                 "speech_segments": speech_segments or [],
                 "navigation_event": navigation_event, **updates}
 
+    async def localize_named_data(state, value):
+        """Attach Devanagari display names while preserving canonical names for routing."""
+        if state.get("turn", {}).get("language") != "Hindi":
+            return value
+        names = []
+
+        def collect(item):
+            if isinstance(item, dict):
+                name = item.get("name")
+                if isinstance(name, str) and name.strip():
+                    names.append(name.strip())
+                for nested in item.values():
+                    collect(nested)
+            elif isinstance(item, list):
+                for nested in item:
+                    collect(nested)
+
+        collect(value)
+        translator = getattr(model, "transliterate_names", None)
+        translations = {}
+        if translator and names:
+            try:
+                translations = await translator(list(dict.fromkeys(names)))
+            except CredentialError:
+                logger.warning("[agent] name_transliteration_unavailable")
+
+        def decorate(item):
+            if isinstance(item, dict):
+                result = {key: decorate(nested) for key, nested in item.items()}
+                name = item.get("name")
+                if isinstance(name, str) and name.strip():
+                    result["displayName"] = translations.get(name.strip(), name)
+                return result
+            if isinstance(item, list):
+                return [decorate(nested) for nested in item]
+            return item
+
+        return decorate(value)
+
     def allowed_place_names(state):
         names = []
         destination = state.get("destination")
-        if isinstance(destination, dict) and destination.get("name"):
-            names.append(str(destination["name"]))
+        if isinstance(destination, dict):
+            name = destination.get("displayName") or destination.get("name")
+            if name:
+                names.append(str(name))
         for choice in state.get("choices") or []:
-            if choice.get("name"):
-                names.append(str(choice["name"]))
-            names.extend(str(item.get("name")) for item in choice.get("nearby") or [] if item.get("name"))
+            name = choice.get("displayName") or choice.get("name")
+            if name:
+                names.append(str(name))
+            names.extend(
+                str(item.get("displayName") or item.get("name"))
+                for item in choice.get("nearby") or []
+                if item.get("displayName") or item.get("name")
+            )
         route = state.get("route") or {}
-        names.extend(str(item.get("name")) for item in route.get("landmarks") or [] if item.get("name"))
-        names.extend(str(item.get("name")) for item in route.get("steps") or [] if item.get("name"))
+        names.extend(
+            str(item.get("displayName") or item.get("name"))
+            for item in route.get("landmarks") or []
+            if item.get("displayName") or item.get("name")
+        )
+        names.extend(
+            str(item.get("displayName") or item.get("name"))
+            for item in route.get("steps") or []
+            if item.get("displayName") or item.get("name")
+        )
         return list(dict.fromkeys(names))
 
     def response_matches_language(state, value):
@@ -105,6 +159,7 @@ def build_graph(tools, model, saver):
                 "route": None, "last_reply": "", "retry": ""}
 
     async def offer(state, choices, refresh=True, discovery=False):
+        choices = await localize_named_data(state, choices)
         names = []
         frequency = {}
         for choice in choices:
@@ -112,8 +167,8 @@ def build_graph(tools, model, saver):
                 frequency[landmark["id"]] = frequency.get(landmark["id"], 0) + 1
         for index, choice in enumerate(choices, 1):
             landmarks = sorted(choice.get("nearby", []), key=lambda item: frequency[item["id"]])
-            near = ", ".join(item["name"] for item in landmarks)
-            label = choice["name"]
+            near = ", ".join(item.get("displayName") or item["name"] for item in landmarks)
+            label = choice.get("displayName") or choice["name"]
             if near:
                 label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
             detail = choice.get("locality") or (choice.get("address") if choice.get("source") == "openstreetmap" else None)
@@ -159,7 +214,7 @@ def build_graph(tools, model, saver):
         destination = state.get("destination") or {}
         return {
             "destination": {
-                "name": destination.get("name"), "category": destination.get("category"),
+                "name": destination.get("name"), "displayName": destination.get("displayName"), "category": destination.get("category"),
                 "locality": destination.get("locality"), "address": destination.get("address"),
                 "nearby": destination.get("nearby", []),
             } if destination else None,
@@ -167,11 +222,12 @@ def build_graph(tools, model, saver):
             "distanceTravelledMeters": round(distance),
             "nextLandmark": ({
                 "name": remaining_landmarks[0]["name"],
+                "displayName": remaining_landmarks[0].get("displayName"),
                 "category": remaining_landmarks[0].get("category"),
                 "distanceMeters": round(max(0, remaining_landmarks[0]["distanceAlongRoute"] - distance)),
             } if remaining_landmarks else None),
             "routeLandmarks": [{
-                "name": item["name"], "category": item.get("category"),
+                "name": item["name"], "displayName": item.get("displayName"), "category": item.get("category"),
                 "distanceFromCurrentMeters": round(max(0, item["distanceAlongRoute"] - distance)),
             } for item in remaining_landmarks],
         }
@@ -442,7 +498,8 @@ def build_graph(tools, model, saver):
                 f"ನೀವು ಯಾವ {category}ಗೆ ಹೋಗಬೇಕು? ಹೆಸರು ಗೊತ್ತಿಲ್ಲದಿದ್ದರೆ ಹತ್ತಿರದ ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸಬಹುದು.",
             ), choices=[], choice_id="", retry="")
         if len(places) == 1 and places[0].matchType not in {"category", "semantic_candidate"}:
-            return select(places[0].model_dump())
+            place = await localize_named_data(state, places[0].model_dump())
+            return select(place)
         place_rows = [place.model_dump() for place in places]
         return {"next": "nearby", "choices": place_rows,
                 "shown_ids": list(dict.fromkeys([
@@ -485,8 +542,11 @@ def build_graph(tools, model, saver):
         reply = await message(state, "Route updated for your selected travel mode.",
             "आपके चुने हुए यात्रा के तरीके के लिए रास्ता बदल दिया गया है।",
             "ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಪ್ರಯಾಣದ ವಿಧಾನಕ್ಕೆ ಮಾರ್ಗವನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.")
+        route_data = await localize_named_data(
+            state, result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+        )
         return respond(reply, "navigation_active" if active else "route_ready",
-            route=result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+            route=route_data,
             start=origin, navigation_active=active, navigation_distance=0,
             passed_checkpoint_ids=[], announced_navigation_ids=[], off_route_count=0,
             landmark_deadline=None, credential_warning="", retry="", last_reply=reply)
@@ -526,7 +586,9 @@ def build_graph(tools, model, saver):
                                    "ಮಾರ್ಗ ಲೆಕ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."), "recoverable_failure", retry="route")
         if isinstance(result, BaseException):
             raise result
-        return {"next": "enrich", "route": result.model_dump(), "destination": destination}
+        route_data = await localize_named_data(state, result.model_dump())
+        destination = await localize_named_data(state, destination)
+        return {"next": "enrich", "route": route_data, "destination": destination}
 
     async def enrich(state):
         result = Route.model_validate(state["route"])
@@ -543,7 +605,10 @@ def build_graph(tools, model, saver):
             if landmark.id != destination["id"]
             and landmark.name.casefold().strip() != destination["name"].casefold().strip()
         ]
-        return {"next": "narrate", "route": result.model_dump() | {"landmarkStatus": enriched.landmarkStatus}, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else ""}
+        route_data = await localize_named_data(
+            state, result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+        )
+        return {"next": "narrate", "route": route_data, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else ""}
 
     async def narrate(state):
         reply = await message(
@@ -600,7 +665,7 @@ def build_graph(tools, model, saver):
         text = await message(state, *value)
         if not prefix:
             return text
-        road = (step or {}).get("name")
+        road = (step or {}).get("displayName") or (step or {}).get("name")
         road_suffix = await message(
             state,
             f" onto {road}" if road else "",
@@ -615,7 +680,7 @@ def build_graph(tools, model, saver):
         )
 
     async def landmark_guidance(state, landmark, steps):
-        name = landmark["name"]
+        name = landmark.get("displayName") or landmark["name"]
         return await message(
             state, f"{name} is our next marker. Stay with this road for now—I'll guide you through the turns as they come.",
             f"ठीक है, अगला पहचान-स्थल {name} है। अभी इसी रास्ते पर चलते रहें—आने वाले मोड़ों पर मैं आपको बताता रहूँगा।",
@@ -623,7 +688,7 @@ def build_graph(tools, model, saver):
         )
 
     async def navigation_start(state):
-        destination = state["destination"]["name"]
+        destination = state["destination"].get("displayName") or state["destination"]["name"]
         reply = await message(
             state, f"Let's go to {destination}.",
             f"चलिए {destination} चलते हैं।", f"{destination}ಗೆ ಹೋಗೋಣ.",
@@ -668,14 +733,15 @@ def build_graph(tools, model, saver):
         if not progress.shouldSpeak:
             return respond("", "navigation_active", **updates,
                            announced_navigation_ids=announced_base)
-        facts = progress.model_dump()
+        facts = await localize_named_data(state, progress.model_dump())
         facts["previousSpokenUpdate"] = state.get("last_reply") or None
         next_name = (progress.nextLandmark or {}).get("name")
         instruction = (progress.nextManeuver or {}).get("instruction")
         speech_segments = []
         if progress.arrived:
+            destination_name = state["destination"].get("displayName") or state["destination"]["name"]
             fallback = await message(state, f"You have reached {state['destination']['name']}. Navigation is complete.",
-                               f"आप {state['destination']['name']} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
+                               f"आप {destination_name} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
                                f"ನೀವು {state['destination']['name']} ತಲುಪಿದ್ದೀರಿ. ನ್ಯಾವಿಗೇಶನ್ ಪೂರ್ಣಗೊಂಡಿದೆ.")
         elif progress.offRoute:
             fallback = await message(state, "You seem to be off the route. Please return toward the marked route.",
