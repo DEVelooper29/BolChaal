@@ -557,6 +557,37 @@ def build_graph(tools, model, saver):
                        passed_checkpoint_ids=[], announced_navigation_ids=[],
                        off_route_count=0)
 
+    async def spoken_place_name(name, language):
+        if language != "Hindi" or not name:
+            return name
+        translator = getattr(model, "localize_place_name", None)
+        if translator:
+            try:
+                value = await translator(name, language)
+                if value and re.search(r"[\\u0900-\\u097F]", value) and not re.search(r"[A-Za-z]", value):
+                    return value
+            except CredentialError:
+                logger.warning("[agent] place_name_localization_unavailable")
+        known = {
+            "siddapura": "सिद्धापुरा",
+            "siddhapura": "सिद्धापुरा",
+            "siddapura bus stop": "सिद्धापुरा बस स्टॉप",
+            "siddhapura bus stop": "सिद्धापुरा बस स्टॉप",
+            "hope farm": "होप फार्म",
+            "itpl": "आईटीपीएल",
+            "brookefield": "ब्रुकफील्ड",
+            "varthur": "वरथुर",
+            "varthur main road": "वरथुर मेन रोड",
+            "marathahalli": "मराठहल्ली",
+            "marathalli": "मराठहल्ली",
+            "cubbon park": "कब्बन पार्क",
+            "whitefield": "व्हाइटफ़ील्ड",
+            "lake mist apartments": "लेक मिस्ट अपार्टमेंट्स",
+            "city medical store": "सिटी मेडिकल स्टोर",
+            "ambur dum biryani": "अंबूर दम बिरयानी",
+        }
+        return known.get(" ".join(name.casefold().split()), name)
+
     async def natural_navigation_reply(state, facts, fallback):
         generator = getattr(model, "navigation_cue", None)
         if generator:
@@ -600,7 +631,7 @@ def build_graph(tools, model, saver):
         text = await message(state, *value)
         if not prefix:
             return text
-        road = (step or {}).get("name")
+        road = await spoken_place_name((step or {}).get("name"), state["turn"]["language"])
         road_suffix = await message(
             state,
             f" onto {road}" if road else "",
@@ -615,7 +646,7 @@ def build_graph(tools, model, saver):
         )
 
     async def landmark_guidance(state, landmark, steps):
-        name = landmark["name"]
+        name = await spoken_place_name(landmark["name"], state["turn"]["language"])
         return await message(
             state, f"{name} is our next marker. Stay with this road for now—I'll guide you through the turns as they come.",
             f"ठीक है, अगला पहचान-स्थल {name} है। अभी इसी रास्ते पर चलते रहें—आने वाले मोड़ों पर मैं आपको बताता रहूँगा।",
@@ -623,7 +654,7 @@ def build_graph(tools, model, saver):
         )
 
     async def navigation_start(state):
-        destination = state["destination"]["name"]
+        destination = await spoken_place_name(state["destination"]["name"], state["turn"]["language"])
         reply = await message(
             state, f"Let's go to {destination}.",
             f"चलिए {destination} चलते हैं।", f"{destination}ಗೆ ಹೋಗೋಣ.",
@@ -671,11 +702,13 @@ def build_graph(tools, model, saver):
         facts = progress.model_dump()
         facts["previousSpokenUpdate"] = state.get("last_reply") or None
         next_name = (progress.nextLandmark or {}).get("name")
+        spoken_next_name = await spoken_place_name(next_name, state["turn"]["language"]) if next_name else None
         instruction = (progress.nextManeuver or {}).get("instruction")
         speech_segments = []
         if progress.arrived:
-            fallback = await message(state, f"You have reached {state['destination']['name']}. Navigation is complete.",
-                               f"आप {state['destination']['name']} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
+            destination_name = await spoken_place_name(state["destination"]["name"], state["turn"]["language"])
+            fallback = await message(state, f"You have reached {destination_name}. Navigation is complete.",
+                               f"आप {destination_name} पहुँच गए हैं। नेविगेशन पूरा हुआ।",
                                f"ನೀವು {state['destination']['name']} ತಲುಪಿದ್ದೀರಿ. ನ್ಯಾವಿಗೇಶನ್ ಪೂರ್ಣಗೊಂಡಿದೆ.")
         elif progress.offRoute:
             fallback = await message(state, "You seem to be off the route. Please return toward the marked route.",
@@ -691,23 +724,23 @@ def build_graph(tools, model, saver):
                 turn_text = await maneuver_text(state, nearby_turn)
                 fallback = await message(
                     state, f"You should be coming up on {next_name} now. {turn_text.capitalize()} there, then stay with that road.",
-                    f"अब {next_name} पास आना चाहिए। वहाँ {turn_text}, फिर उसी रास्ते पर चलते रहें।",
+                    f"अब {spoken_next_name} पास आना चाहिए। वहाँ {turn_text}, फिर उसी रास्ते पर चलते रहें।",
                     f"ಈಗ {next_name} ಹತ್ತಿರ ಬರುತ್ತಿರಬೇಕು. ಅಲ್ಲಿ {turn_text}, ನಂತರ ಅದೇ ರಸ್ತೆಯಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
                 )
             else:
                 variation = sum(ord(character) for character in next_name) % 4
                 options = [
                     await message(state, f"We're getting close to {next_name} now.",
-                            f"अब हम {next_name} के करीब पहुँच रहे हैं।",
+                            f"अब हम {spoken_next_name} के करीब पहुँच रहे हैं।",
                             f"ಈಗ ನಾವು {next_name} ಹತ್ತಿರ ಬರುತ್ತಿದ್ದೇವೆ."),
                     await message(state, f"{next_name} should be coming up along this stretch.",
-                            f"इसी रास्ते पर अब {next_name} आने वाला है।",
+                            f"इसी रास्ते पर अब {spoken_next_name} आने वाला है।",
                             f"ಈ ದಾರಿಯಲ್ಲಿ ಈಗ {next_name} ಸಿಗಬೇಕು."),
                     await message(state, f"We're nearly at {next_name}—keep an eye out for it now.",
-                            f"हम लगभग {next_name} पहुँच गए हैं—अब उस पर नज़र रखें।",
+                            f"हम लगभग {spoken_next_name} पहुँच गए हैं—अब उस पर नज़र रखें।",
                             f"ನಾವು ಬಹುತೇಕ {next_name} ತಲುಪಿದ್ದೇವೆ—ಈಗ ಅದನ್ನು ಗಮನಿಸಿ."),
                     await message(state, f"{next_name} is coming up now; we're almost there.",
-                            f"अब {next_name} आने वाला है; हम लगभग वहाँ पहुँच गए हैं।",
+                            f"अब {spoken_next_name} आने वाला है; हम लगभग वहाँ पहुँच गए हैं।",
                             f"ಈಗ {next_name} ಬರುತ್ತಿದೆ; ನಾವು ಬಹುತೇಕ ಅಲ್ಲಿಗೆ ತಲುಪಿದ್ದೇವೆ."),
                 ]
                 fallback = options[variation]
