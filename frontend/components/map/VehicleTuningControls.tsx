@@ -3,7 +3,7 @@
 import type { VehicleLayerStatus } from './VehicleCustomLayer';
 import { DEFAULT_VEHICLE_TUNING, type VehicleTuning } from '@/lib/map/vehicleTransform';
 import { DEFAULT_CHASE_TUNING, type ChaseTuning, type PresentationDiagnostics } from '@/lib/map/navigationPresentation';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 type SliderProps = { label: string; value: number; min: number; max: number; step: number; display?: string; onChange(value: number): void; text(value: string): string };
@@ -21,7 +21,7 @@ export default function VehicleTuningControls({ tuning, chaseTuning, status, dia
   onTuningChange: (tuning: VehicleTuning) => void;
   onChaseTuningChange: (tuning: ChaseTuning) => void;
 }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   if (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_ENABLE_SIMULATION !== 'true') return null;
   const chase = <K extends keyof ChaseTuning>(key: K, value: ChaseTuning[K]) => onChaseTuningChange({ ...chaseTuning, [key]: value });
