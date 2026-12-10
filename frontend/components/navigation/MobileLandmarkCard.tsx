@@ -1,10 +1,10 @@
 import { MapPin } from 'lucide-react';
 import type { RouteLandmark } from '@/types';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 export default function MobileLandmarkCard({ landmark, distance }: { landmark: RouteLandmark | null; distance: number }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   if (!landmark) return null;
