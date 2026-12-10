@@ -20,7 +20,8 @@ COMMAND_PATTERN = re.compile(
     r"i need directions to|get me to|i want to go to|find|search for|go to)\b",
     re.IGNORECASE,
 )
-BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]+(?:stop|stand|station)\b", re.IGNORECASE)
+# Accept common speech-to-text spellings: "bus stop", "busstop", and "bustop".
+BUS_STOP_PATTERN = re.compile(r"\bbus[\s-]*(?:s?top|stand|station)\b", re.IGNORECASE)
 SHRI_PATTERN = re.compile(r"\b(?:shri|shree)\b", re.IGNORECASE)
 FILLER_PATTERN = re.compile(r"\b(?:the|a|an)\b", re.IGNORECASE)
 
