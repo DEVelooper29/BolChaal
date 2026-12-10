@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Coordinates, RouteResult } from '@/types';
 import { SIDDAPURA_DEMO_LOCATION } from '@/lib/navigation/demoLocation';
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
 const presets = {
@@ -17,7 +17,7 @@ const parse = (value: string): Coordinates | null => { const [latitude, longitud
 const display = (point: Coordinates) => `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
 
 export default function SimulationRouteBuilder({ onRoute, onRoutePendingChange, registerMapPicker }: { onRoutePendingChange?: (pending: boolean) => void; onRoute: (route: RouteResult, start: Coordinates, destination: Coordinates) => void; registerMapPicker: (handler: ((point: Coordinates) => void) | null) => void }) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const [startText, setStartText] = useState(display(presets.short.start)); const [destinationText, setDestinationText] = useState(display(presets.short.destination)); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const selectPreset = (key: keyof typeof presets) => { const preset = presets[key]; setStartText(display(preset.start)); setDestinationText(display(preset.destination)); };
