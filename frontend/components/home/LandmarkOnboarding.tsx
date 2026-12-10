@@ -28,6 +28,12 @@ const emptyNames = ['', '', ''];
 const localeFor = (language: UiLanguage) => language === 'Hindi' ? 'hi-IN' : 'en-IN';
 
 export default function LandmarkOnboarding({ open, language, request, speak, onComplete }: Props) {
+  const lang: UiLanguage = language === 'Hindi' ? 'Hindi' : 'English';
+  const text = (value: string) => uiText(lang, value);
+  const landmarkLabel = (index: number) => text('Landmark ' + (index + 1));
+  const promptLabel = (index: number) => lang === 'Hindi'
+    ? ['पहली जगह', 'दूसरी जगह', 'तीसरी जगह'][index]
+    : 'Landmark ' + (index + 1);
   const [names, setNames] = useState<string[]>(emptyNames);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
