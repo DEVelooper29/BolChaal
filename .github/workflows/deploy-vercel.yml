@@ -101,6 +101,20 @@ jobs:
             https://*) ;;
             *) echo "::error::VERCEL_DEPLOY_HOOK_URL must be an HTTPS URL."; exit 1 ;;
           esac
+      - name: Ensure main has not changed since checks
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          current_sha="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | awk 'NR == 1 {print $1}')"
+          if [[ -z "$current_sha" ]]; then
+            echo "::error::Could not read the current main branch commit."
+            exit 1
+          fi
+          if [[ "$current_sha" != "$EXPECTED_SHA" ]]; then
+            echo "::error::main has advanced since this workflow started. Run the workflow again on the latest main commit."
+            exit 1
+          fi
       - name: Trigger Vercel production deployment
         id: deploy
         env:
