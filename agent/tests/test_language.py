@@ -140,3 +140,53 @@ async def test_static_localization_is_cached_and_preserves_target_language():
     assert second == first
     assert len(calls) == 1
     assert calls[0]["language"] == "Marathi"
+
+
+@pytest.mark.asyncio
+async def test_hindi_place_name_localization_uses_devanagari_and_caches():
+    calls = []
+
+    class PlaceLocalizer(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            calls.append(data)
+            return schema(text="सिद्धापुरा बस स्टॉप")
+
+    async with httpx.AsyncClient() as http:
+        model = PlaceLocalizer(http, Settings())
+        first = await model.localize_place_name("Siddapura Bus Stop", "Hindi")
+        second = await model.localize_place_name("Siddapura Bus Stop", "Hindi")
+
+    assert first == "सिद्धापुरा बस स्टॉप"
+    assert second == first
+    assert len(calls) == 1
+    assert calls[0]["name"] == "Siddapura Bus Stop"
+
+
+@pytest.mark.asyncio
+async def test_hindi_place_name_localization_rejects_latin_output():
+    class InvalidPlaceLocalizer(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            return schema(text="Siddapura Bus Stop")
+
+    async with httpx.AsyncClient() as http:
+        model = InvalidPlaceLocalizer(http, Settings())
+        result = await model.localize_place_name("Siddapura Bus Stop", "Hindi")
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_hindi_number_localization_prompt_requests_spoken_words():
+    captured = {}
+
+    class NumberLocalizer(LanguageModel):
+        async def generate(self, schema, prompt, data):
+            captured["prompt"] = prompt
+            return schema(text="पाँच सौ")
+
+    async with httpx.AsyncClient() as http:
+        model = NumberLocalizer(http, Settings())
+        value = await model.localize("500", "Hindi")
+
+    assert value == "पाँच सौ"
+    assert "Hindi number words" in captured["prompt"]
