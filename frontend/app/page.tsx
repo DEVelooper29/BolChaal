@@ -1068,7 +1068,7 @@ function HomeContent() {
               <span className="voice-destination-icon"><MapPin size={21} aria-hidden="true"/></span>
             </div>
             <div className="voice-route-metrics">
-              <strong>{formatUiNumber(Math.max(1, Math.round(route.durationSeconds / 60)), currentLanguage)}<small> {uiText(currentLanguage, 'min')}</small></strong>
+              <strong>{formatUiNumber(Math.max(1, Math.round(route.durationSeconds / 60)), currentLanguage)}<small> {currentLanguage === 'Hindi' ? 'मिनट' : 'min'}</small></strong>
               <div><b>{formatDistance(route.distanceMeters, currentLanguage)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
             </div>
             <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{uiText(currentLanguage, label)}</button>)}</div>
@@ -1079,7 +1079,7 @@ function HomeContent() {
             </div>
             <div data-tour="landmarks">
             {route.landmarks.length > 0 && <details className="voice-landmarks">
-              <summary><Route size={16} aria-hidden="true"/><span>{uiText(currentLanguage, 'Route landmarks')}</span><span className="voice-landmark-count">{route.landmarks.length}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
+              <summary><Route size={16} aria-hidden="true"/><span>{uiText(currentLanguage, 'Route landmarks')}</span><span className="voice-landmark-count">{formatUiNumber(route.landmarks.length, currentLanguage)}</span><ChevronDown size={15} className="voice-landmark-chevron" aria-hidden="true"/></summary>
               <ol>{route.landmarks.map((l, i) => <li key={`${l.name}-${i}`}><span>{formatUiNumber(i + 1, currentLanguage)}</span>{l.displayName ?? l.name}</li>)}</ol>
             </details>}
             {route.landmarks.length === 0 && <p className="voice-route-attribution" >{uiText(currentLanguage, 'No reference landmarks available for this route.')}</p>}
