@@ -1,6 +1,6 @@
 'use client';
 
-import { useAuth } from '@/providers/AuthProvider';
+import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiMessage, uiText } from '@/lib/i18n';
 
 type Props = {
@@ -13,7 +13,7 @@ type Props = {
 };
 
 export default function LandmarkFeedback({ open, saving, error, onAnswer }: Props) {
-  const { uiLanguage } = useAuth();
+  const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
   const text = (value: string) => uiText(lang, value);
   if (!open) return null;
