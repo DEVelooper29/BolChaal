@@ -18,7 +18,7 @@ type Props = {
   open: boolean;
   language: string;
   request: (path: string, init?: RequestInit) => Promise<Response>;
-  speak: (text: string, language?: string) => void;
+  speak: (text: string, language?: string, onComplete?: () => void) => void;
   onComplete: (ids: string[]) => void;
 };
 
@@ -31,12 +31,14 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   const [names, setNames] = useState<string[]>(emptyNames);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [promptingIndex, setPromptingIndex] = useState<number | null>(null);
   const [listeningIndex, setListeningIndex] = useState<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const timerRef = useRef<number | null>(null);
   const activeRef = useRef(false);
   const namesRef = useRef(names);
   const retryRef = useRef(0);
+  const blockedRef = useRef(false);
   const speakRef = useRef(speak);
   const languageRef = useRef(language);
 
@@ -53,122 +55,157 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
 
   const stopRecognition = () => {
     clearTimer();
-    recognitionRef.current?.stop();
+    const current = recognitionRef.current;
     recognitionRef.current = null;
-    setListeningIndex(null);
+    current?.stop();
   };
 
-  const captureLandmark = (index: number) => {
-    if (!activeRef.current || index > 2) return;
+  const startListeningForLandmark = (index: number) => {
+    if (!activeRef.current) return;
+
     const speechWindow = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      setError('Voice recognition is unavailable. Please type the landmark names below.');
+      setError('Voice recognition is unavailable. Please type the three landmark names below.');
+      setPromptingIndex(null);
       return;
     }
 
-    speakRef.current(`Landmark ${index + 1}`, languageRef.current);
-    timerRef.current = window.setTimeout(() => {
+    let receivedTranscript = false;
+    let blocked = false;
+    const recognition = new Recognition();
+    recognition.lang = localeFor(languageRef.current);
+    recognition.interimResults = false;
+    recognition.continuous = false;
+
+    recognition.onstart = () => {
+      setListeningIndex(index);
+      setError('');
+    };
+
+    recognition.onresult = event => {
+      const transcript = event.results[event.results.length - 1]?.[0]?.transcript?.trim() || '';
+      if (!transcript || !activeRef.current) return;
+
+      receivedTranscript = true;
+      retryRef.current = 0;
+      setNames(current => {
+        const next = current.map((name, i) => i === index ? transcript : name);
+        namesRef.current = next;
+        return next;
+      });
+      setListeningIndex(null);
+    };
+
+    recognition.onerror = event => {
       if (!activeRef.current) return;
-      const recognition = new Recognition();
-      recognition.lang = localeFor(languageRef.current);
-      recognition.interimResults = false;
-      recognition.continuous = false;
-      recognition.onstart = () => {
-        setListeningIndex(index);
-        setError('');
-      };
-      recognition.onresult = event => {
-        const transcript = event.results[event.results.length - 1]?.[0]?.transcript?.trim() || '';
-        if (!transcript) return;
-        retryRef.current = 0;
-        setNames(current => current.map((name, i) => i === index ? transcript : name));
-        setListeningIndex(null);
-        recognitionRef.current = null;
-        if (index < 2) {
-          timerRef.current = window.setTimeout(() => captureLandmark(index + 1), 500);
-        } else {
-          speakRef.current('Thank you. I have all three landmarks.', languageRef.current);
-        }
-      };
-      recognition.onerror = event => {
-        if (!activeRef.current) return;
-        setListeningIndex(null);
-        recognitionRef.current = null;
-        if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
-          setError('Microphone access is blocked. Allow it in your browser, or type the names below.');
-          return;
-        }
+      setListeningIndex(null);
+      if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+        blocked = true;
+        blockedRef.current = true;
+        setError('Microphone access is blocked. Allow it in your browser, or type the names below.');
+      } else if (event?.error !== 'aborted') {
+        setError('I did not catch that. Listening again…');
+      }
+    };
+
+    recognition.onend = () => {
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+      setListeningIndex(current => current === index ? null : current);
+      if (!activeRef.current || blocked || blockedRef.current) return;
+
+      if (!receivedTranscript) {
         if (retryRef.current < 2) {
           retryRef.current += 1;
-          speakRef.current('I did not catch that. Please say the landmark again.', languageRef.current);
-          timerRef.current = window.setTimeout(() => captureLandmark(index), 900);
+          timerRef.current = window.setTimeout(() => captureLandmark(index), 500);
         } else {
-          setError(`I could not hear Landmark ${index + 1}. You can type it below and continue.`);
+          setPromptingIndex(null);
+          setError('I could not hear Landmark ' + (index + 1) + '. You can type it in the field below.');
         }
-      };
-      recognition.onend = () => {
-        if (recognitionRef.current === recognition) {
-          recognitionRef.current = null;
-          setListeningIndex(current => current === index ? null : current);
-        }
-      };
-      recognitionRef.current = recognition;
-      try {
-        recognition.start();
-      } catch {
-        recognitionRef.current = null;
-        setListeningIndex(null);
-        setError('The microphone could not start. Please type the names below.');
+        return;
       }
-    }, 1200);
+
+      if (index < 2) {
+        timerRef.current = window.setTimeout(() => captureLandmark(index + 1), 350);
+      } else {
+        setPromptingIndex(null);
+        speakRef.current('Thank you. I have all three landmarks.', languageRef.current);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setListeningIndex(null);
+      setPromptingIndex(null);
+      setError('The microphone could not start. Please type the names below.');
+    }
+  };
+
+  const captureLandmark = (index: number) => {
+    if (!activeRef.current || index > 2) return;
+    setPromptingIndex(index);
+    setListeningIndex(null);
+    setError('');
+    speakRef.current('Landmark ' + (index + 1), languageRef.current, () => {
+      // Start listening only after the spoken landmark prompt has finished.
+      startListeningForLandmark(index);
+    });
   };
 
   useEffect(() => {
     if (!open) {
       activeRef.current = false;
       stopRecognition();
+      setPromptingIndex(null);
+      setListeningIndex(null);
       return;
     }
 
     activeRef.current = true;
-    setNames(emptyNames);
-    setError('');
+    blockedRef.current = false;
     retryRef.current = 0;
-    speakRef.current('Say 3 landmarks near your home location.', languageRef.current);
+    setNames(emptyNames);
+    namesRef.current = emptyNames;
+    setError('');
+    setPromptingIndex(null);
+    setListeningIndex(null);
 
-    // Request permission up front so each landmark can be captured hands-free.
-    const prepareMicrophone = async () => {
+    speakRef.current('Say 3 landmarks near your home location.', languageRef.current, async () => {
+      if (!activeRef.current) return;
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('Microphone access is unavailable.');
         }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach(track => track.stop());
-        if (activeRef.current) {
-          timerRef.current = window.setTimeout(() => captureLandmark(0), 1800);
-        }
+        if (activeRef.current) captureLandmark(0);
       } catch {
         if (activeRef.current) {
           setError('Allow microphone access to speak the landmarks, or type all three below.');
         }
       }
-    };
-    void prepareMicrophone();
+    });
 
     return () => {
       activeRef.current = false;
       stopRecognition();
     };
-    // The voice flow starts once per opening; refs keep callbacks current.
+    // The sequence starts once per opening; refs keep callbacks current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const updateName = (index: number, value: string) => {
-    setNames(current => current.map((name, i) => i === index ? value : name));
+    setNames(current => {
+      const next = current.map((name, i) => i === index ? value : name);
+      namesRef.current = next;
+      return next;
+    });
     setError('');
   };
 
@@ -179,6 +216,8 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       return;
     }
 
+    activeRef.current = false;
+    stopRecognition();
     setSaving(true);
     setError('');
     try {
@@ -191,8 +230,6 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
       if (!response.ok) {
         throw new Error(payload?.detail || payload?.error || 'Could not save your landmarks.');
       }
-      activeRef.current = false;
-      stopRecognition();
       onComplete(Array.isArray(payload?.landmarkIds) ? payload.landmarkIds : []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save your landmarks.');
@@ -209,10 +246,15 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-cyan-700 px-6 py-7 text-white sm:px-8">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">Your one-time setup</p>
           <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">Make directions feel familiar</h2>
-          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">Tell BolChaal three landmarks near your home. I’ll ask for them one at a time.</p>
+          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">Tell BolChaal three landmarks near your home. I’ll ask for each one separately.</p>
           <div className="mt-5 rounded-2xl border border-white/20 bg-white/10 p-4">
-            <p className="text-sm font-semibold">Speak when each landmark is announced</p>
-            <p className="mt-1 text-xs leading-5 text-teal-100">The microphone starts automatically for Landmark 1, 2, and 3.</p>
+            <p className="text-sm font-semibold">One landmark at a time</p>
+            <p className="mt-1 text-xs leading-5 text-teal-100">Say only the landmark name after each prompt. The microphone starts automatically.</p>
+            {promptingIndex !== null && listeningIndex === null && (
+              <p aria-live="polite" className="mt-3 text-sm font-semibold text-white">
+                Asking for Landmark {promptingIndex + 1}…
+              </p>
+            )}
             {listeningIndex !== null && (
               <p aria-live="polite" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
                 <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-300" />
@@ -227,9 +269,9 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
             <div key={index} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 transition focus-within:border-teal-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-100">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-100 text-sm font-bold text-teal-800">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <label htmlFor={`landmark-name-${index}`} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Landmark {index + 1}</label>
+                <label htmlFor={'landmark-name-' + index} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Landmark {index + 1}</label>
                 <input
-                  id={`landmark-name-${index}`}
+                  id={'landmark-name-' + index}
                   value={name}
                   onChange={event => updateName(index, event.target.value)}
                   placeholder={index === 0 ? 'e.g. Hope Farm' : index === 1 ? 'e.g. ITPL' : 'e.g. Brookefield'}
