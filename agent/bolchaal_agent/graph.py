@@ -355,6 +355,7 @@ def build_graph(tools, model, saver):
         choices = state.get("choices") or []
         labels = [{
             "id": choice["id"], "name": choice["name"],
+            "displayName": choice.get("displayName"),
             "area": choice.get("locality") or choice.get("address"),
             "landmarks": [item["name"] for item in choice.get("nearby", [])],
         } for choice in choices]
@@ -735,7 +736,9 @@ def build_graph(tools, model, saver):
                            announced_navigation_ids=announced_base)
         facts = await localize_named_data(state, progress.model_dump())
         facts["previousSpokenUpdate"] = state.get("last_reply") or None
-        next_name = (progress.nextLandmark or {}).get("name")
+        next_landmark = facts.get("nextLandmark") or {}
+        next_name = next_landmark.get("displayName") or next_landmark.get("name")
+        next_maneuver = await localize_named_data(state, (progress.nextManeuver or {}).copy())
         instruction = (progress.nextManeuver or {}).get("instruction")
         speech_segments = []
         if progress.arrived:
@@ -748,11 +751,11 @@ def build_graph(tools, model, saver):
                                "आप मार्ग से बाहर लग रहे हैं। चिह्नित मार्ग की ओर लौटें।",
                                "ನೀವು ಮಾರ್ಗದಿಂದ ಹೊರಗಿರುವಂತೆ ಕಾಣುತ್ತಿದೆ. ಗುರುತಿಸಿದ ಮಾರ್ಗಕ್ಕೆ ಮರಳಿ.")
         elif progress.event == "maneuver_approaching":
-            fallback = await maneuver_text(state, progress.nextManeuver or {}, prefix=True)
+            fallback = await maneuver_text(state, next_maneuver, prefix=True)
         elif progress.event == "checkpoint_next" and progress.nextLandmark:
-            fallback = await landmark_guidance(state, progress.nextLandmark, progress.directionsToNextLandmark)
+            fallback = await landmark_guidance(state, next_landmark, progress.directionsToNextLandmark)
         elif progress.event == "checkpoint_approaching" and next_name:
-            nearby_turn = progress.checkpointManeuver
+            nearby_turn = await localize_named_data(state, progress.checkpointManeuver or {})
             if nearby_turn:
                 turn_text = await maneuver_text(state, nearby_turn)
                 fallback = await message(
