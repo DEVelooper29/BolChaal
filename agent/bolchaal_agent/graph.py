@@ -285,6 +285,13 @@ def build_graph(tools, model, saver):
             if not state.get("navigation_active") or turn.coordinates is None:
                 return respond("", "navigation_inactive")
             return {"next": "navigation_update", "start": start}
+        if turn.event == "navigation_complete" or (turn.event == "restore" and state.get("status") == "arrived"):
+            return respond(await message(state, "Destination reached. You have arrived at your destination.",
+                "मंज़िल पर पहुँच गए।", "ನೀವು ಗಮ್ಯಸ್ಥಾನ ತಲುಪಿದ್ದೀರಿ."), "journey_complete",
+                start=start, route=None, destination=None, navigation_active=False,
+                navigation_distance=0, passed_checkpoint_ids=[], announced_navigation_ids=[],
+                off_route_count=0, choices=[], choice_id="", retry="", needs_location=False,
+                landmark_deadline=None, pending_text="")
         if turn.event == "navigation_stop":
             return respond(await message(state, "Navigation stopped.", "नेविगेशन रोक दिया गया।",
                                    "ನ್ಯಾವಿಗೇಶನ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ."),
@@ -846,6 +853,7 @@ def build_graph(tools, model, saver):
                        navigation_event=progress.event, **updates,
                        landmark_deadline=progress.nextLandmark["distanceAlongRoute"] if landmark_cue else None,
                        navigation_active=not progress.arrived,
+                       **({"route": None, "destination": None, "retry": ""} if progress.arrived else {}),
                        announced_navigation_ids=announced, last_reply=reply)
 
     def transition(node_name):
