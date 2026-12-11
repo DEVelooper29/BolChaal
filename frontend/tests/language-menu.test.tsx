@@ -15,15 +15,17 @@ describe('speech input and saved response preference', () => {
     expect(input.value).toBe('auto');
     fireEvent.change(input, {target:{value:'hi'}});
     expect(onInputLanguageChange).toHaveBeenCalledWith('hi');
-    fireEvent.click(screen.getByRole('button',{name:'Change preferred language'}));
+    fireEvent.click(screen.getByRole('button',{name:'Change language'}));
     expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.getByText('Assistant language: English')).toBeTruthy();
   });
 
   it('shows detected input independently of Hindi response language', () => {
     render(<LanguageMenu uiLanguage="Hindi" detectedLanguage="english"/>);
     expect((screen.getByRole('combobox',{name:'बोली जाने वाली भाषा'}) as HTMLSelectElement).value).toBe('auto');
     expect(screen.getByRole('status').textContent).toContain('English');
-    expect(screen.getByRole('button',{name:'पसंदीदा भाषा बदलें'}).textContent).toContain('हिन्दी');
+    expect(screen.getByRole('button',{name:'भाषा बदलें'})).toBeTruthy();
+    expect(screen.getByText('सहायक की भाषा: हिन्दी')).toBeTruthy();
     expect(screen.queryByText(/ಕನ್ನಡ|Kannada/)).toBeNull();
   });
 });
