@@ -1,21 +1,23 @@
 'use client';
-
-import { Languages } from 'lucide-react';
+import { ChevronDown, Languages } from 'lucide-react';
 import type { UiLanguage } from '@/lib/i18n';
 import { uiText } from '@/lib/i18n';
 
-// Speech-to-text stays in automatic language-detection mode.
-// The account's saved UI language controls all assistant replies and UI copy.
-export default function LanguageMenu({ uiLanguage }: { uiLanguage: UiLanguage }) {
-  return (
-    <div
-      className="voice-language language-menu"
-      role="status"
-      aria-label={uiText(uiLanguage, 'Speech input language')}
-      title={uiText(uiLanguage, 'Speech input language')}
-    >
-      <Languages size={13} aria-hidden="true" />
-      <span>{uiText(uiLanguage, 'Auto-detect')}</span>
-    </div>
-  );
+export default function LanguageMenu({ uiLanguage, detectedLanguage, inputLanguage = 'auto', onInputLanguageChange, onOpen, disabled }: {
+  uiLanguage: UiLanguage; detectedLanguage?: string | null; inputLanguage?: 'auto'|'en'|'hi';
+  onInputLanguageChange?: (value: 'auto'|'en'|'hi') => void; onOpen?: () => void; disabled?: boolean;
+}) {
+  const text = (value: string) => uiText(uiLanguage, value);
+  const detected = detectedLanguage === 'hi' || detectedLanguage?.toLowerCase() === 'hindi' ? 'हिन्दी' : detectedLanguage === 'en' || detectedLanguage?.toLowerCase() === 'english' ? 'English' : detectedLanguage;
+  return <div className="flex flex-col items-end gap-1">
+    <button type="button" disabled={disabled} onClick={onOpen} className="inline-flex items-center gap-1 rounded-full bg-[#eaf1e8] px-2.5 py-1.5 text-xs font-semibold text-[#285c42]" aria-label={text('Change preferred language')}>
+      <Languages size={13}/>{uiLanguage==='Hindi'?'हिन्दी':'English'}<ChevronDown size={12}/>
+    </button>
+    <label className="flex items-center gap-1 text-[10px] text-[#64786a]"><span>{text('Microphone')}</span>
+      <select disabled={disabled} aria-label={text('Speech input language')} value={inputLanguage} onChange={event=>onInputLanguageChange?.(event.target.value as 'auto'|'en'|'hi')} className="max-w-[105px] rounded bg-transparent text-[10px] font-semibold">
+        <option value="auto">{text('Auto-detect')}</option><option value="en">English</option><option value="hi">हिन्दी</option>
+      </select>
+    </label>
+    {inputLanguage==='auto'&&detected&&<span className="text-[10px] text-[#64786a]" role="status">{text('Detected')}: {detected}</span>}
+  </div>;
 }
