@@ -22,8 +22,8 @@ export default function LandmarkFeedback({ open, saving, error, onAnswer }: Prop
   if (!open) return null;
 
   return (
-    <div className={styles.overlay + ' ' + styles.feedbackOverlay'}>
-      <section role="dialog" aria-modal="true" aria-labelledby="landmark-feedback-title" className={styles.panel + ' ' + styles.feedbackPanel'}>
+    <div className={styles.overlay + ' ' + styles.feedbackOverlay}>
+      <section role="dialog" aria-modal="true" aria-labelledby="landmark-feedback-title" className={styles.panel + ' ' + styles.feedbackPanel}>
         <BolChaalArtwork variant="arrival"/>
         <div className={styles.brand}><span className={styles.brandIcon}><AudioLines size={26} aria-hidden="true"/></span><div><strong>BolChaal.</strong><small>{text('Speak your way there')}</small></div></div>
         <div className={styles.arrivalIcon}><Flag size={29} aria-hidden="true"/></div>
