@@ -50,7 +50,7 @@ async def transcribe(
     parameters: dict[str, object] = {
         "file": (audio.filename or "recording.webm", content),
         "model": settings.groq_stt_model,
-        "response_format": "json",
+        "response_format": "verbose_json",
     }
     if language and language != "auto":
         parameters["language"] = language
@@ -77,7 +77,9 @@ async def transcribe(
         duration_ms=round((time.monotonic() - started_at) * 1000),
         transcript_characters=len(text),
     )
-    return {"text": text}
+    detected = getattr(result, "language", None)
+    # Only expose provider-reported language; do not infer it from the transcript.
+    return {"text": text, **({"detectedLanguage": detected.strip()} if isinstance(detected, str) and detected.strip() else {})}
 
 
 
