@@ -45,3 +45,30 @@
 @media(max-width:520px){.panel{padding:20px;gap:12px;border-radius:25px}.list{max-height:190px}.brand strong{font-size:21px}.voice{padding:9px}.option{padding:9px 12px}}
 @media(max-height:650px){.panel{gap:9px;padding-top:14px;padding-bottom:14px}.list{max-height:160px;min-height:75px}.voice{padding:8px}.heading h1{font-size:25px}}
 @media(prefers-reduced-motion:reduce){.panel *,.panel *::before,.panel *::after{animation:none!important;transition:none!important}}
+
+/* Shared forest-green modal language for the two landmark steps. */
+.landmarkOverlay{z-index:120}
+.feedbackOverlay{z-index:110}
+.landmarkPanel{width:min(100%,560px)}
+.feedbackPanel{width:min(100%,470px);gap:14px}
+.heading h2{font-size:clamp(23px,4vw,29px);font-weight:800;letter-spacing:-.035em;line-height:1.16}
+.heading .eyebrow{margin:0 0 7px;color:#477c5d;font-weight:750;font-size:10px;letter-spacing:.13em;text-transform:uppercase}
+.landmarkFields{position:relative;flex-shrink:0}
+.landmarkField{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 13px;border:1px solid #e0e9dc;border-radius:15px;background:rgba(255,255,255,.76);color:#206342;transition:border-color .2s,box-shadow .2s}
+.landmarkField:focus-within{border-color:#54936a;box-shadow:0 0 0 3px #d4e8d3}
+.landmarkField label{display:block;font-size:11px;font-weight:700;color:#65766a;margin-bottom:2px}
+.landmarkField input{width:100%;background:transparent;border:0;outline:0;font-size:14px;font-weight:600;color:#174a35}
+.landmarkField input::placeholder{color:#809285;font-weight:400}
+.arrivalIcon{display:grid;place-items:center;margin:0 auto;width:58px;height:58px;border-radius:50%;background:#dcebd9;color:#206342;border:1px solid #bdd8bf}
+.feedbackHint{text-align:center;color:#62746a;font-size:13px}
+.feedbackChoices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.feedbackYes,.feedbackNo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:18px;min-height:100px;padding:12px;border:1px solid #b3d1b7;font-weight:750;font-size:14px;transition:background .2s,border-color .2s}
+.feedbackYes{background:#206342;border-color:#206342;color:white}
+.feedbackYes:hover:not(:disabled){background:#184c33}
+.feedbackNo{background:rgba(255,255,255,.8);color:#345c43}
+.feedbackNo:hover:not(:disabled){background:#e3eddf;border-color:#83ad89}
+.feedbackChoices button:disabled,.skip:disabled{opacity:.5;cursor:not-allowed}
+.skip{background:transparent;border:0;padding:8px;font-size:13px;font-weight:650;color:#456450;min-height:40px}
+.skip:hover:not(:disabled){text-decoration:underline}
+.feedbackPanel .landscape{opacity:.49;height:clamp(100px,28%,156px)}
+@media(max-width:520px){.feedbackPanel{gap:12px}.landmarkField{gap:8px;padding:9px 10px}}
