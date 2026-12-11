@@ -19,6 +19,7 @@ export class MockLocationProvider extends BaseLocationProvider {
   seek(progress: number) { this.distance = Math.max(0, Math.min(1, progress)) * this.route.geometryLengthMeters; if (this.distance < this.route.geometryLengthMeters && this.status === 'arrived') this.status = 'stopped'; this.lastTime = this.now(); this.emitCurrent(); }
   replaceRoute(route: RouteResult, preservePlayback = false) {
     const previousStatus = this.status;
+    if (route.travelMode !== this.route.travelMode) this.speedMps = route.travelMode === 'walking' ? 5 / 3.6 : route.travelMode === 'cycling' ? 15 / 3.6 : 30 / 3.6;
     this.stopTimer(); this.route = route; this.distance = 0; this.deviationMeters = 0;
     this.status = preservePlayback && previousStatus === 'paused' ? 'paused' : 'stopped';
     if (preservePlayback && previousStatus === 'running') this.start();
