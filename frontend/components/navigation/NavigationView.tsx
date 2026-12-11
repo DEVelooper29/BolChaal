@@ -47,7 +47,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
     <div className="navigation-desktop-prototype"><PrototypeBanner/></div>
     <div className="navigation-map-shell" ref={mapSlotRef}>
       {(changingTravelMode || rerouteStatus) && <div className="navigation-reroute-status" role="status">{text(rerouteStatus === 'reroute_failed' ? 'New route unavailable. Retrying…' : 'Calculating new route…')}</div>}
-      <InstructionBanner arrived={arrived} destinationName={destinationName} step={rerouteStatus ? null : state.nextManeuver} distance={state.distanceToNextManeuver} landmark={rerouteStatus ? null : state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
+      <InstructionBanner rerouting={Boolean(rerouteStatus)} arrived={arrived} destinationName={destinationName} step={rerouteStatus ? null : state.nextManeuver} distance={state.distanceToNextManeuver} landmark={rerouteStatus ? null : state.nextLandmark} landmarkDistance={state.distanceToNextLandmark}>
         <div className="navigation-trip navigation-desktop-trip"><div><strong>{remainingMinutes}<small> {lang === 'Hindi' ? 'मिनट' : 'min'}</small></strong><span>{text('Remaining')}</span></div><div><strong>{remainingDistance}</strong><span>{text('Distance')}</span></div></div>
         <button className="navigation-end navigation-desktop-trip" type="button" disabled={changingTravelMode} onClick={onClose}>{text(arrived ? 'Done' : 'End navigation')}</button>
       </InstructionBanner>
@@ -60,7 +60,7 @@ export default function NavigationView({ mode, destinationName, liveAvatar = 'ca
           <button type="submit" aria-label={text("Send navigation question")} disabled={conversation.busy || !conversation.value.trim()}><ArrowUp size={17}/></button>
           <button type="button" className="navigation-close-composer" aria-label={text("Close keyboard input")} onClick={closeTyping}><X size={18}/></button>
         </form>
-        {!typing && !arrived && <MobileLandmarkCard landmark={state.nextLandmark} distance={state.distanceToNextLandmark}/>}
+        {!typing && !arrived && !rerouteStatus && <MobileLandmarkCard landmark={state.nextLandmark} distance={state.distanceToNextLandmark}/>}
         <div className="navigation-action-row">
           <div className="navigation-mobile-trip" aria-label={text(arrived ? 'Journey complete' : 'Remaining journey')}>{arrived ? <><strong>{text('Arrived')}</strong><span>{text('Returning home…')}</span></> : <><strong>{remainingMinutes}<small> min</small></strong><span>{remainingDistance} {text("Remaining")}</span></>}</div>
           <button ref={keyboardRef} type="button" className="navigation-keyboard" aria-label={text("Type a navigation question")} aria-expanded={typing} aria-controls="navigation-text-composer" onClick={() => typing ? closeTyping() : openTyping()}><Keyboard size={20} aria-hidden="true"/></button>
