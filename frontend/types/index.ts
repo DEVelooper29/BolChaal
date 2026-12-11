@@ -79,7 +79,7 @@ export type RouteResult = {
 };
 
 export type AgentEvent = {
-  event: 'text' | 'choice' | 'location' | 'retry' | 'restore' | 'navigation_start' | 'navigation_update' | 'navigation_stop' | 'travel_mode_change';
+  event: 'text' | 'choice' | 'location' | 'retry' | 'restore' | 'navigation_start' | 'navigation_update' | 'navigation_stop' | 'navigation_complete' | 'travel_mode_change';
   travelMode?: TravelMode;
   text?: string;
   candidateId?: string;
