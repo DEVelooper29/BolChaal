@@ -8,6 +8,7 @@ import { uiMessage, uiText } from '@/lib/i18n';
 import type { LanguageOption } from '@/lib/languages';
 import { matchSpokenLanguage, selectableLanguages } from '@/lib/languageSelection';
 import styles from './LanguageSetup.module.css';
+import BolChaalArtwork from './BolChaalArtwork';
 
 export default function LanguageSetup({ open, onSelect, catalogue, initialLanguage, onClose }: {
   open: boolean;
@@ -133,40 +134,7 @@ export default function LanguageSetup({ open, onSelect, catalogue, initialLangua
         }
       }}>
       <section className={styles.panel}>
-        <svg className={styles.contours} viewBox="0 0 600 700" preserveAspectRatio="none" aria-hidden="true">
-          {Array.from({length:7},(_,i)=><g key={i} fill="none" stroke="#95bb94" strokeWidth="1"><path d={'M-10 '+(25+i*16)+' Q65 '+(70+i*10)+' 94 '+(20+i*12)+' T230 -20'}/><path d={'M610 '+(20+i*20)+' Q530 '+(75+i*12)+' 530 '+(160+i*13)+' T610 '+(270+i*12)}/></g>)}
-        </svg>
-        {/* Decorative landmark landscape, independent of the scrollable list. */}
-        <svg className={styles.landscape} viewBox="0 0 600 156" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-          <path d="M0 99 Q68 75 144 104 T313 112 T474 88 T600 95 V156 H0Z" fill="#c4d7b8"/>
-          <g fill="#91b18a">
-            {/* Broad Bengaluru-style rain tree canopy and branching trunk. */}
-            <path d="M0 44 Q7 30 24 33 Q29 17 47 24 Q60 10 75 23 Q92 18 101 32 Q120 29 124 43 Q135 47 125 54 Q110 60 90 54 Q76 62 60 55 Q42 63 25 55 Q9 60 0 53Z"/>
-            <path d="M56 103 L58 65 L39 47 L43 45 L64 63 L80 44 L85 47 L67 70 L68 103Z"/>
-            <path d="M19 88 Q11 76 17 68 Q23 57 30 67 Q39 69 34 82 L30 88 V103 H26 V88Z" opacity=".75"/>
-            <path d="M109 90 Q99 83 105 75 Q104 67 113 67 Q122 59 128 71 Q139 74 131 84 L122 90 V107 H118 V90Z" opacity=".75"/>
-          </g>
-          {/* Domed civic landmark inspired by Bengaluru architecture. */}
-          <g fill="#88a782">
-            <path d="M486 109 V68 H600 V109Z"/>
-            <path d="M478 68 H600 V74 H478Z"/>
-            <path d="M519 109 V55 H568 V109Z"/>
-            <path d="M514 55 H573 V61 H514Z"/>
-            <path d="M523 49 C523 33 536 29 543 19 C550 29 563 33 563 49Z"/>
-            <path d="M520 49 H566 V55 H520Z"/>
-            <path d="M541 14 H545 V24 H541Z M543 7 L546 15 H540Z"/>
-            <path d="M485 65 V52 H510 V65Z M483 52 Q497 31 512 52Z M496 35 H499 V42 H496Z"/>
-            <path d="M574 65 V52 H599 V65Z M572 52 Q586 31 601 52Z M585 35 H588 V42 H585Z"/>
-            <path d="M470 109 H600 V114 H470Z"/>
-          </g>
-          <g fill="#e5eddd">
-            {[491,505,580,594].map(x=><path key={x} d={'M'+x+' 88 v-7 a4 4 0 0 1 8 0 v7Z'}/>)}
-            {[528,539,550].map(x=><path key={x} d={'M'+x+' 103 v-16 a4 4 0 0 1 8 0 v16Z'}/>)}
-            <path d="M539 76 V69 A4 4 0 0 1 547 69 V76Z"/>
-          </g>
-          <path d="M0 118 Q83 95 167 118 T342 124 T510 104 T600 109 V156 H0Z" fill="#b3cba8"/>
-          <path d="M0 140 Q124 112 261 140 T480 127 T600 135 V156 H0Z" fill="#dbe7d0"/>
-        </svg>
+        <BolChaalArtwork variant="language"/>
         {onClose && <button type="button" className={styles.cancel} aria-label={text('Close')} disabled={saving} onClick={onClose}><X size={17}/></button>}
         <div className={styles.brand}><span className={styles.brandIcon}><AudioLines size={26}/></span><div><strong>BolChaal.</strong><small>{text('Speak your way there')}</small></div></div>
         <div className={styles.heading}><h1 id="language-setup-title">{text('Choose your language')}</h1><p>{text('Your journey, your language.')}</p></div>
