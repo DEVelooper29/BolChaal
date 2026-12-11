@@ -488,3 +488,69 @@ def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
         assert [choice["id"] for choice in more["choices"]] == ["node:3", "node:4"]
     searches = [call for call in tools.calls if isinstance(call, tuple) and call[0] == "search"]
     assert searches[2] == ("search", "mall", ["node:1", "node:2"])
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_persistent_deviation_reroutes_with_preferences_and_preserves_journey(tmp_path, fail):
+    from bolchaal_agent.tools import ToolError
+
+    class ReroutingTools(Tools):
+        def __init__(self):
+            super().__init__([0.95])
+            self.routes = []
+            self.preferences = []
+            self.off_route = False
+            self.passed = []
+
+        async def calculate_route(self, start, destination, travel_mode=None):
+            self.routes.append((start, destination.id, travel_mode))
+            if fail and len(self.routes) > 1:
+                raise ToolError("/api/routes")
+            return Route(geometry=[start, {"latitude": 12.91, "longitude": 77.61}],
+                         distanceMeters=500, durationSeconds=100, steps=[], attribution="OSM",
+                         routeId=f"route-{len(self.routes)}", travelMode=travel_mode or "walking",
+                         snappedDestination={"latitude": 12.91, "longitude": 77.61})
+
+        async def get_route_landmarks(self, route, personal_preferences=None):
+            self.preferences.append(personal_preferences)
+            return Enrichment(landmarks=[], landmarkStatus="available")
+
+        async def navigation_progress(self, route, current, **kwargs):
+            return NavigationProgress(distanceAlongRoute=80, remainingDistance=420,
+                distanceFromRoute=80 if self.off_route else 0, passedIds=["node:88"],
+                event="off_route" if self.off_route else "progress", offRoute=self.off_route,
+                shouldSpeak=self.off_route, eventId="off_route" if self.off_route else None)
+
+    tools = ReroutingTools()
+    model = Model()
+    with TestClient(create_app(Settings(checkpoint_path=str(tmp_path / "reroute.db")), tools, model)) as client:
+        session = str(uuid4())
+        ready, _ = turn(client, session, text="Bus stop", coordinates=START,
+                        personalPreferences={"node:99": 0.15})
+        turn(client, session, event="navigation_start")
+        turn(client, session, event="navigation_update", coordinates=START, accuracy=5)
+        tools.off_route = True
+        deviation = {"latitude": 12.901, "longitude": 77.601}
+        first, _ = turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
+        assert first["route"]["routeId"] == ready["route"]["routeId"]
+        assert len(tools.routes) == 1
+        # Returning to the route clears the confirmation streak.
+        tools.off_route = False
+        turn(client, session, event="navigation_update", coordinates=START, accuracy=5)
+        tools.off_route = True
+        turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
+        assert len(tools.routes) == 1
+        second, _ = turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
+        assert len(tools.routes) == 2 and tools.routes[-1] == (deviation, "node:0", "walking")
+        assert second["destination"]["id"] == ready["destination"]["id"]
+        assert second["status"] == "navigation_active"
+        assert second["journeyReachedLandmarkIds"] == ["node:88"]
+        assert second["journeyDistanceMeters"] == 80
+        assert second["navigationEvent"] == ("reroute_failed" if fail else "rerouted")
+        assert second["route"]["routeId"] == ("route-1" if fail else "route-2")
+        if not fail:
+            assert tools.preferences[-1] == {"node:99": 0.15}
+        turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
+        turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
+        assert len(tools.routes) == 2  # cooldown/backoff suppresses immediate repeats
+        assert model.calls == 1
