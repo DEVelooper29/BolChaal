@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DeveloperConsoleDock } from '@/components/home/DeveloperConsole';
+import { DeveloperConsoleDock, PanePreviewControls } from '@/components/home/DeveloperConsole';
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -25,6 +25,19 @@ describe('floating developer tools', () => {
     expect(panel.getAttribute('data-tab')).toBe('diagnostics');
     fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
     expect((screen.getByLabelText('Simulation setting') as HTMLInputElement).value).toBe('edited');
+  });
+  it('opens each pane preview using its own button', () => {
+    const onPreviewPane = vi.fn();
+    render(<PanePreviewControls onPreviewPane={onPreviewPane}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Language selection'}));
+    fireEvent.click(screen.getByRole('button',{name:'Initial landmark setup'}));
+    fireEvent.click(screen.getByRole('button',{name:'Journey feedback'}));
+    expect(onPreviewPane.mock.calls).toEqual([['language'],['landmarks'],['feedback']]);
+  });
+  it('disables previews while a real interaction is active', () => {
+    const onPreviewPane = vi.fn();
+    render(<PanePreviewControls onPreviewPane={onPreviewPane} disabled/>);
+    expect(screen.getAllByRole('button').every(button=>(button as HTMLButtonElement).disabled)).toBe(true);
   });
   it('minimizes, restores and fully closes the panel', () => {
     render(<Harness/>);
