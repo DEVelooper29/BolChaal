@@ -176,6 +176,8 @@ def create_app(settings=None, navigation=None, language_model=None):
                 "start": state.get("start"),
                 "needsLocation": state.get("status") == "missing_input" and state.get("needs_location", False),
                 "retryAvailable": bool(state.get("retry")),
+                "journeyReachedLandmarkIds": state.get("journey_reached_ids", []),
+                "journeyDistanceMeters": state.get("journey_completed_route_distance", 0) + state.get("navigation_distance", 0),
             }
             if response["language"] == "Hindi":
                 response["reply"] = hindi_numeric_text(response["reply"])
