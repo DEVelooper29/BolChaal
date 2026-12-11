@@ -787,8 +787,9 @@ def build_graph(tools, model, saver):
         reply = localized(turn.language, "I've found a new route. Let's continue.",
             "नया रास्ता मिल गया है। आगे चलते हैं।",
             "ಹೊಸ ಮಾರ್ಗ ಸಿಕ್ಕಿದೆ. ಮುಂದೆ ಸಾಗೋಣ.")
+        route_data = await localize_named_data(state, result.model_dump() | {"landmarkStatus": enriched.landmarkStatus})
         return respond(reply, "navigation_active", navigation_event="rerouted",
-            speech_segments=[reply], route=result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+            speech_segments=[reply], route=route_data,
             start=origin, navigation_active=True, navigation_distance=0,
             journey_completed_route_distance=state.get("journey_completed_route_distance", 0) + state.get("navigation_distance", 0),
             passed_checkpoint_ids=[], announced_navigation_ids=[], off_route_count=0,
@@ -811,7 +812,8 @@ def build_graph(tools, model, saver):
                 exc.credential_message or "Navigation updates are unavailable. Please check the logs and API credentials.",
             )
             return respond(warning if state.get("credential_warning") != warning else "",
-                           "navigation_active", retry="navigation_update", credential_warning=warning)
+                           "navigation_active", retry="navigation_update", credential_warning=warning,
+                           off_route_count=0)
         updates = {
             "navigation_distance": progress.distanceAlongRoute,
             "passed_checkpoint_ids": progress.passedIds,
@@ -828,7 +830,10 @@ def build_graph(tools, model, saver):
         if progress.offRoute:
             if updates["off_route_count"] >= 2 and time() >= state.get("reroute_after", 0):
                 return {"next": "reroute", **updates, "announced_navigation_ids": announced_base}
-            return respond("", "navigation_active", navigation_event="off_route", **updates,
+            reply = localized(turn.language, "We may be off the planned route. Checking your location.",
+                "लगता है हम रास्ते से हट गए हैं। आपकी जगह जाँच रहा हूँ।",
+                "ನಾವು ಮಾರ್ಗದಿಂದ ಹೊರಗಿರಬಹುದು. ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸುತ್ತಿದ್ದೇನೆ.") if updates["off_route_count"] == 1 else ""
+            return respond(reply, "navigation_active", navigation_event="off_route", **updates,
                            announced_navigation_ids=announced_base, landmark_deadline=None)
         if progress.event == "location_unreliable":
             return respond("", "navigation_active", navigation_event="location_unreliable", **updates,
