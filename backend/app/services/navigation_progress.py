@@ -7,6 +7,8 @@ from .routing import cumulative_geometry_distances, haversine, route_projections
 GPS_UPDATE_INTERVAL_SECONDS = 10.0
 MIN_TWO_CUE_TRAVEL_SECONDS = 16.0
 MIN_TWO_CUE_UPDATE_WINDOWS = 1.5
+OFF_ROUTE_BASE_METERS = {"car": 35.0, "cycling": 25.0, "walking": 20.0}
+MAX_REROUTE_ACCURACY_METERS = 40.0
 
 
 def evaluate_navigation_progress(
@@ -15,6 +17,7 @@ def evaluate_navigation_progress(
     previous_distance: float = 0, passed_ids: set[str] | None = None,
     announced_ids: set[str] | None = None, accuracy: float | None = None,
     speed: float | None = None, update_interval_seconds: float | None = None,
+    travel_mode: str | None = None,
 ) -> dict[str, Any]:
     passed_ids = set(passed_ids or ())
     announced_ids = set(announced_ids or ())
@@ -23,14 +26,21 @@ def evaluate_navigation_progress(
     scale = route_distance / geometry_length if geometry_length else 1
     projections = list(route_projections(geometry, current, cumulative)) if len(geometry) > 1 else []
     distance_from_route, projected = min(projections) if projections else (haversine(current, destination), 0)
-    distance_along = max(previous_distance, projected * scale)
+    # A bad fix must not advance old-route landmarks or manufacture arrival.
+    reliable = accuracy is not None and accuracy <= MAX_REROUTE_ACCURACY_METERS
+    threshold = max(OFF_ROUTE_BASE_METERS.get(travel_mode, 50.0), 1.5 * (accuracy or 0))
+    off_route = reliable and distance_from_route > threshold
+    # Preserve existing clients without accuracy for ordinary progress, but
+    # do not use an unknown-accuracy fix to confirm deviation.
+    frozen = off_route or (accuracy is not None and not reliable)
+    distance_along = previous_distance if frozen else max(previous_distance, projected * scale)
     distance_along = min(route_distance, distance_along)
     remaining = max(0.0, route_distance - distance_along)
 
     ordered_landmarks = sorted(landmarks, key=lambda item: float(item.get("distanceAlongRoute") or 0))
     newly_passed = [
         item for item in ordered_landmarks
-        if item.get("id") not in passed_ids
+        if not frozen and item.get("id") not in passed_ids
         and float(item.get("distanceAlongRoute") or 0) <= distance_along
     ]
     passed_ids.update(str(item["id"]) for item in newly_passed)
@@ -78,9 +88,7 @@ def evaluate_navigation_progress(
         following_landmark,
         float(next_landmark.get("distanceAlongRoute") or 0) if next_landmark else distance_along,
     )
-    reliable = accuracy is None or accuracy <= 60
-    arrived = reliable and remaining <= 25 and haversine(current, destination) <= max(35, accuracy or 0)
-    off_route = reliable and distance_from_route > 50
+    arrived = not frozen and remaining <= 25 and haversine(current, destination) <= max(35, accuracy or 0)
 
     event = "progress"
     event_id = ""
@@ -156,6 +164,8 @@ def evaluate_navigation_progress(
         event, event_id = "arrived", "arrived"
     elif off_route:
         event, event_id = "off_route", "off_route"
+    elif frozen:
+        event = "location_unreliable"
     # When both windows overlap, announce whichever physical event comes first.
     # A turn may only be folded into a landmark cue when they are effectively
     # the same event; a turn before the landmark must never be masked by it.
@@ -207,4 +217,6 @@ def evaluate_navigation_progress(
         "shouldSpeak": should_speak,
         "arrived": arrived,
         "offRoute": off_route,
+        "offRouteThresholdMeters": threshold,
+        "reliableLocation": reliable,
     }
