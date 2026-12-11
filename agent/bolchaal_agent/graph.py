@@ -1,6 +1,6 @@
 import asyncio
 import re
-from time import perf_counter
+from time import perf_counter, time
 from typing import TypedDict
 from uuid import uuid4
 
@@ -10,6 +10,10 @@ from .directions import localized
 from .language import CredentialError
 from .models import Place, Route, Turn
 from .tools import ToolError, logger, trace_id
+
+
+REROUTE_COOLDOWN_SECONDS = 15
+REROUTE_RETRY_SECONDS = (5, 10, 20, 40)
 
 
 class State(TypedDict, total=False):
@@ -37,6 +41,11 @@ class State(TypedDict, total=False):
     passed_checkpoint_ids: list[str]
     announced_navigation_ids: list[str]
     off_route_count: int
+    reroute_after: float
+    reroute_failures: int
+    route_preferences: dict[str, float]
+    journey_reached_ids: list[str]
+    journey_completed_route_distance: float
     speech_segments: list[str]
     navigation_event: str
     landmark_deadline: float | None
@@ -585,7 +594,10 @@ def build_graph(tools, model, saver):
         return respond(reply, "navigation_active" if active else "route_ready",
             route=route_data,
             start=origin, navigation_active=active, navigation_distance=0,
+            route_preferences=turn.personalPreferences,
+            journey_completed_route_distance=(state.get("journey_completed_route_distance", 0) + state.get("navigation_distance", 0)) if active else 0,
             passed_checkpoint_ids=[], announced_navigation_ids=[], off_route_count=0,
+            reroute_after=0, reroute_failures=0,
             landmark_deadline=None, credential_warning="", retry="", last_reply=reply)
 
     async def route(state):
@@ -635,7 +647,8 @@ def build_graph(tools, model, saver):
         except ToolError as exc:
             if error_reply := await credential_error(state, exc):
                 return error_reply
-            return {"next": "narrate", "retry": "enrich"}
+            return {"next": "narrate", "retry": "enrich",
+                    "route_preferences": state.get("turn", {}).get("personalPreferences", {})}
         destination = state["destination"]
         result.landmarks = [
             landmark for landmark in result.landmarks
@@ -645,7 +658,8 @@ def build_graph(tools, model, saver):
         route_data = await localize_named_data(
             state, result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
         )
-        return {"next": "narrate", "route": route_data, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else ""}
+        return {"next": "narrate", "route": route_data, "retry": "enrich" if enriched.landmarkStatus == "unavailable" else "",
+                "route_preferences": state.get("turn", {}).get("personalPreferences", {})}
 
     async def narrate(state):
         reply = await message(
@@ -733,7 +747,53 @@ def build_graph(tools, model, saver):
         return respond(reply, "navigation_active", navigation_active=True,
                        navigation_distance=0, passed_checkpoint_ids=[],
                        announced_navigation_ids=["navigation_started"],
-                       off_route_count=0, last_reply=reply)
+                       off_route_count=0, reroute_after=0, reroute_failures=0,
+                       journey_reached_ids=[], journey_completed_route_distance=0,
+                       last_reply=reply)
+
+    async def reroute(state):
+        # All turns for a session are serialized by execute_turn's lock.
+        # Publish the replacement only after routing and landmark enrichment succeed.
+        turn = Turn.model_validate(state["turn"])
+        original = state["route"]
+        destination = state["destination"]
+        origin = turn.coordinates.model_dump()
+        mode = original.get("travelMode") or "car"
+        try:
+            result = await tools.calculate_route(origin, Place.model_validate(destination), mode)
+            data = result.model_dump()
+            if (len(result.geometry) < 2 or not data.get("routeId")
+                    or data["routeId"] == original.get("routeId")
+                    or data.get("travelMode") != mode):
+                raise ToolError("/api/routes")
+            preferences = state.get("route_preferences", {})
+            enriched = await tools.get_route_landmarks(result, preferences)
+            if enriched.landmarkStatus == "unavailable":
+                raise ToolError("/api/routes/landmarks")
+            result.landmarks = [
+                landmark for landmark in enriched.landmarks
+                if landmark.id != destination["id"]
+                and landmark.name.casefold().strip() != destination["name"].casefold().strip()
+            ]
+        except ToolError:
+            failures = state.get("reroute_failures", 0) + 1
+            delay = REROUTE_RETRY_SECONDS[min(failures - 1, len(REROUTE_RETRY_SECONDS) - 1)]
+            reply = localized(turn.language, "Couldn't find a new route yet. I'll try again when possible.",
+                "अभी नया रास्ता नहीं मिला। फिर कोशिश करूँगा।",
+                "ಇನ್ನೂ ಹೊಸ ಮಾರ್ಗ ಸಿಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುತ್ತೇನೆ.")
+            return respond(reply if failures == 1 else "", "navigation_active",
+                navigation_event="reroute_failed", reroute_failures=failures,
+                reroute_after=time() + delay, landmark_deadline=None)
+        reply = localized(turn.language, "I've found a new route. Let's continue.",
+            "नया रास्ता मिल गया है। आगे चलते हैं।",
+            "ಹೊಸ ಮಾರ್ಗ ಸಿಕ್ಕಿದೆ. ಮುಂದೆ ಸಾಗೋಣ.")
+        return respond(reply, "navigation_active", navigation_event="rerouted",
+            speech_segments=[reply], route=result.model_dump() | {"landmarkStatus": enriched.landmarkStatus},
+            start=origin, navigation_active=True, navigation_distance=0,
+            journey_completed_route_distance=state.get("journey_completed_route_distance", 0) + state.get("navigation_distance", 0),
+            passed_checkpoint_ids=[], announced_navigation_ids=[], off_route_count=0,
+            reroute_after=time() + REROUTE_COOLDOWN_SECONDS, reroute_failures=0,
+            landmark_deadline=None, credential_warning="", retry="", last_reply=reply)
 
     async def navigation_update(state):
         turn = Turn.model_validate(state["turn"])
@@ -756,6 +816,7 @@ def build_graph(tools, model, saver):
             "navigation_distance": progress.distanceAlongRoute,
             "passed_checkpoint_ids": progress.passedIds,
             "off_route_count": state.get("off_route_count", 0) + 1 if progress.offRoute else 0,
+            "journey_reached_ids": list(dict.fromkeys([*state.get("journey_reached_ids", []), *progress.passedIds])),
         }
         announced_base = list(state.get("announced_navigation_ids", []))
         if not progress.offRoute:
@@ -764,9 +825,15 @@ def build_graph(tools, model, saver):
             announced_base = [event_id for event_id in announced_base if event_id != "off_route"]
         # A single inaccurate GPS fix should not tell a walking user that they
         # left the route. Require two consecutive reliable off-route results.
-        if progress.offRoute and updates["off_route_count"] < 2:
-            return respond("", "navigation_active", **updates,
-                           announced_navigation_ids=announced_base)
+        if progress.offRoute:
+            if updates["off_route_count"] >= 2 and time() >= state.get("reroute_after", 0):
+                return {"next": "reroute", **updates, "announced_navigation_ids": announced_base}
+            return respond("", "navigation_active", navigation_event="off_route", **updates,
+                           announced_navigation_ids=announced_base, landmark_deadline=None)
+        if progress.event == "location_unreliable":
+            return respond("", "navigation_active", navigation_event="location_unreliable", **updates,
+                           announced_navigation_ids=announced_base, landmark_deadline=None)
+        updates["reroute_failures"] = 0
         if not progress.shouldSpeak:
             return respond("", "navigation_active", **updates,
                            announced_navigation_ids=announced_base)
@@ -875,7 +942,7 @@ def build_graph(tools, model, saver):
     for name, node in {"begin": begin, "interpret": interpret, "search": search, "nearby": nearby,
                        "discover": discover, "route": route, "enrich": enrich, "narrate": narrate,
                        "navigation_start": navigation_start, "navigation_update": navigation_update,
-                       "travel_mode_change": travel_mode_change}.items():
+                       "travel_mode_change": travel_mode_change, "reroute": reroute}.items():
         graph.add_node(name, log_node(name, node))
         graph.add_conditional_edges(name, transition(name))
     graph.add_edge(START, "begin")
