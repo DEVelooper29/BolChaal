@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Mic, MapPin, Check, ArrowRight } from 'lucide-react';
+import { AudioLines, Mic, MapPin, Check, ArrowRight, X } from 'lucide-react';
 import BolChaalArtwork from './BolChaalArtwork';
 import styles from './LanguageSetup.module.css';
 import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
@@ -24,13 +24,15 @@ type Props = {
   request: (path: string, init?: RequestInit) => Promise<Response>;
   speak: (text: string, language?: string, onComplete?: () => void) => void;
   onComplete: (ids: string[]) => void;
+  preview?: boolean;
+  onClose?: () => void;
 };
 
 const emptyNames = ['', '', ''];
 
 const localeFor = (language: UiLanguage) => language === 'Hindi' ? 'hi-IN' : 'en-IN';
 
-export default function LandmarkOnboarding({ open, language, request, speak, onComplete }: Props) {
+export default function LandmarkOnboarding({ open, language, request, speak, onComplete, preview = false, onClose }: Props) {
   const lang: UiLanguage = language === 'Hindi' ? 'Hindi' : 'English';
   const text = (value: string) => uiText(lang, value);
   const landmarkLabel = (index: number) => text('Landmark ' + (index + 1));
@@ -185,6 +187,8 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     setPromptingIndex(null);
     setListeningIndex(null);
 
+    // Opening a developer preview must not automatically request microphone access.
+    if (preview) return () => { activeRef.current = false; stopRecognition(); };
     speakRef.current(text('Say 3 landmarks near your home location.'), languageRef.current, async () => {
       if (!activeRef.current) return;
       try {
@@ -207,7 +211,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     };
     // The sequence starts once per opening; refs keep callbacks current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, preview]);
 
   const updateName = (index: number, value: string) => {
     setNames(current => {
@@ -227,8 +231,9 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
 
     activeRef.current = false;
     stopRecognition();
-    setSaving(true);
     setError('');
+    if (preview) { onComplete([]); return; }
+    setSaving(true);
     try {
       const response = await request('/api/landmark-preferences/onboarding', {
         method: 'POST',
@@ -253,6 +258,7 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
     <div className={styles.overlay + ' ' + styles.landmarkOverlay} role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
       <section className={styles.panel + ' ' + styles.landmarkPanel}>
         <BolChaalArtwork variant="landmarks"/>
+        {preview && onClose && <button type="button" className={styles.cancel} aria-label={text('Close')} onClick={onClose}><X size={17} aria-hidden="true"/></button>}
         <div className={styles.brand}><span className={styles.brandIcon}><AudioLines size={26} aria-hidden="true"/></span><div><strong>BolChaal.</strong><small>{text('Speak your way there')}</small></div></div>
         <div className={styles.heading}>
           <p className={styles.eyebrow}>{text('Your one-time setup')}</p>
