@@ -536,7 +536,7 @@ function HomeContent() {
         const nextStatus = result.navigationEvent === 'off_route' || result.navigationEvent === 'reroute_failed'
           ? result.navigationEvent : null;
         if (nextStatus && !rerouteStatusRef.current) stopSpeaking();
-        if (result.navigationEvent !== 'location_unreliable') {
+        if (result.navigationEvent !== 'location_unreliable' || replacement) {
           rerouteStatusRef.current = nextStatus;
           setRerouteStatus(nextStatus);
         }
@@ -596,7 +596,7 @@ function HomeContent() {
         setMapSearchPending(null);
       }
     }
-  }, [currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage, agentSessionKey]);
+  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey]);
 
   useEffect(() => {
     let active = true;
