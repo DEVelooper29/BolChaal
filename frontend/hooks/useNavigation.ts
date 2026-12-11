@@ -22,6 +22,7 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   useEffect(() => {
     const previous = installedRoute.current;
     installedRoute.current = options.route;
+    if (previous && options.route && previous.routeId === options.route.routeId && startedRef.current) return;
     if (previous && options.route && previous.routeId !== options.route.routeId && startedRef.current) {
       dispatch({ type: 'REPLACE_ROUTE', route: options.route });
       if (providerRef.current instanceof MockLocationProvider) providerRef.current.replaceRoute(options.route, true);
