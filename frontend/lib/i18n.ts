@@ -14,6 +14,8 @@ const hindi: Record<string, string> = {
   'or select from the list': 'या सूची से चुनें',
   'You can change your language anytime.': 'आप कभी भी अपनी भाषा बदल सकते हैं।',
   'Change preferred language': 'पसंदीदा भाषा बदलें',
+  'Change language': 'भाषा बदलें',
+  'Assistant language': 'सहायक की भाषा',
   'Starting microphone…': 'माइक्रोफ़ोन शुरू हो रहा है…',
   'Microphone': 'माइक्रोफ़ोन',
   'Detected': 'पहचानी गई भाषा',
