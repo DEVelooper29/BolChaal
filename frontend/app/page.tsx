@@ -151,6 +151,8 @@ function HomeContent() {
   const [transcript, setTranscript] = useState('');
   const [start, setStart] = useState<Coordinates | null>(null);
   const [simulatedArrival, setSimulatedArrival] = useState<Coordinates | null>(null);
+  // A new object for every click, even if the coordinates are unchanged.
+  const [locationFocus, setLocationFocus] = useState<Coordinates | null>(null);
   const lastNavigationFix = useRef<NonNullable<NavigationEvent['location']> | null>(null);
   const completedJourney = useRef<{position: Coordinates | null; simulation: boolean} | null>(null);
   const completionKey = agentSessionKey + ':pending-completion';
@@ -417,7 +419,7 @@ function HomeContent() {
     drainSpeech.current();
   }, [currentLanguage, languageOptions, serverTtsEnabled]);
 
-  const getLocation = useCallback((): Promise<Coordinates> => new Promise((resolve, reject) => {
+  const getLocation = useCallback((updateOrigin = true): Promise<Coordinates> => new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       clientError('geolocation_unsupported');
       if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') setLocationError(true);
@@ -429,7 +431,7 @@ function HomeContent() {
       p => {
         const coords = { latitude: p.coords.latitude, longitude: p.coords.longitude };
         clientLog('geolocation_completed', { accuracyMeters: Math.round(p.coords.accuracy) });
-        if (sessionStorage.getItem('bolchaal-demo-location') !== 'true') {
+        if (updateOrigin && sessionStorage.getItem('bolchaal-demo-location') !== 'true') {
           hasFreshLocation.current = true;
           setStart(coords);
           setDemoLocation(false);
@@ -790,6 +792,33 @@ function HomeContent() {
     }
   };
 
+  const focusMyLocation = async () => {
+    if (locationRequestPending.current || busy || listening || sending.current || phaseRef.current !== 'home') return;
+    // Preserve the explicitly selected demo or simulated position instead of
+    // silently switching the route to the device's real location.
+    if (simulatedArrival || demoLocation) {
+      const point = simulatedArrival ?? start ?? SIDDAPURA_DEMO_LOCATION;
+      setLocationFocus({...point});
+      return;
+    }
+    locationRequestPending.current = true;
+    setLocationPending(true);
+    try {
+      const coordinates = await getLocation(!mapRoute);
+      if (phaseRef.current !== 'home') return;
+      setLocationError(false);
+      setLocationFocus({...coordinates});
+    } catch (cause) {
+      setLocationError(true);
+      setError(cause instanceof Error ? cause.message : 'Location unavailable.');
+      // A previously confirmed GPS fix is still useful if refreshing fails.
+      if (hasFreshLocation.current && start && phaseRef.current === 'home') setLocationFocus({...start});
+    } finally {
+      locationRequestPending.current = false;
+      setLocationPending(false);
+    }
+  };
+
   const useDemoLocation = async () => {
     if (busy || listening || sending.current) return;
     setSimulatedArrival(null);
@@ -1041,7 +1070,7 @@ function HomeContent() {
         </div>
         <div className="home-header-actions">
           {session ? <AccountChip user={session.user} disabled={busy || listening || phase !== 'home'} onSignOut={() => signOut().catch(() => setError(uiText(currentLanguage, 'Unable to sign out.')))}/> : <button type="button" className="home-console-toggle home-auth-signin" disabled={busy||listening||phase!=='home'} onClick={()=>setShowLogin(true)}>{uiText(currentLanguage, 'Sign in')}</button>}
-          <span className="home-location" title={locationLabel}><MapPin size={14} aria-hidden="true"/><span>{locationLabel}</span></span>
+          <button type="button" className="home-location" title={uiText(currentLanguage,'Recenter map')} aria-label={uiText(currentLanguage,'Recenter map') + ': ' + locationLabel} disabled={busy || listening || locationPending || phase !== 'home'} onClick={()=>void focusMyLocation()}><MapPin size={14} aria-hidden="true"/><span>{locationLabel}</span></button>
           <button type="button" className="home-guide-toggle home-console-toggle" aria-label={uiText(currentLanguage, 'Replay onboarding guide')} title={uiText(currentLanguage, 'Quick guide')} onClick={() => setTourReplay(value => value + 1)}><CircleHelp size={17} aria-hidden="true"/><span>{uiText(currentLanguage, 'Guide')}</span></button>
           {simulationEnabled && <button type="button" data-tour="developer" className="home-console-toggle" aria-label={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} aria-expanded={consoleOpen} title={uiText(currentLanguage, consoleOpen ? 'Close developer console' : 'Open developer console')} onClick={() => setConsoleOpen(open => !open)}>
             <Terminal size={17} strokeWidth={1.9} aria-hidden="true"/><span>{uiText(currentLanguage, 'Dev tools')}</span>
@@ -1157,7 +1186,7 @@ function HomeContent() {
         />}
   </main>
   <div className="shared-map-host" inert={languageEditing || Boolean(panePreview)} style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
-    <MapView start={mapRoute?.snappedStart ?? (phase === 'home' ? simulatedArrival ?? start : start)} destination={mapRoute?.snappedDestination ?? mapDestination}
+    <MapView locationFocus={locationFocus} start={mapRoute?.snappedStart ?? (phase === 'home' ? simulatedArrival ?? start : start)} destination={mapRoute?.snappedDestination ?? mapDestination}
       geometry={mapRoute?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={mapRoute?.cumulativeDistances} landmarks={mapRoute?.landmarks} landmarkDiagnostics={mapRoute?.landmarkDiagnostics}
       revealRouteId={phase === 'home' && mapRoute?.routeId === animatedRouteId ? animatedRouteId ?? undefined : undefined}
       avatar={navigationMode === 'simulation' ? simulationAvatar(navState.currentSpeed ?? (travelMode === 'walking' ? 1.389 : travelMode === 'cycling' ? 4.167 : 8.333)) : navigationMode === 'gps' ? liveAvatar : 'car'}
