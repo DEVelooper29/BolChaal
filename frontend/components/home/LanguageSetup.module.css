@@ -78,3 +78,14 @@
 @media(max-width:520px){.feedbackPanel{gap:11px;padding:20px 20px 16px}.landmarkField{gap:8px;padding:9px 10px}}
 @media(max-width:350px){.feedbackChoices{gap:7px}.feedbackYes,.feedbackNo{gap:5px;padding:9px 6px;font-size:12px}}
 
+
+/* Compact per-landmark correction actions; never rely on the central microphone. */
+.landmarkActions{display:flex;align-items:center;gap:3px;flex:none}
+.landmarkActions button{display:grid;place-items:center;width:32px;height:32px;border:1px solid transparent;border-radius:10px;flex:none;transition:background .18s,color .18s}
+.landmarkMic{background:#e6efe2;color:#206342}
+.landmarkMic:hover:not(:disabled){background:#cfdfcd}
+.landmarkMic[data-active=true]{background:#206342;color:white}
+.landmarkClear{background:transparent;color:#6c8073}
+.landmarkClear:hover:not(:disabled){background:#f4e5df;color:#a6413c}
+.landmarkActions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:350px){.landmarkActions{gap:1px}.landmarkActions button{width:28px;height:30px}}
