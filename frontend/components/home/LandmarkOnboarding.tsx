@@ -250,8 +250,8 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   if (!open) return null;
 
   return (
-    <div className={styles.overlay + ' ' + styles.landmarkOverlay'} role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
-      <section className={styles.panel + ' ' + styles.landmarkPanel'}>
+    <div className={styles.overlay + ' ' + styles.landmarkOverlay} role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
+      <section className={styles.panel + ' ' + styles.landmarkPanel}>
         <BolChaalArtwork variant="landmarks"/>
         <div className={styles.brand}><span className={styles.brandIcon}><AudioLines size={26} aria-hidden="true"/></span><div><strong>BolChaal.</strong><small>{text('Speak your way there')}</small></div></div>
         <div className={styles.heading}>
