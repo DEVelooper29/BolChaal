@@ -37,7 +37,9 @@ CONTEXT_CHARS = 12000
 
 async def embed(http, settings, text):
     url = settings.embedding_base_url.rstrip("/")
-    tags = await http.get(url + "/api/tags", timeout=settings.embedding_timeout_seconds)
+    api_key = settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else ""
+    headers = {"X-API-Key": api_key} if api_key else None
+    tags = await http.get(url + "/api/tags", headers=headers, timeout=settings.embedding_timeout_seconds)
     tags.raise_for_status()
     digest = next((item.get("digest") for item in tags.json()["models"]
                    if settings.embedding_model in (item.get("name"), item.get("model"))), None)
@@ -45,7 +47,7 @@ async def embed(http, settings, text):
         raise ValueError("Embedding model digest missing or mismatched")
     response = await http.post(url + "/api/embed", json={
         "model": settings.embedding_model, "input": [text], "truncate": False,
-    }, timeout=settings.embedding_timeout_seconds)
+    }, headers=headers, timeout=settings.embedding_timeout_seconds)
     response.raise_for_status()
     vectors = response.json()["embeddings"]
     if len(vectors) != 1 or len(vectors[0]) != DIMENSIONS:

@@ -99,12 +99,16 @@ async def test_worker_keeps_claimed_rows_readable_and_replays_prepared_batch(
 ):
     owner, other, trip = (str(uuid4()) for _ in range(3))
     settings = worker.WorkerSettings(
-        supabase_url="http://supabase.test", **credentials,
+        supabase_url="http://supabase.test", embedding_api_key="test-tunnel-key", **credentials,
     )
     sent = []
     generated = []
 
     def respond(request):
+        if request.url.path in {"/api/tags", "/api/embed"}:
+            assert request.headers["X-API-Key"] == "test-tunnel-key"
+        else:
+            assert "X-API-Key" not in request.headers
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": settings.embedding_model, "digest": "id"}]})
         if request.url.path == "/api/embed":
