@@ -185,8 +185,6 @@ async def calculate_route(
                 timeout=20.0,
             )
     except httpx.HTTPError as exc:
-        from urllib.parse import urlparse
-
         print(
             f"[routing] OSRM request failed: "
             f"host={urlparse(url).hostname} "
