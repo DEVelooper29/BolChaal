@@ -41,10 +41,10 @@ export default function LanguageMenu({ uiLanguage, detectedLanguage, inputLangua
     const place = () => {
       const bounds = trigger.current?.getBoundingClientRect();
       if (!bounds) return;
-      const width = Math.min(238, window.innerWidth-24);
+      const width = Math.min(154, window.innerWidth-24);
       const below = window.innerHeight-bounds.bottom-12;
       const above = bounds.top-12;
-      const opensAbove = below < 245 && above > below;
+      const opensAbove = below < 148 && above > below;
       setPosition({left:Math.max(12,Math.min(bounds.right-width,window.innerWidth-width-12)),
         top:opensAbove?bounds.top-7:bounds.bottom+7,width,maxHeight:Math.max(64,(opensAbove?above:below)-7),above:opensAbove});
     };
@@ -102,12 +102,11 @@ export default function LanguageMenu({ uiLanguage, detectedLanguage, inputLangua
           else if(event.key==='Tab'){close(true);}
           if(next!==-1){event.preventDefault();items.current[next]?.focus();}
         }}>
-        <div className={styles.popupTitle}>{text('Speech input language')}</div>
         <div role="menu" id={menuId} aria-label={text('Speech input language')}>
           {choices.map((item,index)=><button key={item.value} ref={element=>{items.current[index]=element;}} type="button" role="menuitemradio" aria-checked={inputLanguage===item.value} tabIndex={-1} className={styles.option} onClick={()=>pick(item.value)}>
-            <span className={styles.symbol} aria-hidden="true">{item.value==='auto'?<Sparkles size={16}/>:item.symbol}</span>
-            <span className={styles.optionText}><span lang={item.code}>{text(item.label)}</span>{item.value==='auto'&&<small>{text('Detect spoken language')}</small>}</span>
-            {inputLanguage===item.value&&<Check className={styles.check} size={16} aria-hidden="true"/>}
+            <span className={styles.symbol} aria-hidden="true">{item.value==='auto'?<Sparkles size={12}/>:item.symbol}</span>
+            <span className={styles.optionText}><span lang={item.code}>{text(item.label)}</span></span>
+            {inputLanguage===item.value&&<Check className={styles.check} size={13} aria-hidden="true"/>}
           </button>)}
         </div>
       </div>,document.body)}
