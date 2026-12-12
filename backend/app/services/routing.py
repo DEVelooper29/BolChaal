@@ -184,6 +184,11 @@ async def calculate_route(
                 timeout=20.0,
             )
     except httpx.HTTPError as exc:
+        print(
+            f"[routing] OSRM request failed: "
+            f"{type(exc).__name__}: {exc!r}",
+            flush=True,
+        )
         raise ApiError(502, "Routing service is unavailable.") from exc
     if not response.is_success:
         raise ApiError(502, "Routing service is unavailable.")
