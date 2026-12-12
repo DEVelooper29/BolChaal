@@ -187,6 +187,10 @@ function HomeContent() {
   const [mapReady, setMapReady] = useState(false);
   const arrivalAnnounced = useRef(false);
   const [arrivalConfirmed, setArrivalConfirmed] = useState(false);
+  const [rerouteStatus, setRerouteStatus] = useState<'off_route' | 'reroute_failed' | null>(null);
+  const rerouteStatusRef = useRef<typeof rerouteStatus>(null);
+  const journeyReachedIds = useRef<string[]>([]);
+  const activeRouteRef = useRef(route); activeRouteRef.current = route;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [pendingVoiceStart, setPendingVoiceStart] = useState(false);
@@ -452,16 +456,19 @@ function HomeContent() {
     setError('');
     const message = arrivalMessage(replyLanguage);
     setStatus(message.text);
-    const reachedLandmarks = (route?.landmarks || [])
+    // The agent keeps verified checkpoints across all route versions. Local
+    // simulation can finish before the final background response arrives.
+    const locallyReached = navigationMode === 'simulation' ? (route?.landmarks || [])
       .filter(item => item.distanceAlongRoute <= routeProgressMeters.current + 25)
-      .map(item => item.id);
+      .map(item => item.id) : [];
+    const reachedLandmarks = [...new Set([...journeyReachedIds.current, ...locallyReached])].slice(0, 30);
     if (session && reachedLandmarks.length) {
       setLandmarkFeedback({ feedbackId: crypto.randomUUID(), landmarkIds: reachedLandmarks });
       setLandmarkFeedbackError('');
     }
     stopSpeaking();
     speak(message.text, message.language, undefined, 'critical');
-  }, [currentLanguage, speak, stopSpeaking, route, session?.user.id]);
+  }, [currentLanguage, speak, stopSpeaking, route, navigationMode, session?.user.id]);
 
   const submit = useCallback(async (event: AgentEvent, coordinates?: Coordinates, existing?: AgentTurn, traceId?: string, silentCompletion = false) => {
     if (!servicesReady) {
@@ -515,6 +522,25 @@ function HomeContent() {
         setError(message); setStatus(message); return result;
       }
       lastAgentFailure.current = '';
+      if (result.journeyReachedLandmarkIds) journeyReachedIds.current = result.journeyReachedLandmarkIds;
+      if (backgroundUpdate) {
+        const replacement = result.status === 'navigation_active' && result.route &&
+          result.route.routeId !== activeRouteRef.current?.routeId ? result.route : null;
+        if (replacement) {
+          stopSpeaking();
+          routeProgressMeters.current = 0;
+          activeRouteRef.current = replacement;
+          if (navigationMode === 'simulation') pendingNavigationLocation.current = null;
+          setRoute(replacement);
+        }
+        const nextStatus = result.navigationEvent === 'off_route' || result.navigationEvent === 'reroute_failed'
+          ? result.navigationEvent : null;
+        if (nextStatus && !rerouteStatusRef.current) stopSpeaking();
+        if (result.navigationEvent !== 'location_unreliable' || replacement) {
+          rerouteStatusRef.current = nextStatus;
+          setRerouteStatus(nextStatus);
+        }
+      }
       setRetryTurn(null); setChoices(result.choices); setChoiceSetId(result.choiceSetId);
       setNeedsLocation(result.needsLocation); setRetryAvailable(result.retryAvailable);
       if (!backgroundUpdate && (result.needsLocation || result.choices.length)) {
@@ -536,7 +562,7 @@ function HomeContent() {
         if (event.event !== 'restore') {
           const speechPriority: SpeechPriority =
             result.navigationEvent === 'maneuver_approaching' ? 'turn' :
-            result.navigationEvent === 'arrived' || result.navigationEvent === 'off_route' ? 'critical' :
+            result.navigationEvent === 'arrived' || result.navigationEvent === 'off_route' || result.navigationEvent === 'rerouted' || result.navigationEvent === 'reroute_failed' ? 'critical' :
             result.navigationEvent === 'checkpoint_next' || result.navigationEvent === 'checkpoint_approaching' ? 'landmark' :
             event.event === 'navigation_start' ? 'navigation' : 'conversation';
           speak(result.reply, currentLanguage, result.speechSegments, speechPriority, result.landmarkDeadline);
@@ -570,7 +596,7 @@ function HomeContent() {
         setMapSearchPending(null);
       }
     }
-  }, [currentLanguage, speak, announceArrival, phase, servicesReady, startupMessage, agentSessionKey]);
+  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey]);
 
   useEffect(() => {
     let active = true;
@@ -845,6 +871,8 @@ function HomeContent() {
           }
           const next = pendingNavigationLocation.current;
           pendingNavigationLocation.current = null;
+          if (phaseRef.current !== 'navigating' && phaseRef.current !== 'entering') break;
+          if (Date.now() - next.timestamp > 15000) continue;
           const updateIntervalMs = navigationMode === 'simulation'
             ? 1000
             : Number(process.env.NEXT_PUBLIC_NAVIGATION_UPDATE_INTERVAL_MS || 10000);
@@ -864,6 +892,9 @@ function HomeContent() {
 
   const onNavigationEvent = useCallback((event: NavigationEvent) => {
     if (event.type === 'NAVIGATION_STARTED') {
+      journeyReachedIds.current = [];
+      rerouteStatusRef.current = null;
+      setRerouteStatus(null);
       arrivalAnnounced.current = false;
       setArrivalConfirmed(false);
     }
@@ -893,6 +924,8 @@ function HomeContent() {
   }, [arrivalConfirmed, phase, controls.arrive]);
   useEffect(() => {
     if (phase === 'home' || navState.status === 'route_ready') {
+      rerouteStatusRef.current = null;
+      setRerouteStatus(null);
       arrivalAnnounced.current = false;
       setArrivalConfirmed(false);
     }
@@ -1114,7 +1147,7 @@ function HomeContent() {
       onMapClick={point => { if (phase === 'home') mapPickerRef.current?.(point); }} onReadyChange={setMapReady} getNavigationHeight={getNavigationHeight} getOverviewLeftInset={getOverviewLeftInset}/>
   </div>
   {navigationMode && route && <main className="navigation-page shared-navigation-page" inert={phase !== 'navigating'}>
-    <NavigationView mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.displayName ?? destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} changingTravelMode={changingTravelMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
+    <NavigationView rerouteStatus={rerouteStatus} mode={navigationMode} destinationName={destination?.id === 'simulation-destination' ? undefined : destination?.displayName ?? destination?.name} liveAvatar={liveAvatar} onLiveAvatarChange={chooseLiveAvatar} changingTravelMode={changingTravelMode} state={navState} controls={controls} mapSlotRef={navigationMapSlot} developerDockRef={setNavigationDeveloperDock} onClose={endNavigation}
       voice={{ listening, busy, speaking: spoken, error, onToggle: listening ? stopRecording : () => { void beginRecording(); }, onStopSpeaking: stopSpeaking }}
       conversation={{
         value: transcript, busy: busy || listening,

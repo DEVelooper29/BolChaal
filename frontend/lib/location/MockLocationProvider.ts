@@ -17,7 +17,14 @@ export class MockLocationProvider extends BaseLocationProvider {
   stop() { this.stopTimer(); if (this.status !== 'arrived') this.status = 'stopped'; }
   reset() { this.stopTimer(); this.distance = 0; this.deviationMeters = 0; this.status = 'stopped'; this.emitCurrent(); }
   seek(progress: number) { this.distance = Math.max(0, Math.min(1, progress)) * this.route.geometryLengthMeters; if (this.distance < this.route.geometryLengthMeters && this.status === 'arrived') this.status = 'stopped'; this.lastTime = this.now(); this.emitCurrent(); }
-  replaceRoute(route: RouteResult) { this.stopTimer(); this.route = route; this.distance = 0; this.deviationMeters = 0; this.status = 'stopped'; this.emitCurrent(); }
+  replaceRoute(route: RouteResult, preservePlayback = false) {
+    const previousStatus = this.status;
+    if (route.travelMode !== this.route.travelMode) this.speedMps = route.travelMode === 'walking' ? 5 / 3.6 : route.travelMode === 'cycling' ? 15 / 3.6 : 30 / 3.6;
+    this.stopTimer(); this.route = route; this.distance = 0; this.deviationMeters = 0;
+    this.status = preservePlayback && previousStatus === 'paused' ? 'paused' : 'stopped';
+    if (preservePlayback && previousStatus === 'running') this.start();
+    else this.emitCurrent();
+  }
   setSpeed(speedMps: number) { this.advanceToNow(); this.speedMps = Math.max(0, speedMps); this.emitCurrent(); }
   setTimeMultiplier(multiplier: number) { this.advanceToNow(); this.timeMultiplier = Math.max(0, multiplier); this.emitCurrent(); }
   setNoise(noiseMeters: number) { this.noiseMeters = Math.max(0, noiseMeters); this.emitCurrent(); }
@@ -25,7 +32,7 @@ export class MockLocationProvider extends BaseLocationProvider {
   returnToRoute() { this.deviationMeters = 0; this.emitCurrent(); }
   private stopTimer() { if (this.timer !== null) clearInterval(this.timer); this.timer = null; }
   private advanceToNow() { if (this.status !== 'running') return; const current = this.now(); const elapsedSeconds = Math.max(0, current - this.lastTime) / 1000; this.lastTime = current; this.distance = Math.min(this.route.geometryLengthMeters, this.distance + elapsedSeconds * this.speedMps * this.timeMultiplier); }
-  private tick() { this.advanceToNow(); if (this.distance >= this.route.geometryLengthMeters) { this.status = 'arrived'; this.stopTimer(); } this.emitCurrent(); }
+  private tick() { this.advanceToNow(); if (this.distance >= this.route.geometryLengthMeters && !this.deviationMeters) { this.status = 'arrived'; this.stopTimer(); } this.emitCurrent(); }
   private random() { this.randomState = (1664525 * this.randomState + 1013904223) >>> 0; return this.randomState / 0x100000000; }
   private emitCurrent() {
     if (!this.route.geometry.length) return;

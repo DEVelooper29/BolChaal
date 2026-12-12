@@ -12,21 +12,36 @@ export function useNavigation(options: { route: RouteResult | null; mode?: Locat
   const [state, dispatch] = useReducer(navigationReducer, undefined, createInitialNavigationState);
   const providerRef = useRef<LocationProvider | null>(null);
   const startedRef = useRef(false);
+  const routeRef = useRef(options.route); routeRef.current = options.route;
+  const installedRoute = useRef<RouteResult | null>(null);
+  const hasRoute = Boolean(options.route);
   const eventRef = useRef(options.onEvent); eventRef.current = options.onEvent;
   const mode = options.mode ?? 'simulation';
   const emitEvent = useCallback((type: NavigationEvent['type'], location?: NavigationEvent['location']) => eventRef.current?.({ type, timestamp: Date.now(), location }), []);
 
-  useEffect(() => { dispatch({ type: 'SET_ROUTE', route: options.route }); }, [options.route]);
+  useEffect(() => {
+    const previous = installedRoute.current;
+    installedRoute.current = options.route;
+    if (previous && options.route && previous.routeId === options.route.routeId && startedRef.current) return;
+    if (previous && options.route && previous.routeId !== options.route.routeId && startedRef.current) {
+      dispatch({ type: 'REPLACE_ROUTE', route: options.route });
+      if (providerRef.current instanceof MockLocationProvider) providerRef.current.replaceRoute(options.route, true);
+    } else if (previous !== options.route) {
+      dispatch({ type: 'SET_ROUTE', route: options.route });
+      if (options.route && providerRef.current instanceof MockLocationProvider) providerRef.current.replaceRoute(options.route);
+    }
+  }, [options.route]);
   useEffect(() => { dispatch({ type: 'SET_MODE', mode }); }, [mode]);
   useEffect(() => {
     providerRef.current?.stop(); providerRef.current = null; startedRef.current = false;
-    if (!options.route) return;
-    const provider = mode === 'simulation' ? new MockLocationProvider(options.route, { speedMps: options.route.travelMode === 'walking' ? 5 / 3.6 : options.route.travelMode === 'cycling' ? 15 / 3.6 : 30 / 3.6 }) : new GPSLocationProvider();
+    const route = routeRef.current;
+    if (!route) return;
+    const provider = mode === 'simulation' ? new MockLocationProvider(route, { speedMps: route.travelMode === 'walking' ? 5 / 3.6 : route.travelMode === 'cycling' ? 15 / 3.6 : 30 / 3.6 }) : new GPSLocationProvider();
     providerRef.current = provider;
     const unsubscribe = provider.subscribe(location => { dispatch({ type: 'LOCATION', location }); emitEvent('LOCATION_UPDATED', location); const mock = provider instanceof MockLocationProvider ? provider.getState() : null; if (mock?.status === 'arrived') { startedRef.current = false; dispatch({ type: 'ARRIVE' }); emitEvent('DESTINATION_REACHED', location); } });
     const unsubscribeErrors = provider.subscribeToErrors(error => dispatch({ type: 'ERROR', message: error.message }));
     return () => { unsubscribe(); unsubscribeErrors(); provider.stop(); if (providerRef.current === provider) { providerRef.current = null; startedRef.current = false; } };
-  }, [emitEvent, mode, options.route]);
+  }, [emitEvent, mode, hasRoute]);
 
   const mock = () => providerRef.current instanceof MockLocationProvider ? providerRef.current : null;
   const start = useCallback(() => { const provider = providerRef.current; if (!provider || startedRef.current) return; startedRef.current = true; dispatch({ type: 'START' }); emitEvent('NAVIGATION_STARTED'); provider.start(); }, [emitEvent]);

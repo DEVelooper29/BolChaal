@@ -206,3 +206,26 @@ def test_navigation_progress_arrives_only_near_the_route_destination():
 
         inaccurate = progress(client, 77.602, accuracy=100)
         assert inaccurate["arrived"] is False
+
+
+def test_off_route_and_inaccurate_fixes_do_not_advance_landmarks():
+    with TestClient(create_app()) as client:
+        body = ROUTE | {"current": {"latitude": 12.901, "longitude": 77.6016},
+                        "previousDistance": 20, "travelMode": "car", "accuracy": 5}
+        off = client.post("/api/navigation/progress", json=body).json()
+        assert off["offRoute"] and off["distanceAlongRoute"] == 20
+        assert off["passedIds"] == [] and off["newlyPassed"] == []
+        assert off["offRouteThresholdMeters"] == 35
+        uncertain = client.post("/api/navigation/progress", json=body | {"accuracy": 60}).json()
+        assert not uncertain["offRoute"] and not uncertain["shouldSpeak"]
+        assert uncertain["distanceAlongRoute"] == 20 and not uncertain["arrived"]
+
+
+def test_deviation_threshold_depends_on_mode_and_accuracy():
+    with TestClient(create_app()) as client:
+        body = ROUTE | {"current": {"latitude": 12.90025, "longitude": 77.6005}, "accuracy": 5}
+        walk = client.post("/api/navigation/progress", json=body | {"travelMode": "walking"}).json()
+        car = client.post("/api/navigation/progress", json=body | {"travelMode": "car"}).json()
+        uncertain = client.post("/api/navigation/progress", json=body | {"travelMode": "walking", "accuracy": 30}).json()
+        assert walk["offRoute"] and not car["offRoute"] and not uncertain["offRoute"]
+        assert uncertain["offRouteThresholdMeters"] == 45

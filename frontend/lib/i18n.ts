@@ -240,6 +240,8 @@ const hindi: Record<string, string> = {
   'Resume': 'जारी रखें',
   'Start': 'शुरू करें',
   'Calculating new route…': 'नया रास्ता तय किया जा रहा है…',
+  'New route unavailable. Retrying…': 'नया रास्ता उपलब्ध नहीं है। फिर कोशिश कर रहे हैं…',
+  'Deviate 80 m': '८० मीटर रास्ते से हटें',
   'Remaining journey': 'बाकी यात्रा',
   'Returning home…': 'होम स्क्रीन पर लौट रहे हैं…',
   'Remaining ETA': 'पहुँचने में बाकी समय',

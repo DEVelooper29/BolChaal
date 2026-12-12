@@ -21,6 +21,7 @@ export function trackRouteLocation(route: RouteResult, location: LocationUpdate)
 
 type NavigationAction =
   | { type: 'SET_ROUTE'; route: RouteResult | null }
+  | { type: 'REPLACE_ROUTE'; route: RouteResult }
   | { type: 'SET_MODE'; mode: NavigationState['providerMode'] }
   | { type: 'SET_MULTIPLIER'; multiplier: number }
   | { type: 'LOCATION'; location: LocationUpdate }
@@ -30,9 +31,22 @@ type NavigationAction =
 export function navigationReducer(state: NavigationState, action: NavigationAction): NavigationState {
   switch (action.type) {
     case 'SET_ROUTE': return action.route ? { ...createInitialNavigationState(), providerMode: state.providerMode, simulationMultiplier: state.simulationMultiplier, activeRoute: action.route, status: 'route_ready', remainingDistance: action.route.geometryLengthMeters, estimatedRemainingDuration: action.route.durationSeconds, nextManeuver: action.route.steps[0] ?? null, nextLandmark: action.route.landmarks[0] ?? null } : createInitialNavigationState();
+    case 'REPLACE_ROUTE': {
+      const next = navigationReducer(state, { type: 'SET_ROUTE', route: action.route });
+      const active = state.status === 'navigating' || state.status === 'paused';
+      if (!active) return next;
+      return { ...next, status: state.status, currentLocation: state.currentLocation,
+        currentHeading: state.currentHeading, currentSpeed: state.currentSpeed, locationAccuracy: state.locationAccuracy };
+    }
     case 'SET_MODE': return { ...state, providerMode: action.mode };
     case 'SET_MULTIPLIER': return { ...state, simulationMultiplier: action.multiplier };
-    case 'LOCATION': return state.activeRoute && state.status !== 'arrived' ? { ...state, currentLocation: action.location, currentHeading: action.location.heading, currentSpeed: action.location.speed, locationAccuracy: action.location.accuracy, ...trackRouteLocation(state.activeRoute, action.location) } : state;
+    case 'LOCATION': {
+      if (!state.activeRoute || state.status === 'arrived') return state;
+      const tracked = trackRouteLocation(state.activeRoute, action.location);
+      const base = state.activeRoute.travelMode === 'walking' ? 20 : state.activeRoute.travelMode === 'cycling' ? 25 : 35;
+      const frozen = action.location.accuracy > 40 || tracked.distanceFromRoute > Math.max(base, 1.5 * action.location.accuracy);
+      return { ...state, ...(frozen ? { distanceFromRoute: tracked.distanceFromRoute } : tracked), currentLocation: action.location, currentHeading: action.location.heading, currentSpeed: action.location.speed, locationAccuracy: action.location.accuracy };
+    }
     case 'START': return { ...state, status: 'navigating', error: null };
     case 'PAUSE': return { ...state, status: 'paused' };
     case 'RESUME': return { ...state, status: 'navigating' };

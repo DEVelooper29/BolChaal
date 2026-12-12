@@ -92,7 +92,7 @@ class NavigationTools:
         return await self.request(NavigationProgress, "POST", "/api/navigation/progress", json={
             "geometry": route["geometry"], "distanceMeters": route["distanceMeters"],
             "destination": destination, "current": current, "accuracy": accuracy, "speed": speed,
-            "updateIntervalSeconds": update_interval_seconds,
+            "updateIntervalSeconds": update_interval_seconds, "travelMode": route.get("travelMode"),
             "previousDistance": previous_distance, "passedIds": passed_ids or [],
             "announcedIds": announced_ids or [], "steps": route.get("steps", []),
             "landmarks": route.get("landmarks", []),

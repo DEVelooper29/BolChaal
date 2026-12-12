@@ -103,7 +103,9 @@ export type AgentResponse = {
   reply: string;
   speechSegments?: string[];
   landmarkDeadline?: number | null;
-  navigationEvent?: 'maneuver_approaching' | 'checkpoint_next' | 'checkpoint_approaching' | 'arrived' | 'off_route' | null;
+  navigationEvent?: 'maneuver_approaching' | 'checkpoint_next' | 'checkpoint_approaching' | 'arrived' | 'off_route' | 'rerouted' | 'reroute_failed' | 'location_unreliable' | null;
+  journeyReachedLandmarkIds?: string[];
+  journeyDistanceMeters?: number;
   language: string;
   choices: (Destination & { nearby?: { id: string; name: string; displayName?: string }[] })[];
   choiceSetId: string | null;

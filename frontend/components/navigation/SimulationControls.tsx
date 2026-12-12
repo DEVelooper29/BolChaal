@@ -30,7 +30,7 @@ export default function SimulationControls({ state, controls }: { state: Navigat
     <div className="dev-multiplier">{[1,2,5,10,20].map(value => <button key={value} type="button" aria-pressed={state.simulationMultiplier === value} onClick={() => controls.setMultiplier(value)}>{value}×</button>)}</div>
     <label className="dev-range-label"><span>{text('Route progress')}</span><b>{Math.round(state.routeProgress * 100)}%</b><input type="range" aria-label={text("Route progress")} min="0" max="1" step=".001" value={state.routeProgress} onChange={e => controls.seek(Number(e.target.value))}/></label>
     <label className="dev-select-label">{text('GPS noise')}<select defaultValue="0" onChange={e => controls.setNoise(Number(e.target.value))}>{[0,5,15,30].map(v => <option key={v} value={v}>{v ? `≈ ${v} m` : text('Disabled')}</option>)}</select></label>
-    <div className="dev-deviation"><button type="button" onClick={() => controls.startDeviation(30)}>{text('Deviate 30 m')}</button><button type="button" onClick={controls.returnToRoute}>{text('Return to route')}</button></div>
+    <div className="dev-deviation"><button type="button" onClick={() => controls.startDeviation(30)}>{text('Deviate 30 m')}</button><button type="button" onClick={() => controls.startDeviation(80)}>{text('Deviate 80 m')}</button><button type="button" onClick={controls.returnToRoute}>{text('Return to route')}</button></div>
     <div className="dev-metric-grid"><div><span>{text('Current speed')}</span><strong>{state.currentSpeed === null ? '—' : Math.round(state.currentSpeed * 3.6)} <small>km/h</small></strong></div><div><span>{text('Remaining ETA')}</span><strong>{Math.ceil(state.estimatedRemainingDuration / 60)} <small>min</small></strong></div></div>
   </section>;
 }

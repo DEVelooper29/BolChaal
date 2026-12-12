@@ -18,6 +18,17 @@ describe('navigation state', () => {
     state = navigationReducer(state, { type: 'STOP' }); expect(state.status).toBe('stopped');
   });
 
+  it('does not advance the abandoned route from an off-route GPS fix', () => {
+    let state = navigationReducer(createInitialNavigationState(), { type: 'SET_ROUTE', route });
+    state = navigationReducer(state, { type: 'START' });
+    state = navigationReducer(state, { type: 'LOCATION', location: { latitude: 12.935, longitude: 77.712, heading: 0, speed: 5, accuracy: 5, timestamp: 1 } });
+    expect(state.distanceTravelled).toBe(0);
+    expect(state.distanceFromRoute).toBeGreaterThan(100);
+    state = navigationReducer(state, { type: 'REPLACE_ROUTE', route: { ...route, routeId: 'new' } });
+    expect(state.status).toBe('navigating');
+    expect(state.activeRoute?.routeId).toBe('new');
+  });
+
   it('projects observed locations and derives internally consistent remaining values', () => {
     const midpoint = { latitude: 12.935, longitude: 77.71, heading: 0, speed: 5, accuracy: 10, timestamp: 1 };
     const tracked = trackRouteLocation(route, midpoint);
