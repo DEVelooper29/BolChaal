@@ -319,6 +319,10 @@ main button:not(.sim-button):not(.sim-small):hover { box-shadow: 0 4px 12px rgba
   font-size: 11px; font-weight: 600;
 }
 .home-location svg { color: #34745b; }
+button.home-location { cursor:pointer; border:1px solid transparent; transition:background .18s,border-color .18s; }
+button.home-location:hover:not(:disabled) { background:#e5efe4; border-color:#c9ddca; }
+button.home-location:focus-visible { outline:2px solid #34745b; outline-offset:2px; }
+button.home-location:disabled { opacity:.65; cursor:wait; }
 .home-console-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 36px; padding: 0 11px; border: 1px solid #e1e9e2; border-radius: 10px;
