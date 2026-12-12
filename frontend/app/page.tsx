@@ -500,6 +500,7 @@ function HomeContent() {
       sessionId,
       turnId: traceId || crypto.randomUUID(),
       language: currentLanguage,
+      // STT detects the input; the saved account preference controls replies.
       autoDetectLanguage: false,
       coordinates,
       ...(['text', 'choice', 'location', 'retry', 'travel_mode_change'].includes(event.event)
@@ -510,6 +511,11 @@ function HomeContent() {
     let preview: RoutePreview | null = null;
     const stream = !backgroundUpdate && phase === 'home' && ['text', 'choice', 'location', 'retry'].includes(event.event);
     try {
+      if (!backgroundUpdate && event.event !== 'restore' && event.event !== 'navigation_complete' && sessionStorage.getItem(completionKey)) {
+        const completed = await requestAgentTurn({event:'navigation_complete', sessionId, turnId:crypto.randomUUID(), language:currentLanguage, coordinates}, false, () => {});
+        if (completed.status !== 'journey_complete') throw new Error('Could not complete the previous journey.');
+        sessionStorage.removeItem(completionKey);
+      }
       const result = await requestAgentTurn(turn, stream, (stage, incoming) => {
         if (sequence !== requestSequence.current || phaseRef.current !== 'home') return;
         const next = { destination: incoming.destination, route: mergePreviewRoute(preview?.route, incoming.route) };
