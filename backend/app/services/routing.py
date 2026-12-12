@@ -168,6 +168,7 @@ async def calculate_route(
     osrm_base_url: str = "https://router.project-osrm.org",
     osrm_walking_base_url: str = DEFAULT_WALKING_OSRM_URL,
     osrm_cycling_base_url: str = DEFAULT_CYCLING_OSRM_URL,
+    osrm_timeout_seconds: float = 60.0,
 ) -> RouteResult:
     start = route_request.start
     destination = route_request.destination
@@ -182,7 +183,7 @@ async def calculate_route(
             response = await _get_osrm(http,
                 url,
                 params={"overview": "full", "geometries": "geojson", "steps": "true"},
-                timeout=20.0,
+                timeout=osrm_timeout_seconds,
             )
     except httpx.HTTPError as exc:
         print(
