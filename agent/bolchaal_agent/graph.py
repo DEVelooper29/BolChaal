@@ -352,7 +352,7 @@ def build_graph(tools, model, saver):
         )
         destination_match = destination_request or roman_hindi_destination
         # Historical destinations need recall, not a literal catalog search.
-        historical_reference = bool(re.search(r"\b(?:visited|went|last week|last time|previous trip|yesterday|my usual|my favou?rite)\b|पिछली|पिछले|कल गया|ಹಿಂದಿನ", text, re.IGNORECASE))
+        historical_reference = bool(re.search(r"\b(?:visited|went|arrived|last week|last time|last trip|previous trip|yesterday|my|our usual)\b|पिछली|पिछले|कल गया|ಹಿಂದಿನ", text, re.IGNORECASE))
         if not auto_detect_text and not historical_reference and (destination_match or normalized in {"museum", "meuseum", "temple", "hospital"}):
             query = destination_match[1].strip(" .!?") if destination_match else text
             if start is None:
@@ -635,9 +635,7 @@ def build_graph(tools, model, saver):
             return respond(await message(state, "I couldn't find that place. Try another name or area.",
                                    "वह जगह नहीं मिली। दूसरा नाम या इलाका बताइए।",
                                    "ಆ ಸ್ಥಳ ಸಿಗಲಿಲ್ಲ. ಇನ್ನೊಂದು ಹೆಸರು ಅಥವಾ ಪ್ರದೇಶ ತಿಳಿಸಿ."), retry="")
-        if not state.get("continuation") and all(
-            place.matchType == "category" for place in places
-        ):
+        if len(places) == 1 and not state.get("continuation") and places[0].matchType == "category":
             category = state["query"]
             return respond(await message(
                 state,
@@ -766,9 +764,9 @@ def build_graph(tools, model, saver):
     async def narrate(state):
         reply = await message(
             state,
-            "Okay. I've drawn the route and selected the landmarks we'll encounter along the way. We can start navigation whenever you're ready.",
-            "ठीक है। मैंने रास्ता बना दिया है और रास्ते में आने वाले पहचान-स्थल चुन लिए हैं। जब आप तैयार हों, हम नेविगेशन शुरू कर सकते हैं।",
-            "ಸರಿ. ನಾನು ಮಾರ್ಗವನ್ನು ಸಿದ್ಧಪಡಿಸಿ, ದಾರಿಯಲ್ಲಿ ಸಿಗುವ ಗುರುತು ಸ್ಥಳಗಳನ್ನು ಆಯ್ಕೆ ಮಾಡಿದ್ದೇನೆ. ನೀವು ಸಿದ್ಧರಾದಾಗ ನ್ಯಾವಿಗೇಶನ್ ಆರಂಭಿಸಬಹುದು.",
+            "Your route is ready. We can start navigation whenever you're ready.",
+            "आपका रास्ता तैयार है। जब आप तैयार हों, हम नेविगेशन शुरू कर सकते हैं।",
+            "ನಿಮ್ಮ ಮಾರ್ಗ ಸಿದ್ಧವಾಗಿದೆ. ನೀವು ಸಿದ್ಧರಾದಾಗ ನ್ಯಾವಿಗೇಶನ್ ಆರಂಭಿಸಬಹುದು.",
         )
         return respond(reply, "route_ready", last_reply=reply,
                        navigation_active=False, navigation_distance=0,
@@ -1040,7 +1038,7 @@ def build_graph(tools, model, saver):
                 place = updates["destination"]
                 updates["confirmed_place"] = {key: place.get(key) for key in ("id", "name", "category")}
             trip_id = state.get("trip_id")
-            if name == "navigation_start" and not trip_id:
+            if name == "navigation_start" and updates.get("navigation_active") and not trip_id:
                 updates.update(trip_id=state["turn"]["turnId"], trip_passed={}, trip_evidence_changed=True)
             if trip_id and "passed_checkpoint_ids" in updates:
                 current = {**state, **updates}

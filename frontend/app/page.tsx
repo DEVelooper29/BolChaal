@@ -619,7 +619,7 @@ function HomeContent() {
         setMapSearchPending(null);
       }
     }
-  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey, completionKey]);
+  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey, completionKey, session, request]);
 
   useEffect(() => {
     let active = true;
@@ -1042,6 +1042,8 @@ function HomeContent() {
   const endNavigation = () => {
     if (navState.status === 'arrived' || arrivalAnnounced.current) { finishArrival(); return; }
     if (travelModeChanging.current || !exitNavigation()) return;
+    const fix = lastNavigationFix.current ?? navState.currentLocation;
+    completedJourney.current = {position: navigationMode === 'gps' && fix ? {latitude:fix.latitude,longitude:fix.longitude} : null, simulation:false};
     pendingNavigationLocation.current = null;
     controls.stop();
   };

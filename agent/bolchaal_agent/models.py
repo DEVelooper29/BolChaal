@@ -152,7 +152,7 @@ class Intent(BaseModel):
             raise ValueError("Unsupported response language.")
         return value
 
-    @field_validator("destination", "locality", "candidateId", "reply", mode="before")
+    @field_validator("destination", "locality", "candidateId", "reply", "memoryPlaceId", "memoryQuery", mode="before")
     @classmethod
     def normalize_empty_slot(cls, value):
         return "" if value is None else value
