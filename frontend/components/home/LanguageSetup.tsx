@@ -75,6 +75,7 @@ export default function LanguageSetup({ open, onSelect, catalogue, initialLangua
       rec.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       rec.onerror = () => { if (generation.current !== id) return; release(); setVoice('idle'); setError('Could not record audio. Please select a language below.'); };
       rec.onstop = async () => {
+        if (generation.current !== id) { media.getTracks().forEach(track => track.stop()); return; }
         if (timeout.current) clearTimeout(timeout.current);
         timeout.current = null;
         media.getTracks().forEach(track => track.stop());
