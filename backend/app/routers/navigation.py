@@ -95,6 +95,7 @@ async def route(
         osrm_base_url=settings.osrm_base_url,
         osrm_walking_base_url=getattr(settings, 'osrm_walking_base_url', DEFAULT_WALKING_OSRM_URL),
         osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL),
+        osrm_timeout_seconds=settings.osrm_timeout_seconds,
     )
     api_log(
         "route",
@@ -571,7 +572,8 @@ async def agent_route(request: Request, body: RouteRequest):
     result = await calculate_route(body, http=request.app.state.http,
                                    osrm_base_url=settings.osrm_base_url,
                                    osrm_walking_base_url=getattr(settings, 'osrm_walking_base_url', DEFAULT_WALKING_OSRM_URL),
-                                   osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL))
+                                   osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL),
+                                   osrm_timeout_seconds=settings.osrm_timeout_seconds)
     return result.model_dump(by_alias=True, exclude_none=True) | {
         "start": body.start.model_dump(), "destination": body.destination.model_dump(),
     }

@@ -39,12 +39,10 @@ async def embed(http, settings, text):
     url = settings.embedding_base_url.rstrip("/")
     api_key = settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else ""
     headers = {"X-API-Key": api_key} if api_key else None
-    tags = await http.get(url + "/api/tags", headers=headers, timeout=settings.embedding_timeout_seconds)
-    tags.raise_for_status()
-    digest = next((item.get("digest") for item in tags.json()["models"]
-                   if settings.embedding_model in (item.get("name"), item.get("model"))), None)
-    if not digest or (settings.embedding_model_digest and digest != settings.embedding_model_digest):
-        raise ValueError("Embedding model digest missing or mismatched")
+    # The configured remote provider exposes /api/embed but need not expose
+    # Ollama's /api/tags. Keep this identifier stable across memory writes and
+    # recall queries; set EMBEDDING_MODEL_DIGEST when the underlying model changes.
+    digest = settings.embedding_model_digest or settings.embedding_model
     response = await http.post(url + "/api/embed", json={
         "model": settings.embedding_model, "input": [text], "truncate": False,
     }, headers=headers, timeout=settings.embedding_timeout_seconds)
