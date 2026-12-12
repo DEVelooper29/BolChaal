@@ -16,7 +16,7 @@ class FakeTranscriptions:
         self.calls.append(kwargs)
         if isinstance(self.result, Exception):
             raise self.result
-        return SimpleNamespace(text=self.result)
+        return self.result if isinstance(self.result, SimpleNamespace) else SimpleNamespace(text=self.result)
 
 
 class FakeGroq:
@@ -165,3 +165,13 @@ def test_multilingual_tts_reports_unconfigured_without_bhashini_credentials(monk
     assert synthesis.json() == {
         "error": "Multilingual speech synthesis is not configured."
     }
+
+
+def test_auto_transcription_returns_provider_language_metadata(monkeypatch):
+    client, fake = make_client(monkeypatch, SimpleNamespace(text="हिन्दी", language="hindi"))
+    response = client.post("/api/transcribe", data={"language": "auto"},
+        files={"audio": ("voice.webm", b"audio", "audio/webm")})
+    assert response.status_code == 200
+    assert response.json() == {"text": "हिन्दी", "detectedLanguage": "hindi"}
+    assert "language" not in fake.transcriptions.calls[0]
+    assert fake.transcriptions.calls[0]["response_format"] == "verbose_json"

@@ -1,13 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode, type Ref, type PointerEvent } from 'react';
-import { Activity, GripHorizontal, Minus, SlidersHorizontal, Terminal, X } from 'lucide-react';
+import { Activity, GripHorizontal, Minus, SlidersHorizontal, Terminal, X, Languages, MapPin, MessageSquare, ArrowUpRight } from 'lucide-react';
 import type { Coordinates, RouteResult } from '@/types';
 import SimulationRouteBuilder from '@/components/navigation/SimulationRouteBuilder';
 import { useUiLanguage } from '@/providers/AuthProvider';
 import { uiText } from '@/lib/i18n';
 
+export type PanePreview = 'language' | 'landmarks' | 'feedback';
+
 type DeveloperConsoleProps = {
+  onPreviewPane?: (pane: PanePreview) => void;
+  previewDisabled?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mapToolsRef?: Ref<HTMLDivElement>;
@@ -16,11 +20,31 @@ type DeveloperConsoleProps = {
   registerMapPicker: (handler: ((point: Coordinates) => void) | null) => void;
 };
 
-export default function DeveloperConsole({ open, onOpenChange, onRoute, onRoutePendingChange, registerMapPicker, mapToolsRef }: DeveloperConsoleProps) {
+export default function DeveloperConsole({ open, onOpenChange, onRoute, onRoutePendingChange, registerMapPicker, mapToolsRef, onPreviewPane, previewDisabled }: DeveloperConsoleProps) {
   const uiLanguage = useUiLanguage();
   return <DeveloperConsoleDock open={open} onOpenChange={onOpenChange} mapToolsRef={mapToolsRef} subtitle={uiText(uiLanguage ?? 'English', 'Route preview')}>
+    {onPreviewPane && <PanePreviewControls onPreviewPane={onPreviewPane} disabled={previewDisabled}/>}
     <SimulationRouteBuilder onRoute={onRoute} onRoutePendingChange={onRoutePendingChange} registerMapPicker={registerMapPicker}/>
   </DeveloperConsoleDock>;
+}
+
+export function PanePreviewControls({ onPreviewPane, disabled }: { onPreviewPane: (pane: PanePreview) => void; disabled?: boolean }) {
+  const language = useUiLanguage() ?? 'English';
+  const text = (value: string) => uiText(language, value);
+  const options = [
+    { id: 'language', label: 'Language selection', Icon: Languages },
+    { id: 'landmarks', label: 'Initial landmark setup', Icon: MapPin },
+    { id: 'feedback', label: 'Journey feedback', Icon: MessageSquare },
+  ] as const;
+  return <section className="mb-4 rounded-xl border border-white/15 bg-white/5 p-3" aria-label={text('Preview panes')}>
+    <h3 className="text-xs font-semibold text-emerald-100">{text('Preview panes')}</h3>
+    <p className="mb-3 mt-1 text-[11px] leading-4 text-emerald-100/70">{text('Preview only — no preferences or feedback are saved.')}</p>
+    <div className="grid gap-1.5">
+      {options.map(({id,label,Icon})=><button type="button" key={id} disabled={disabled} onClick={()=>onPreviewPane(id)} className="flex w-full items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs font-medium text-emerald-50 hover:bg-white/10 disabled:opacity-40">
+        <Icon size={15} aria-hidden="true"/><span className="flex-1">{text(label)}</span><ArrowUpRight size={13} aria-hidden="true"/>
+      </button>)}
+    </div>
+  </section>;
 }
 
 const tabs = [

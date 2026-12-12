@@ -12,13 +12,14 @@ describe('first-login language setup', () => {
     const onSelect = vi.fn().mockResolvedValue(undefined);
     render(<LanguageSetup open onSelect={onSelect} />);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Choose your language · अपनी भाषा चुनें' });
-    expect(screen.getAllByRole('button')).toHaveLength(3);
+    const dialog = await screen.findByRole('dialog', { name: 'Choose your language' });
+    expect(screen.getAllByRole('button')).toHaveLength(4);
+    expect(screen.getByRole('button', {name:'Speak to choose your language'})).toBeTruthy();
     expect(screen.getByRole('button', { name: 'English' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'हिन्दी' })).toBeTruthy();
     expect(screen.queryByText(/ಕನ್ನಡ|Kannada/)).toBeNull();
 
-    const continueButton = screen.getByRole('button', { name: 'Continue · आगे बढ़ें' });
+    const continueButton = screen.getByRole('button', { name: 'Continue' });
     expect((continueButton as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
@@ -36,5 +37,24 @@ describe('first-login language setup', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onSelect).not.toHaveBeenCalled();
+  });
+  it('lets an existing user cancel or confirm a changed preference', async () => {
+    const onSelect = vi.fn().mockResolvedValue(undefined), onClose = vi.fn();
+    render(<LanguageSetup open initialLanguage="English" onSelect={onSelect} onClose={onClose}/>);
+    const dialog = await screen.findByRole('dialog');
+    expect(screen.getByRole('button',{name:'English'}).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(dialog,{key:'Escape'});
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+  it('can change the initial saved Hindi preference back to English', async () => {
+    const onSelect = vi.fn().mockResolvedValue(undefined);
+    render(<LanguageSetup open initialLanguage="Hindi" onSelect={onSelect} onClose={vi.fn()}/>);
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('button',{name:'हिन्दी'}).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button',{name:'English'}));
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+    await waitFor(()=>expect(onSelect).toHaveBeenCalledWith('English'));
   });
 });

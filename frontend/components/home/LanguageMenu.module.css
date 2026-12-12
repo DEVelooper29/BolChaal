@@ -1,0 +1,24 @@
+.root{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;max-width:100%}
+.change{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #d6e6d6;border-radius:999px;background:#eaf1e8;padding:6px 9px;color:#285c42;font-size:11px;font-weight:700;line-height:1.2}
+.change:hover:not(:disabled){background:#dcebd9;border-color:#b8d2b8}
+.preference,.detected{color:#527361;font-size:10px;line-height:1.4;text-align:right}
+.inputRow{display:flex;align-items:center;gap:5px;color:#64786a;font-size:10px;line-height:1.3}
+.trigger{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 7px;min-height:27px;border-radius:8px;border:1px solid #c9ddca;background:#f7faf5;color:#285c42;font-size:10px;font-weight:700;white-space:nowrap}
+.trigger:hover:not(:disabled),.trigger[aria-expanded=true]{background:#e4f0e1;border-color:#85ac8c}
+.trigger svg,.change svg{flex:none}
+.rotated{transform:rotate(180deg)}
+.trigger:disabled,.change:disabled{opacity:.5;cursor:not-allowed}
+.popup{position:fixed;z-index:160;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;padding:4px;border-radius:10px;border:1px solid #d2e2d0;background:rgba(250,252,247,.98);backdrop-filter:blur(12px);box-shadow:0 6px 18px #173a2920;color:#285c42;font-family:inherit}
+.option{display:flex;width:100%;min-height:30px;align-items:center;gap:6px;padding:4px 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:#284c38;text-align:left;cursor:pointer}
+.option+.option{margin-top:1px}
+.option:hover,.option:focus-visible{background:#edf4e9}
+.option[aria-checked=true]{background:#e0efde;border-color:#c0d9be;color:#206342}
+.symbol{display:grid;place-items:center;flex:none;width:18px;height:18px;color:#357354;font-size:12px;font-weight:650;line-height:1}
+.option[aria-checked=true] .symbol{color:#206342}
+.optionText{flex:1;min-width:0;font-size:12px;font-weight:550;line-height:1.25}
+.check{flex:none;color:#206342}
+.change:focus-visible,.trigger:focus-visible{outline:2px solid #659a73;outline-offset:2px}
+.option:focus-visible{outline:1px solid #659a73;outline-offset:-2px}
+@media(pointer:coarse){.option{min-height:40px}}
+@media(max-width:380px){.change{font-size:10px;padding:5px 7px}.inputRow{gap:3px}.trigger{gap:3px}.preference,.detected{font-size:9px}}
+@media(prefers-reduced-motion:no-preference){.trigger,.change,.option,.trigger svg{transition:background .15s,border-color .15s,transform .15s}}
