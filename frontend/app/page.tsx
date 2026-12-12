@@ -84,7 +84,7 @@ function HomeContent() {
   const currentLanguage: UiLanguage = uiLanguage ?? 'English';
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [languageEditing, setLanguageEditing] = useState(false);
-  const [speechInputLanguage, setSpeechInputLanguage] = useState<'auto'|'en'|'hi'>('auto');
+  const [speechInputLanguage, setSpeechInputLanguage] = useState<'auto'|'en'|'hi'|'kn'>('auto');
   const [detectedSpeechLanguage, setDetectedSpeechLanguage] = useState<string | null>(null);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
   const [backendReady, setBackendReady] = useState(false);
