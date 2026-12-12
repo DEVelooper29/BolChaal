@@ -1192,13 +1192,14 @@ function HomeContent() {
   />
   <OnboardingTour suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   {panePreview === 'language' && <LanguageSetup open catalogue={languageOptions} initialLanguage={currentLanguage} onClose={()=>setPanePreview(null)} onSelect={async ()=>{setPanePreview(null);}}/>}
-  {panePreview === 'landmarks' && <LandmarkOnboarding open preview language={currentLanguage} request={async ()=>{throw new Error('Preview cannot write preferences');}} speak={()=>{}} onClose={()=>setPanePreview(null)} onComplete={()=>setPanePreview(null)}/>}
+  {panePreview === 'landmarks' && <LandmarkOnboarding open preview language={currentLanguage} request={async ()=>{throw new Error('Preview cannot write preferences');}} speak={(text,_replyLanguage,onComplete)=>speak(text,currentLanguage,undefined,'landmark',undefined,onComplete)} stopSpeaking={stopSpeaking} onClose={()=>{stopSpeaking();setPanePreview(null);}} onComplete={()=>{stopSpeaking();setPanePreview(null);}}/>}
   {panePreview === 'feedback' && <LandmarkFeedback open language={currentLanguage} saving={false} error="" onAnswer={()=>setPanePreview(null)}/>}
   <LanguageSetup open={(Boolean(session) && !uiLanguage) || languageEditing} catalogue={languageOptions} initialLanguage={languageEditing ? currentLanguage : null} onClose={languageEditing ? ()=>setLanguageEditing(false) : undefined} onSelect={async language=>{await saveUiLanguage(language);setLanguageEditing(false);}}/>
   <LandmarkOnboarding
     open={landmarkOnboardingRequired && Boolean(session) && Boolean(uiLanguage)}
     language={currentLanguage}
     request={request}
+    stopSpeaking={stopSpeaking}
     speak={(text, _replyLanguage, onComplete) => speak(text, currentLanguage, undefined, 'landmark', undefined, onComplete)}
     onComplete={ids => {
       personalPreferencesRef.current = Object.fromEntries(ids.map(id => [id, 0.15]));
