@@ -182,7 +182,7 @@ async def main():
                 if did_work:
                     continue
             except (httpx.HTTPError, ValueError, RuntimeError, aiosqlite.Error) as exc:
-                logger.warning("Memory batch will retry (%s)", type(exc).__name__)
+                logger.warning("Memory batch will retry (%s): %s", type(exc).__name__, exc)
                 await db.rollback()
                 delay = min(delay * 2, 900)
             await asyncio.sleep(delay)
