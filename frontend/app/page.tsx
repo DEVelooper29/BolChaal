@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, Bike, CarFront, Footprints, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult, TravelMode } from '@/types';
-import DeveloperConsole from '@/components/home/DeveloperConsole';
+import DeveloperConsole, { type PanePreview } from '@/components/home/DeveloperConsole';
 import PrototypeBanner from '@/components/PrototypeBanner';
 import OnboardingTour from '@/components/home/OnboardingTour';
 import LandmarkOnboarding from '@/components/home/LandmarkOnboarding';
@@ -84,6 +84,7 @@ function HomeContent() {
   const currentLanguage: UiLanguage = uiLanguage ?? 'English';
   const [languageOptions, setLanguageOptions] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [languageEditing, setLanguageEditing] = useState(false);
+  const [panePreview, setPanePreview] = useState<PanePreview | null>(null);
   const [speechInputLanguage, setSpeechInputLanguage] = useState<'auto'|'en'|'hi'|'kn'>('auto');
   const [detectedSpeechLanguage, setDetectedSpeechLanguage] = useState<string | null>(null);
   const [serverTtsEnabled, setServerTtsEnabled] = useState(false);
@@ -1064,7 +1065,7 @@ function HomeContent() {
   const locationLabel = simulatedArrival ? uiText(currentLanguage, 'Simulated arrival') : demoLocation ? uiText(currentLanguage, 'Siddapura · Demo') : locationPending ? uiText(currentLanguage, 'Locating…') : start ? uiText(currentLanguage, 'My location') : locationError ? uiText(currentLanguage, 'Location unavailable') : uiText(currentLanguage, 'Locating…');
 
   return <div className="shared-navigation" data-phase={phase}>
-  <main className="home-layout min-h-screen" inert={phase !== 'home' || languageEditing}>
+  <main className="home-layout min-h-screen" inert={phase !== 'home' || languageEditing || Boolean(panePreview)}>
     <header className="home-header border-b border-emerald-100 bg-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <div className="home-brand">
@@ -1177,6 +1178,8 @@ function HomeContent() {
     </div>
     <footer className="mx-auto max-w-7xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">{uiText(currentLanguage, 'BolChaal is an experimental prototype. Always verify directions and surroundings while travelling.')}</footer>
     {simulationEnabled && <DeveloperConsole open={consoleOpen} onOpenChange={setConsoleOpen}
+          previewDisabled={busy || listening || languageEditing || showLogin || Boolean(landmarkFeedback) || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))}
+          onPreviewPane={pane => { stopSpeaking(); setPanePreview(pane); }}
           onRoute={acceptSimulationRoute}
           onRoutePendingChange={setSimulationRoutePending}
           mapToolsRef={setHomeDeveloperDock}
@@ -1186,7 +1189,7 @@ function HomeContent() {
           }}
         />}
   </main>
-  <div className="shared-map-host" inert={languageEditing} style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
+  <div className="shared-map-host" inert={languageEditing || Boolean(panePreview)} style={bounds ? { ...bounds, visibility: 'visible' } : { visibility: 'hidden' }}>
     <MapView start={mapRoute?.snappedStart ?? (phase === 'home' ? simulatedArrival ?? start : start)} destination={mapRoute?.snappedDestination ?? mapDestination}
       geometry={mapRoute?.geometry ?? EMPTY_GEOMETRY} cumulativeDistances={mapRoute?.cumulativeDistances} landmarks={mapRoute?.landmarks} landmarkDiagnostics={mapRoute?.landmarkDiagnostics}
       revealRouteId={phase === 'home' && mapRoute?.routeId === animatedRouteId ? animatedRouteId ?? undefined : undefined}
@@ -1220,7 +1223,10 @@ function HomeContent() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour suspended={showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  {panePreview === 'language' && <LanguageSetup open catalogue={languageOptions} initialLanguage={currentLanguage} onClose={()=>setPanePreview(null)} onSelect={async ()=>{setPanePreview(null);}}/>}
+  {panePreview === 'landmarks' && <LandmarkOnboarding open preview language={currentLanguage} request={async ()=>{throw new Error('Preview cannot write preferences');}} speak={()=>{}} onClose={()=>setPanePreview(null)} onComplete={()=>setPanePreview(null)}/>}
+  {panePreview === 'feedback' && <LandmarkFeedback open language={currentLanguage} saving={false} error="" onAnswer={()=>setPanePreview(null)}/>}
   <LanguageSetup open={(Boolean(session) && !uiLanguage) || languageEditing} catalogue={languageOptions} initialLanguage={languageEditing ? currentLanguage : null} onClose={languageEditing ? ()=>setLanguageEditing(false) : undefined} onSelect={async language=>{await saveUiLanguage(language);setLanguageEditing(false);}}/>
   <LandmarkOnboarding
     open={landmarkOnboardingRequired && Boolean(session) && Boolean(uiLanguage)}
