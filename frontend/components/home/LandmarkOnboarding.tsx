@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { AudioLines, Mic, MapPin, Check, ArrowRight } from 'lucide-react';
+import BolChaalArtwork from './BolChaalArtwork';
+import styles from './LanguageSetup.module.css';
 import { uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 
 type SpeechRecognitionLike = {
@@ -247,60 +250,50 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/65 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-[2rem] bg-white shadow-2xl ring-1 ring-white/20">
-        <div className="bg-gradient-to-br from-teal-800 via-teal-700 to-cyan-700 px-6 py-7 text-white sm:px-8">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-100">{text('Your one-time setup')}</p>
-          <h2 id="landmark-onboarding-title" className="mt-2 text-2xl font-bold sm:text-3xl">{text('Make directions feel familiar')}</h2>
-          <p className="mt-2 max-w-lg text-sm leading-6 text-teal-50">{text('Tell BolChaal three landmarks near your home. I’ll ask for each one separately.')}</p>
-          <div className="mt-5 rounded-2xl border border-white/20 bg-white/10 p-4">
-            <p className="text-sm font-semibold">{text('One landmark at a time')}</p>
-            <p className="mt-1 text-xs leading-5 text-teal-100">{text('Say only the landmark name after each prompt. The microphone starts automatically.')}</p>
-            {promptingIndex !== null && listeningIndex === null && (
-              <p aria-live="polite" className="mt-3 text-sm font-semibold text-white">
-                {text('Asking for Landmark ' + (promptingIndex + 1) + '…')}
-              </p>
-            )}
-            {listeningIndex !== null && (
-              <p aria-live="polite" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-300" />
-                {text('Listening for Landmark ' + (listeningIndex + 1) + '…')}
-              </p>
-            )}
-          </div>
+    <div className={styles.overlay + ' ' + styles.landmarkOverlay'} role="dialog" aria-modal="true" aria-labelledby="landmark-onboarding-title">
+      <section className={styles.panel + ' ' + styles.landmarkPanel'}>
+        <BolChaalArtwork variant="landmarks"/>
+        <div className={styles.brand}><span className={styles.brandIcon}><AudioLines size={26} aria-hidden="true"/></span><div><strong>BolChaal.</strong><small>{text('Speak your way there')}</small></div></div>
+        <div className={styles.heading}>
+          <p className={styles.eyebrow}>{text('Your one-time setup')}</p>
+          <h2 id="landmark-onboarding-title">{text('Make directions feel familiar')}</h2>
+          <p>{text('Tell BolChaal three landmarks near your home. I’ll ask for each one separately.')}</p>
         </div>
-
-        <div className="space-y-3 px-6 py-6 sm:px-8">
-          {names.map((name, index) => (
-            <div key={index} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 transition focus-within:border-teal-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-100">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-100 text-sm font-bold text-teal-800">{index + 1}</span>
-              <div className="min-w-0 flex-1">
-                <label htmlFor={'landmark-name-' + index} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">{landmarkLabel(index)}</label>
-                <input
-                  id={'landmark-name-' + index}
-                  value={name}
-                  onChange={event => updateName(index, event.target.value)}
-                  placeholder={index === 0 ? text('e.g. Hope Farm') : index === 1 ? text('e.g. ITPL') : text('e.g. Brookefield')}
-                  className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
-                />
+        <div className={styles.voice}>
+          <div className={styles.wave}>
+            <svg className={styles.waveform} viewBox="0 0 65 40" aria-hidden="true">{[8,15,36,20,30,17,9].map((h,i)=><rect key={i} x={7+i*8} y={(40-h)/2} width="3" height={h} rx="1.5" fill="#79ac89"/>)}</svg>
+            <span className={styles.mic} data-recording={listeningIndex !== null} aria-hidden="true"><Mic size={25}/></span>
+            <svg className={styles.waveform} viewBox="0 0 65 40" aria-hidden="true">{[9,17,30,20,36,15,8].map((h,i)=><rect key={i} x={7+i*8} y={(40-h)/2} width="3" height={h} rx="1.5" fill="#79ac89"/>)}</svg>
+          </div>
+          <strong>{text('One landmark at a time')}</strong>
+          <small>{text('Say only the landmark name after each prompt. The microphone starts automatically.')}</small>
+          {promptingIndex !== null && listeningIndex === null && <strong aria-live="polite">{text('Asking for Landmark ' + (promptingIndex + 1) + '…')}</strong>}
+          {listeningIndex !== null && <strong aria-live="polite">{text('Listening for Landmark ' + (listeningIndex + 1) + '…')}</strong>}
+        </div>
+        <div className={styles.landmarkFields}>
+          {names.map((name,index)=>(
+            <div key={index} className={styles.row} data-selected={listeningIndex===index} data-passed={Boolean(name.trim())}>
+              <span className={styles.pin} aria-hidden="true"/>
+              <div className={styles.landmarkField}>
+                <MapPin size={19} aria-hidden="true"/>
+                <div className="min-w-0 flex-1">
+                  <label htmlFor={'landmark-name-' + index}>{landmarkLabel(index)}</label>
+                  <input id={'landmark-name-' + index} value={name} onChange={event=>updateName(index,event.target.value)}
+                    placeholder={index===0?text('e.g. Hope Farm'):index===1?text('e.g. ITPL'):text('e.g. Brookefield')}/>
+                </div>
+                {name.trim() && <span aria-label={text('Name entered')}><Check size={18}/></span>}
               </div>
-              {name.trim() && <span className="text-teal-700" aria-label={text("Name entered")}>✓</span>}
             </div>
           ))}
-          {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700" >{uiMessage(lang, error)}</p>}
-          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs font-medium text-slate-500">{text('Landmarks added')}: {names.filter(name => name.trim()).length}/3</p>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving || names.some(name => !name.trim())}
-              className="rounded-xl bg-teal-700 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-teal-700/15 transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {saving ? text('Saving your landmarks…') : text('Save and continue')}
-            </button>
-          </div>
         </div>
-      </div>
+        {error && <p role="alert" className={styles.error}>{uiMessage(lang,error)}</p>}
+        <div className={styles.footer}>
+          <p className={styles.note}>{text('Landmarks added')}: {names.filter(name=>name.trim()).length}/3</p>
+          <button type="button" onClick={()=>void save()} disabled={saving||names.some(name=>!name.trim())} className={styles.continue}>
+            {saving?text('Saving your landmarks…'):text('Save and continue')}<ArrowRight size={18} aria-hidden="true"/>
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
