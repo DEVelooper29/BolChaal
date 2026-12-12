@@ -2,6 +2,7 @@ import asyncio
 import math
 from time import monotonic
 from typing import Any
+from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
@@ -184,9 +185,12 @@ async def calculate_route(
                 timeout=20.0,
             )
     except httpx.HTTPError as exc:
+        from urllib.parse import urlparse
+
         print(
             f"[routing] OSRM request failed: "
-            f"{type(exc).__name__}: {exc!r}",
+            f"host={urlparse(url).hostname} "
+            f"error={type(exc).__name__}: {exc!r}",
             flush=True,
         )
         raise ApiError(502, "Routing service is unavailable.") from exc
