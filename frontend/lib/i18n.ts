@@ -18,6 +18,7 @@ const hindi: Record<string, string> = {
   'Assistant language': 'सहायक की भाषा',
   'Starting microphone…': 'माइक्रोफ़ोन शुरू हो रहा है…',
   'Microphone': 'माइक्रोफ़ोन',
+  'Detect spoken language': 'बोली गई भाषा पहचानें',
   'Speak your landmarks': 'अपनी पहचान वाली जगहों के नाम बोलें',
   'Speak landmark': 'जगह का नाम बोलें',
   'Clear landmark': 'जगह का नाम हटाएँ',
