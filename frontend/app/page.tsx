@@ -501,6 +501,7 @@ function HomeContent() {
     const turn = existing || {
       ...event,
       sessionId,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       turnId: traceId || crypto.randomUUID(),
       language: currentLanguage,
       // STT detects the input; the saved account preference controls replies.
@@ -515,7 +516,7 @@ function HomeContent() {
     const stream = !backgroundUpdate && phase === 'home' && ['text', 'choice', 'location', 'retry'].includes(event.event);
     try {
       if (!backgroundUpdate && event.event !== 'restore' && event.event !== 'navigation_complete' && sessionStorage.getItem(completionKey)) {
-        const completed = await requestAgentTurn({event:'navigation_complete', sessionId, turnId:crypto.randomUUID(), language:currentLanguage, coordinates}, false, () => {});
+        const completed = await requestAgentTurn({event:'navigation_complete', sessionId, turnId:crypto.randomUUID(), language:currentLanguage, coordinates, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone}, false, () => {}, session ? request : fetch);
         if (completed.status !== 'journey_complete') throw new Error('Could not complete the previous journey.');
         sessionStorage.removeItem(completionKey);
       }
@@ -529,7 +530,7 @@ function HomeContent() {
         setMapSearchPending(stage === 'route_calculated' ? 'landmarks' : null);
         console.info('[perf]', { component: 'browser', stage: `stream.${stage}`, trace: turn.turnId, routeId: incoming.route.routeId, elapsed_ms: Math.round(performance.now() - turnStarted), at_ms: Math.round(performance.now()) });
         clientLog(stage, { trace: turn.turnId });
-      });
+      }, session ? request : fetch);
       if (!backgroundUpdate) console.info('[perf]', { component: 'browser', stage: 'turn.response_received', trace: turn.turnId, routeId: result.route?.routeId, elapsed_ms: Math.round(performance.now() - turnStarted), at_ms: Math.round(performance.now()), status: result.status });
       if (silentCompletion) return result;
       if (sequence !== requestSequence.current) return null;
@@ -618,7 +619,7 @@ function HomeContent() {
         setMapSearchPending(null);
       }
     }
-  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey, completionKey]);
+  }, [currentLanguage, speak, stopSpeaking, announceArrival, phase, navigationMode, servicesReady, startupMessage, agentSessionKey, completionKey, session, request]);
 
   useEffect(() => {
     let active = true;
@@ -1041,6 +1042,8 @@ function HomeContent() {
   const endNavigation = () => {
     if (navState.status === 'arrived' || arrivalAnnounced.current) { finishArrival(); return; }
     if (travelModeChanging.current || !exitNavigation()) return;
+    const fix = lastNavigationFix.current ?? navState.currentLocation;
+    completedJourney.current = {position: navigationMode === 'gps' && fix ? {latitude:fix.latitude,longitude:fix.longitude} : null, simulation:false};
     pendingNavigationLocation.current = null;
     controls.stop();
   };

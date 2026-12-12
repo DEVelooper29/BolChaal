@@ -100,9 +100,8 @@ async def test_four_tools_and_geometry_end_to_end(tmp_path):
                 response.raise_for_status()
                 return response.json()
 
-            clarification = await send(text="Bus stop", coordinates=START)
-            assert clarification["choices"] == []
-            choices = await send(text="show nearby options")
+            choices = await send(text="Bus stop", coordinates=START)
+            assert choices["status"] == "awaiting_selection"
             assert [c["id"] for c in choices["choices"]] == ["node:1", "node:2"]
             assert len(choices["choices"][0]["nearby"]) == 3
             assert "Market" in choices["reply"]
@@ -113,7 +112,7 @@ async def test_four_tools_and_geometry_end_to_end(tmp_path):
                 "Market", "Library",
             ]
             assert ready["route"]["steps"][2]["distance"] == 0.5
-            assert "drawn the route" in ready["reply"].lower()
+            assert "your route is ready" in ready["reply"].lower()
             assert "start navigation" in ready["reply"].lower()
             assert "metres" not in ready["reply"]
 

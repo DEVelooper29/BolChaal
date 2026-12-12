@@ -1,3 +1,5 @@
+import json
+import sqlite3
 from uuid import uuid4
 
 import pytest
@@ -37,7 +39,7 @@ class Tools:
 
     async def get_nearby_landmarks(self, ids):
         self.calls.append(("nearby", ids))
-        return {i: [Landmark(id=i, name=f"Reference {i}", relevance=1, distanceMeters=40)] for i in ids}
+        return {i: [Landmark(id=i, name="City Library", relevance=1, distanceMeters=40)] for i in ids}
 
     async def calculate_route(self, start, destination):
         self.calls.append(("route", destination.id))
@@ -72,7 +74,7 @@ def test_backend_ranked_result_branches(tmp_path, scores, expected, nearby):
     assert any(isinstance(x, tuple) and x[0] == "nearby" for x in tools.calls) == nearby
     if expected == "awaiting_selection":
         assert len(reply["choices"]) == len(scores)
-        assert "Reference" in reply["reply"]
+        assert "City Library" in reply["reply"]
     elif expected == "route_ready":
         assert tools.calls == ["local", ("nearby", ["node:0"]), ("route", "node:0"), "enrich"]
 
@@ -110,7 +112,7 @@ def test_no_match_does_not_call_an_external_tool(tmp_path):
     assert tools.calls == ["local"]
 
 
-@pytest.mark.parametrize(("language", "expected"), [("English", "drawn the route"), ("Hindi", "रास्ता"), ("Kannada", "ಮಾರ್ಗ")])
+@pytest.mark.parametrize(("language", "expected"), [("English", "Your route is ready"), ("Hindi", "रास्ता"), ("Kannada", "ಮಾರ್ಗ")])
 def test_localized_route_without_landmarks(tmp_path, language, expected):
     app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), Tools([0.9]), Model())
     with TestClient(app) as client:
@@ -152,6 +154,32 @@ def test_changed_destination_replaces_route(tmp_path):
         ready, _ = turn(client, session, text="Market")
         assert ready["destination"]["id"] == "node:0"
         assert tools.calls.count(("route", "node:0")) == 1
+
+
+@pytest.mark.parametrize(("event", "status"), [("navigation_stop", "reply"), ("navigation_update", "arrived")])
+def test_restore_clears_legacy_terminal_route(tmp_path, event, status):
+    class LegacyTools(Tools):
+        async def calculate_route(self, start, destination):
+            route = await super().calculate_route(start, destination)
+            return Route.model_validate(route.model_dump() | {"routeId": str(uuid4())})
+
+    db_path = tmp_path / "state.db"
+    settings = Settings(checkpoint_path=str(db_path))
+    session = str(uuid4())
+    with TestClient(create_app(settings, LegacyTools([0.9]), Model())) as client:
+        ready, _ = turn(client, session, text="Bus stop", coordinates=START)
+        preview, _ = turn(client, session, event="restore")
+        assert preview["route"] == ready["route"]
+    with sqlite3.connect(db_path) as db:
+        db.execute("INSERT INTO turn_replies VALUES (?, ?, ?, ?)", (
+            f"guest:{session}", str(uuid4()), json.dumps({"event": event}),
+            json.dumps(ready | {"status": status}),
+        ))
+    with TestClient(create_app(settings, LegacyTools([0.9]), Model())) as client:
+        for _ in range(2):
+            restored, _ = turn(client, session, event="restore")
+            assert restored["route"] is None and restored["destination"] is None
+
 
 
 def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp_path):
@@ -354,11 +382,11 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
             if text == "where is it?":
                 trip = context["trip"]
-                assert trip["destination"]["nearby"][0]["name"] == "Reference node:0"
+                assert trip["destination"]["nearby"][0]["name"] == "City Library"
                 assert trip["nextLandmark"] == {
                     "name": "Clock Tower", "category": None, "distanceMeters": 60,
                 }
-                return Intent(responseLanguage=language, action="chat", reply="It is near Reference node:0, and Clock Tower is 60 metres ahead.")
+                return Intent(responseLanguage=language, action="chat", reply="It is near City Library, and Clock Tower is 60 metres ahead.")
             return await super().interpret(text, choices, previous_query, language, auto_detect_language=auto_detect_language, context=context)
 
     app = create_app(
@@ -369,7 +397,7 @@ def test_trip_questions_receive_destination_references_and_landmark_distance(tmp
         turn(client, session, text="Bus stop", coordinates=START)
         answer, _ = turn(client, session, text="where is it?")
         distance, _ = turn(client, session, text="how far is this landmark?")
-    assert "Reference node:0" in answer["reply"]
+    assert "City Library" in answer["reply"]
     assert "Clock Tower is about 60 metres" in distance["reply"]
 
 
@@ -484,14 +512,12 @@ def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
     with TestClient(app) as client:
         session = str(uuid4())
         first, _ = turn(client, session, text="take me to mall", coordinates=START)
-        assert first["choices"] == []
-        assert "Which mall" in first["reply"]
-        nearby, _ = turn(client, session, text="show me ones that are close")
-        assert [choice["id"] for choice in nearby["choices"]] == ["node:1", "node:2"]
+        assert first["status"] == "awaiting_selection"
+        assert [choice["id"] for choice in first["choices"]] == ["node:1", "node:2"]
         more, _ = turn(client, session, text="surely there must be different ones")
         assert [choice["id"] for choice in more["choices"]] == ["node:3", "node:4"]
     searches = [call for call in tools.calls if isinstance(call, tuple) and call[0] == "search"]
-    assert searches[2] == ("search", "mall", ["node:1", "node:2"])
+    assert searches[1] == ("search", "mall", ["node:1", "node:2"])
 
 
 @pytest.mark.parametrize("fail", [False, True])

@@ -65,6 +65,9 @@ class NavigationTools:
         return await self.request(list[Place], "GET", "/api/places/search", "results",
                                   params=params)
 
+    async def place_by_id(self, place_id: str):
+        return await self.request(Place, "GET", "/api/places/by-id", params={"place_id": place_id})
+
     async def discover_places(self, start: dict):
         return await self.request(list[Place], "POST", "/api/places/discover", "results", json=start)
 

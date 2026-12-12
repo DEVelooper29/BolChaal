@@ -13,6 +13,7 @@ class Coordinates(BaseModel):
 
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    timezone: str | None = Field(default=None, max_length=80)
     sessionId: UUID
     turnId: UUID
     language: str = Field(default="English", min_length=2, max_length=40)
@@ -132,7 +133,12 @@ class NavigationProgress(BaseModel):
 
 
 class Intent(BaseModel):
-    action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover", "start_navigation"]
+    memoryPlaceId: str = Field(default="", max_length=100)
+    latestVisit: bool = False
+    memoryQuery: str = Field(default="", max_length=500)
+    afterTime: str | None = Field(default=None, max_length=40)
+    beforeTime: str | None = Field(default=None, max_length=40)
+    action: Literal["navigate", "select", "repeat", "distance", "clarify", "cancel", "chat", "help", "discover", "start_navigation", "stop_navigation", "recall_memory"]
     responseLanguage: str = Field(min_length=2, max_length=40)
     destination: str = Field(default="", max_length=250)
     locality: str = Field(default="", max_length=250)
@@ -146,7 +152,7 @@ class Intent(BaseModel):
             raise ValueError("Unsupported response language.")
         return value
 
-    @field_validator("destination", "locality", "candidateId", "reply", mode="before")
+    @field_validator("destination", "locality", "candidateId", "reply", "memoryPlaceId", "memoryQuery", mode="before")
     @classmethod
     def normalize_empty_slot(cls, value):
         return "" if value is None else value

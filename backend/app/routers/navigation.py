@@ -157,6 +157,18 @@ async def scored_search(
     return {"results": matches, "count": len(matches)}
 
 
+@router.get("/places/by-id")
+async def place_by_id(request: Request, place_id: str = Query(pattern=r"^(node|way|relation):[0-9]{1,18}$")):
+    kind, osm_id = place_id.split(":")
+    client = landmark_client(request)
+    matches = await rows(lambda: client.table("landmarks")
+                         .select("name,latitude,longitude,category")
+                         .eq("osm_type", kind).eq("osm_id", osm_id))
+    if not matches:
+        raise ApiError(404, "That place is no longer in the catalog.")
+    return matches[0] | {"id": place_id, "source": "bolchaal"}
+
+
 class NearbyRequest(BaseModel):
     candidateIds: list[str] = Field(min_length=1)
 

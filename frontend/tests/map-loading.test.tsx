@@ -167,6 +167,16 @@ describe('MapView loading errors', () => {
     } finally { unmount(); }
   });
 
+  it('allows a closer fit for a 21 metre route so endpoint pins are less likely to cover it', () => {
+    const start = { latitude: 12.93, longitude: 77.60 };
+    const destination = { latitude: 12.93019, longitude: 77.60 };
+    const { unmount } = render(<MapView start={start} destination={destination} geometry={[start, destination]} cumulativeDistances={[0, 21]} phase="home" />);
+    try {
+      act(() => handlers.get('load')?.forEach(handler => handler({})));
+      expect(fitOptions.at(-1)?.maxZoom).toBe(19);
+    } finally { unmount(); }
+  });
+
   it('fits both endpoint pins and all route vertices with safe padding and no chase-camera tilt', () => {
     const start = { latitude: 12.93, longitude: 77.60 };
     const destination = { latitude: 12.94, longitude: 77.65 };

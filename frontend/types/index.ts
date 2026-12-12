@@ -91,6 +91,7 @@ export type AgentEvent = {
 
 export type AgentTurn = AgentEvent & {
   sessionId: string;
+  timezone?: string;
   turnId: string;
   language: string;
   autoDetectLanguage?: boolean;

@@ -46,12 +46,12 @@ export async function readAgentStream(response: Response, turnId: string, onProg
   }
 }
 
-export async function requestAgentTurn(turn: AgentTurn, stream: boolean, onProgress: Progress): Promise<AgentResponse> {
+export async function requestAgentTurn(turn: AgentTurn, stream: boolean, onProgress: Progress, send: (path: string, init?: RequestInit) => Promise<Response> = fetch): Promise<AgentResponse> {
   const options: RequestInit = { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Request-ID': turn.turnId }, body: JSON.stringify(turn) };
   // Older deployments may not yet have the new endpoint. Do not replay
   // arbitrary failures: the existing Retry action reuses the same turn ID.
-  let response = await fetch(stream ? '/agent/turn/stream' : '/agent/turn', options);
-  if (stream && [404, 405].includes(response.status)) response = await fetch('/agent/turn', options);
+  let response = await send(stream ? '/agent/turn/stream' : '/agent/turn', options);
+  if (stream && [404, 405].includes(response.status)) response = await send('/agent/turn', options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error || body?.detail || 'Navigation assistant unavailable.');
