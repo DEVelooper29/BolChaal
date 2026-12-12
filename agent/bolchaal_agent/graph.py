@@ -1,5 +1,9 @@
 import asyncio
 import re
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import httpx
 from time import perf_counter, time
 from typing import TypedDict
 from uuid import uuid4
@@ -8,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .directions import localized
 from .language import CredentialError
+from .memory import recall_context, trip_facts
 from .models import Place, Route, Turn
 from .tools import ToolError, logger, trace_id
 
@@ -18,6 +23,13 @@ REROUTE_RETRY_SECONDS = (5, 10, 20, 40)
 
 class State(TypedDict, total=False):
     turn: dict
+    original_turn: dict
+    restore_ended_route: bool
+    trip_id: str | None
+    ended_trip: dict | None
+    trip_evidence_changed: bool
+    confirmed_place: dict | None
+    trip_passed: dict
     start: dict | None
     pending_text: str
     query: str
@@ -311,6 +323,8 @@ def build_graph(tools, model, saver):
                                    "ಆ ಸ್ಥಳವನ್ನು ಮತ್ತೆ ಹುಡುಕೋಣ."),
                            choices=[], choice_id="", retry="")
         if turn.event == "restore":
+            if state.get("restore_ended_route"):
+                return {"next": END, "route": None, "destination": None, "last_reply": "", "retry": ""}
             return {"next": END}
         if turn.event == "retry" and state.get("retry"):
             return {"next": state["retry"], "start": start}
@@ -337,7 +351,9 @@ def build_graph(tools, model, saver):
             text, re.IGNORECASE,
         )
         destination_match = destination_request or roman_hindi_destination
-        if not auto_detect_text and (destination_match or normalized in {"museum", "meuseum", "temple", "hospital"}):
+        # Historical destinations need recall, not a literal catalog search.
+        historical_reference = bool(re.search(r"\b(?:visited|went|last week|last time|previous trip|yesterday|my usual|my favou?rite)\b|पिछली|पिछले|कल गया|ಹಿಂದಿನ", text, re.IGNORECASE))
+        if not auto_detect_text and not historical_reference and (destination_match or normalized in {"museum", "meuseum", "temple", "hospital"}):
             query = destination_match[1].strip(" .!?") if destination_match else text
             if start is None:
                 return await need_location(state, text) | {"choices": [], "choice_id": "", "retry": ""}
@@ -404,36 +420,79 @@ def build_graph(tools, model, saver):
     async def interpret(state):
         choices = state.get("choices") or []
         labels = [{
-            "id": choice["id"], "name": choice["name"],
+            "id": choice["id"], "name": choice["name"], "option": index,
             "displayName": choice.get("displayName"),
             "area": choice.get("locality") or choice.get("address"),
             "landmarks": [item["name"] for item in choice.get("nearby", [])],
-        } for choice in choices]
-        inference_started = perf_counter()
+        } for index, choice in enumerate(choices, 1)]
+        recall = recall_context.get()
         try:
-            intent = await model.interpret(
+            local_zone = ZoneInfo(state["turn"].get("timezone") or "UTC")
+        except (ZoneInfoNotFoundError, ValueError):
+            local_zone = timezone.utc
+        now = datetime.now(local_zone)
+        monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
+        context = {
+            "recent": await recall.recent() if recall else state.get("history", []),
+            "destination": (state.get("destination") or {}).get("name"),
+            "directions": state.get("last_reply") or None,
+            "routeReady": bool(state.get("route")),
+            "navigationActive": bool(state.get("navigation_active")),
+            "trip": trip_context(state),
+            "recallAvailable": recall is not None,
+            "now": now.isoformat(),
+            "timezone": str(local_zone),
+            "lastWeek": {"afterTime": (monday - timedelta(days=7)).isoformat(),
+                         "beforeTime": monday.isoformat()},
+        }
+
+        async def decide():
+            return await model.interpret(
                 state["pending_text"], labels, state.get("query"), state["turn"]["language"],
                 auto_detect_language=bool(state["turn"].get("autoDetectLanguage")),
-                context={"recent": state.get("history", []),
-                         "destination": (state.get("destination") or {}).get("name"),
-                         "directions": state.get("last_reply") or None,
-                         "routeReady": bool(state.get("route")),
-                         "navigationActive": bool(state.get("navigation_active")),
-                         "trip": trip_context(state)},
+                context=context.copy(),
             )
+
+        inference_started = perf_counter()
+        try:
+            intent = await decide()
+            if intent and intent.action == "recall_memory" and recall:
+                query = intent.memoryQuery or state["pending_text"]
+                after, before = intent.afterTime, intent.beforeTime
+                latest_visit = intent.latestVisit
+                context["pendingEvidence"] = await recall.pending(query, after, before)
+                context["recallAvailable"] = "saved_only"
+                if context["pendingEvidence"] and not latest_visit:
+                    intent = await decide()
+                # Clarifying after inspecting the queue means that local evidence
+                # was insufficient. Continue the recall the user already requested.
+                if intent and (intent.action in {"recall_memory", "clarify"}
+                               or (intent.action == "navigate" and not intent.memoryPlaceId)):
+                    try:
+                        if latest_visit or intent.latestVisit:
+                            saved = await recall.latest_visit(intent.afterTime or after, intent.beforeTime or before)
+                        else:
+                            saved = await recall.saved(intent.memoryQuery or query,
+                                                       intent.afterTime or after, intent.beforeTime or before)
+                        overlap = {item["batch_id"] for item in context["pendingEvidence"]}
+                        context["savedEvidence"] = [item for item in saved if item.get("batch_id") not in overlap]
+                    except (httpx.HTTPError, ValueError, TypeError):
+                        logger.warning("[agent] saved personal memory unavailable")
+                        context["savedEvidence"] = []
+                        context["savedMemoryUnavailable"] = True
+                    context["recallAvailable"] = False
+                    intent = await decide()
         except CredentialError as exc:
             return respond(await localize_text(state, str(exc)), "recoverable_failure", retry="")
         finally:
             logger.info("[perf] component=agent stage=intent_inference trace=%s duration_ms=%.3f", trace_id.get(), (perf_counter() - inference_started) * 1000)
         if intent is None:
-            return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "मैं आपकी बात समझ नहीं पाया। कृपया फिर कोशिश करें।",
+            return respond(await message(state, "I couldn't interpret that. Please check the agent logs and API credentials, then try again.", "फिर से कोशिश करें।",
                                    "ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."), "recoverable_failure", retry="interpret")
         if state["turn"].get("autoDetectLanguage"):
             resolved_turn = {**state["turn"], "language": intent.responseLanguage, "autoDetectLanguage": False}
             state = {**state, "turn": resolved_turn}
         else:
-            # The signed-in user's UI language is the response-language contract.
-            # Do not let an LLM infer or override it from the latest spoken sentence.
             intent = intent.model_copy(update={"responseLanguage": state["turn"]["language"]})
         logger.info("[agent] intent trace=%s action=%s language=%s", trace_id.get(), intent.action, state["turn"]["language"])
         cleared = {"pending_text": "", "turn": state["turn"]}
@@ -443,10 +502,14 @@ def build_graph(tools, model, saver):
             candidate = next((choice for choice in choices if choice["id"] == intent.candidateId), None)
             if candidate:
                 return select(candidate) | cleared
+        if intent.action == "stop_navigation":
+            return respond(await message(state, "Navigation stopped.", "नेविगेशन रोक दिया गया।",
+                                         "ನ್ಯಾವಿಗೇಶನ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ."),
+                           **cleared, navigation_active=False, off_route_count=0)
         if intent.action == "cancel":
             return respond(await message(state, "Trip cancelled.", "यात्रा रद्द हुई।", "ಪ್ರಯಾಣ ರದ್ದಾಗಿದೆ."),
                            **cleared, choices=[], choice_id="", route=None, destination=None,
-                           last_reply="", retry="", query="", locality="")
+                           last_reply="", retry="", query="", locality="", navigation_active=False)
         if intent.action in {"repeat", "distance"}:
             if not state.get("route"):
                 return respond(await message(state, "Let's pick a place first. Where shall we go?",
@@ -459,10 +522,24 @@ def build_graph(tools, model, saver):
             if intent.action == "repeat" and state["turn"]["language"] == "Hindi":
                 reply = await localize_text(state, reply)
             return respond(reply, **cleared)
-        if intent.action == "navigate" and intent.destination.strip():
+        evidence = context["recent"] + context.get("pendingEvidence", []) + context.get("savedEvidence", [])
+        facts = [item.get("facts") or {} for item in evidence]
+        if intent.action == "navigate" and intent.memoryPlaceId:
+            if any((item.get("destination") or {}).get("id") == intent.memoryPlaceId for item in facts):
+                if state.get("start") is None:
+                    return await need_location(state, state["pending_text"]) | {"turn": state["turn"]}
+                try:
+                    place = await tools.place_by_id(intent.memoryPlaceId)
+                    return select(place.model_dump()) | cleared
+                except ToolError:
+                    pass
+            return respond(await message(state, "Which place did you mean?",
+                                         "आपका मतलब कौन सी जगह है?", "ಯಾವ ಸ್ಥಳವನ್ನು ಉದ್ದೇಶಿಸಿದ್ದೀರಿ?"), **cleared)
+        if intent.action in {"navigate", "clarify"} and intent.destination.strip() and not intent.memoryPlaceId:
+            search_state = new_search(intent.destination.strip(), intent.locality.strip())
             if state.get("start") is None:
-                return await need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
-            return new_search(intent.destination.strip(), intent.locality.strip()) | {"turn": state["turn"]}
+                return search_state | await need_location(state, state["pending_text"]) | {"turn": state["turn"]}
+            return search_state | {"turn": state["turn"]}
         if intent.action == "discover" and intent.destination.strip():
             if state.get("start") is None:
                 return await need_location(state, state["pending_text"]) | {"choices": [], "choice_id": "", "turn": state["turn"]}
@@ -480,25 +557,43 @@ def build_graph(tools, model, saver):
                 "I can find places nearby, guide you using local landmarks, or keep you company along the way. Where would you like to go?",
                 "मैं पास की जगहें ढूँढ सकता हूँ, पहचान की जगहों से रास्ता बता सकता हूँ और सफ़र में बात कर सकता हूँ। कहाँ चलें?",
                 "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಬಹುದು, ಗುರುತುಗಳ ಮೂಲಕ ದಾರಿ ಹೇಳಬಹುದು, ಪ್ರಯಾಣದಲ್ಲಿ ಮಾತಾಡಬಹುದು. ಎಲ್ಲಿಗೆ ಹೋಗೋಣ?"), **cleared)
-        if intent.reply and intent.action in {"chat", "clarify"}:
+        if intent.action in {"chat", "clarify"}:
             reply = intent.reply
-            language = state["turn"]["language"]
-            language_mismatch = not response_matches_language(state, reply)
-            if language_mismatch:
-                reply = await localize_text(state, reply)
-                if not response_matches_language(state, reply):
-                    reply = await message(
-                        state,
-                        "I'm here to help with your journey. What would you like to know?",
-                        "मैं आपकी यात्रा में मदद के लिए यहाँ हूँ। आप क्या जानना चाहेंगे?",
-                        "ನಿಮ್ಮ ಪ್ರಯಾಣಕ್ಕೆ ಸಹಾಯ ಮಾಡಲು ನಾನು ಇಲ್ಲಿದ್ದೇನೆ. ನಿಮಗೆ ಏನು ತಿಳಿಯಬೇಕು?",
-                    )
-            return respond(
-                reply,
-                "navigation_active" if state.get("navigation_active") else "reply",
-                **cleared,
-                navigation_active=bool(state.get("navigation_active")),
+            visit_id = intent.memoryPlaceId or next(
+                iter(re.findall(r"\b(?:node|way|relation):\d+\b", reply)), "",
             )
+            visit = next((item for item in reversed(facts)
+                          if visit_id and item.get("outcome") == "arrived"
+                          and (item.get("destination") or {}).get("id") == visit_id), None)
+            if visit and intent.action == "chat":
+                name = visit["destination"]["name"]
+                nearby = next((place["name"] for place in visit.get("nearby_landmarks", [])
+                               if place.get("name")), None)
+                if not nearby:
+                    try:
+                        references = await tools.get_nearby_landmarks([visit_id])
+                        nearby = next((place.name for place in references.get(visit_id, []) if place.name), None)
+                    except ToolError:
+                        pass
+                if nearby:
+                    reply = await message(state, f"You visited {name} near {nearby}.",
+                                          f"आप {nearby} के पास {name} गए थे।",
+                                          f"ನೀವು {nearby} ಹತ್ತಿರದ {name} ಗೆ ಹೋಗಿದ್ದಿರಿ.")
+                else:
+                    reply = await message(state, f"You visited {name}.", f"आप {name} गए थे।",
+                                          f"ನೀವು {name} ಗೆ ಹೋಗಿದ್ದಿರಿ.")
+            reply = re.sub(r"\s*\(\s*(?:node|way|relation):\d+\s*\)|\b(?:node|way|relation):\d+\b",
+                           "", reply).strip()
+            if reply:
+                if not response_matches_language(state, reply):
+                    reply = await localize_text(state, reply)
+                    if not response_matches_language(state, reply):
+                        reply = await message(state, "I'm here to help with your journey. What would you like to know?",
+                            "मैं आपकी यात्रा में मदद के लिए यहाँ हूँ। आप क्या जानना चाहेंगे?",
+                            "ನಿಮ್ಮ ಪ್ರಯಾಣಕ್ಕೆ ಸಹಾಯ ಮಾಡಲು ನಾನು ಇಲ್ಲಿದ್ದೇನೆ. ನಿಮಗೆ ಏನು ತಿಳಿಯಬೇಕು?")
+                active = bool(state.get("navigation_active"))
+                return respond(reply, "navigation_active" if active else "reply", **cleared,
+                               navigation_active=active)
         if intent.action == "select" and choices:
             return await offer(state, choices, refresh=False) | cleared
         return respond(await message(state, "What would you like to explore?", "आप कहाँ घूमना चाहेंगे?",
@@ -941,7 +1036,39 @@ def build_graph(tools, model, saver):
                 updates = await node(state)
             finally:
                 logger.info("[perf] component=agent stage=node.%s trace=%s duration_ms=%.3f", name, trace_id.get(), (perf_counter() - started) * 1000)
-            logger.debug("[agent] node_result trace=%s node=%s updates=%r", trace_id.get(), name, updates)
+            if updates.get("next") == "route" and updates.get("destination"):
+                place = updates["destination"]
+                updates["confirmed_place"] = {key: place.get(key) for key in ("id", "name", "category")}
+            trip_id = state.get("trip_id")
+            if name == "navigation_start" and not trip_id:
+                updates.update(trip_id=state["turn"]["turnId"], trip_passed={}, trip_evidence_changed=True)
+            if trip_id and "passed_checkpoint_ids" in updates:
+                current = {**state, **updates}
+                # Arrival responses intentionally clear the route; use its last geometry for facts.
+                if current.get("route") is None:
+                    current["route"] = state.get("route")
+                passed = {**state.get("trip_passed", {}), **{
+                    place["id"]: place for place in trip_facts(current, accumulated=False)["passed_landmarks"]
+                }}
+                if passed != state.get("trip_passed", {}):
+                    updates.update(trip_passed=passed, trip_evidence_changed=True)
+            if trip_id:
+                outcome = None
+                if updates.get("status") in {"arrived", "journey_complete"}:
+                    outcome = "arrived"
+                elif updates.get("navigation_active") is False:
+                    outcome = "cancelled" if updates.get("destination", True) is None else "stopped"
+                elif "route" in updates and updates["route"] is None:
+                    outcome = "replaced"
+                if outcome:
+                    evidence = {**state, "trip_passed": updates.get("trip_passed", state.get("trip_passed", {}))}
+                    updates.update(ended_trip=trip_facts(evidence, outcome), trip_id=None,
+                                   trip_passed={}, navigation_active=False)
+            if updates.get("status") == "arrived" or (
+                state["turn"].get("event") == "navigation_stop" and updates.get("navigation_active") is False
+            ):
+                updates.update(route=None, destination=None, last_reply="", retry="")
+            logger.debug("[agent] node_result trace=%s node=%s status=%s", trace_id.get(), name, updates.get("status"))
             if updates.get("next") == END and updates.get("reply"):
                 text = state.get("pending_text") or state["turn"].get("text")
                 if text:
