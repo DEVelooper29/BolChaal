@@ -201,6 +201,10 @@ def test_route_can_start_from_conversation_and_live_updates_are_event_driven(tmp
         assert arrived["navigationEvent"] == "arrived"
         assert arrived["reply"] == "You have reached Stop 0. Navigation is complete."
         assert arrived["speechSegments"] == [arrived["reply"]]
+        assert arrived["route"] is None and arrived["destination"] is None
+        restored, _ = turn(client, session, event="restore")
+        assert restored["route"] is None and restored["destination"] is None
+        assert restored["status"] == "journey_complete"
         assert ("progress", 77.601) in tools.calls
 
 
@@ -554,3 +558,17 @@ def test_persistent_deviation_reroutes_with_preferences_and_preserves_journey(tm
         turn(client, session, event="navigation_update", coordinates=deviation, accuracy=5)
         assert len(tools.routes) == 2  # cooldown/backoff suppresses immediate repeats
         assert model.calls == 1
+
+
+def test_local_navigation_completion_clears_checkpoint_route(tmp_path):
+    with TestClient(create_app(Settings(checkpoint_path=str(tmp_path / "complete.db")), Tools([0.95]), Model())) as client:
+        session = str(uuid4())
+        turn(client, session, text="Bus stop", coordinates=START)
+        turn(client, session, event="navigation_start")
+        completed, _ = turn(client, session, event="navigation_complete", coordinates=START)
+        assert completed["status"] == "journey_complete"
+        assert completed["route"] is None and completed["destination"] is None
+        restored, _ = turn(client, session, event="restore")
+        assert restored["route"] is None
+        inactive, _ = turn(client, session, event="navigation_update", coordinates=START)
+        assert inactive["status"] == "navigation_inactive"
