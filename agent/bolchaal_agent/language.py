@@ -143,7 +143,7 @@ class Settings(BaseSettings):
     embedding_model: str = "xagi/qwen3-embedding:0.6b-q4_k_m"
     embedding_api_key: SecretStr | None = None
     embedding_model_digest: str | None = None
-    embedding_timeout_seconds: float = 8
+    embedding_timeout_seconds: float = 60
     checkpoint_path: str = "bolchaal.sqlite3"
     groq_api_key: SecretStr | None = None
     groq_llm_model: str = "openai/gpt-oss-20b"
