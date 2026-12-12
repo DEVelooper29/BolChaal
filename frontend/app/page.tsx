@@ -495,6 +495,7 @@ function HomeContent() {
       return null;
     }
     if (sending.current) return null;
+    if (event.event === 'choice') stopSpeaking();
     const backgroundUpdate = event.event === 'navigation_update' || silentCompletion;
     if (event.event === 'text' && phase === 'home') setSimulatedArrival(null);
     const sequence = ++requestSequence.current;
