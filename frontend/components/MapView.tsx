@@ -29,13 +29,14 @@ const EMPTY_LANDMARKS: RouteLandmark[] = [];
 const DEFAULT_CENTER: [number, number] = [77.6101, 12.9352];
 const DEFAULT_MAP_COORDINATE: Coordinates = { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1] };
 
-type MapViewProps = { revealRouteId?: string; routeSearch?: RouteSearchMode | null; routeSearchOrigin?: Coordinates | null; start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
+type MapViewProps = { locationFocus?: Coordinates | null; revealRouteId?: string; routeSearch?: RouteSearchMode | null; routeSearchOrigin?: Coordinates | null; start: Coordinates | null; destination: Coordinates | null; geometry: Coordinates[]; cumulativeDistances?: number[]; travelledDistance?: number; currentLocation?: LocationUpdate | null; landmarks?: RouteLandmark[]; landmarkDiagnostics?: RouteResult['landmarkDiagnostics']; onMapClick?: (point: Coordinates) => void; navigating?: boolean; navigationStatus?: NavigationStatus; simulationMultiplier?: number; developerDock?: HTMLElement | null; nextLandmarkId?: string; phase?: NavigationPhase; onReadyChange?: (ready: boolean) => void; getNavigationHeight?: () => number; getOverviewLeftInset?: () => number; avatar?: NavigationAvatar };
 
-export default function MapView({ revealRouteId, routeSearch = null, routeSearchOrigin, start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight, getOverviewLeftInset, avatar = 'car' }: MapViewProps) {
+export default function MapView({ locationFocus, revealRouteId, routeSearch = null, routeSearchOrigin, start, destination, geometry, cumulativeDistances = [], travelledDistance = 0, currentLocation, landmarks = [], landmarkDiagnostics, onMapClick, navigating = false, navigationStatus, simulationMultiplier = 1, developerDock, nextLandmarkId, phase, onReadyChange, getNavigationHeight, getOverviewLeftInset, avatar = 'car' }: MapViewProps) {
   const uiLanguage = useUiLanguage();
   const text = (value: string) => uiText(uiLanguage ?? 'English', value);
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const appliedLocationFocus = useRef<Coordinates | null>(null);
   const clickHandler = useRef(onMapClick);
   const cameraPhase = useRef<NavigationPhase | undefined>(undefined);
   const originalMaxPitch = useRef<number | null>(null);
@@ -165,6 +166,23 @@ export default function MapView({ revealRouteId, routeSearch = null, routeSearch
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     fitOverview(returningFromNavigation || reduced ? 0 : 600);
   }, [map, ready, canFitOverview, fitOverview]);
+
+  // Explicit location clicks override the automatic route overview once,
+  // without removing route geometry or interfering with the chase camera.
+  useEffect(() => {
+    if (!map || !ready || !canFitOverview || !locationFocus || appliedLocationFocus.current === locationFocus) return;
+    const width = map.getContainer().clientWidth;
+    if (!width) return;
+    appliedLocationFocus.current = locationFocus;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const inset = Math.min(width * .65, Math.max(0, getOverviewLeftInset?.() ?? 0));
+    map.stop();
+    map.easeTo({
+      center: toLngLat(locationFocus), zoom: Math.max(16, Math.min(18, map.getZoom())),
+      pitch: 0, bearing: 0, padding: {top:0,right:0,bottom:0,left:0},
+      offset: [inset / 2, 0], duration: reduced ? 0 : 650,
+    });
+  }, [map, ready, canFitOverview, locationFocus, getOverviewLeftInset]);
 
   // Lift the map's pitch ceiling only for walking; restore the original
   // ceiling when the user leaves walking mode or returns to the overview.
