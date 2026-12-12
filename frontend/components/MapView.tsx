@@ -61,6 +61,7 @@ export default function MapView({ locationFocus, revealRouteId, routeSearch = nu
   vehicleTuningRef.current = vehicleTuning;
   // Include the actual endpoint pins as well as every vertex of the route.
   const points = useMemo(() => [...(start ? [start] : []), ...geometry, ...(destination ? [destination] : [])], [destination, geometry, start]);
+  const routeLength = cumulativeDistances.at(-1) ?? 0;
   const fitOverview = useCallback((duration: number) => {
     if (!map || !ready || !canFitOverview || !points.length) return;
     const { clientWidth: width, clientHeight: height } = map.getContainer();
@@ -81,8 +82,9 @@ export default function MapView({ locationFocus, revealRouteId, routeSearch = nu
       return;
     }
     const bounds = points.reduce((value, point) => value.extend(toLngLat(point)), new maplibregl.LngLatBounds(toLngLat(points[0]), toLngLat(points[0])));
-    map.fitBounds(bounds, { padding, maxZoom: 17, pitch: 0, bearing: 0, duration, linear: true });
-  }, [map, ready, canFitOverview, points, getOverviewLeftInset]);
+    const maxZoom = routeLength > 0 && routeLength <= 50 ? 19 : 17;
+    map.fitBounds(bounds, { padding, maxZoom, pitch: 0, bearing: 0, duration, linear: true });
+  }, [map, ready, canFitOverview, points, getOverviewLeftInset, routeLength]);
   const fitOverviewRef = useRef(fitOverview);
   fitOverviewRef.current = fitOverview;
   const sections = useMemo(() => geometry.length && cumulativeDistances.length === geometry.length ? splitRouteAtDistance(geometry, cumulativeDistances, travelledDistance) : { travelled: [] as Coordinates[], remaining: geometry }, [cumulativeDistances, geometry, travelledDistance]);

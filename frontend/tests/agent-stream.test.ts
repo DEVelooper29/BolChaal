@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mergePreviewRoute, readAgentStream } from '@/lib/agentStream';
-import type { RouteResult } from '@/types';
+import { mergePreviewRoute, readAgentStream, requestAgentTurn } from '@/lib/agentStream';
+import type { AgentTurn, RouteResult } from '@/types';
 
 describe('agent SSE', () => {
   it('handles split frames, ignores wrong turn IDs, and resolves the final response', async () => {
@@ -21,6 +21,15 @@ describe('agent SSE', () => {
 
   it('rejects a disconnected stream without a final event', async () => {
     await expect(readAgentStream(new Response(': keep-alive\n\n'), 'current', vi.fn())).rejects.toThrow('before completion');
+  });
+
+  it('uses the account-aware sender for streaming and JSON fallback', async () => {
+    const turn = { turnId: 'current' } as AgentTurn;
+    const send = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ status: 'route_ready' }));
+    await expect(requestAgentTurn(turn, true, vi.fn(), send)).resolves.toEqual({ status: 'route_ready' });
+    expect(send.mock.calls.map(([path]) => path)).toEqual(['/agent/turn/stream', '/agent/turn']);
+    expect(send.mock.calls[0][1]).toBe(send.mock.calls[1][1]);
   });
 
   it('preserves geometry and landmark identity for the same route', () => {

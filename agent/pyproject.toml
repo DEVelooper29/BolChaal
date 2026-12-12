@@ -2,7 +2,15 @@
 name = "bolchaal-agent"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["fastapi", "uvicorn", "httpx", "pydantic-settings", "langgraph", "langgraph-checkpoint-sqlite"]
+dependencies = [
+    "fastapi",
+ "uvicorn",
+ "httpx",
+ "pydantic-settings",
+ "langgraph",
+ "langgraph-checkpoint-sqlite",
+ "tzdata>=2026.6",
+]
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "bolchaal-backend"]
