@@ -243,7 +243,11 @@ async def search_destinations(
     if landmark_supabase is None:
         raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
     settings = settings or get_settings()
-    category = destination_category(query)
+    proximity = re.fullmatch(r"(?:the )?(?:nearest|closest) (.+)", normalize_destination_query(query))
+    category = destination_category(proximity[1] if proximity else query)
+    nearest = bool(proximity and category)
+    if nearest and origin is None:
+        raise ApiError(400, "Current coordinates are required to find the nearest destination.")
     # Keep Indic combining characters intact; only interpolate safe tokens
     # into the PostgREST name filter.
     tokens = [token for token in re.split(r"[\s,.;:!?()\[\]{}]+", query)
@@ -253,6 +257,18 @@ async def search_destinations(
         return DestinationSearchResult(results=[], source="landmarks")
     async def lexical_search():
         with perf_span("destination.lexical_search", category_search=bool(category)):
+            if nearest:
+                rows = []
+                while True:
+                    page = await asyncio.to_thread(
+                        _execute, landmark_supabase.table("landmarks").select(LANDMARK_FIELDS)
+                        .eq("category", category).order("osm_type").order("osm_id")
+                        .range(len(rows), len(rows) + 499)
+                    )
+                    if not page.data:
+                        break
+                    rows.extend(page.data)
+                return rows
             if category:
                 return await asyncio.to_thread(
                     _execute, landmark_supabase.table("landmarks")
@@ -311,7 +327,7 @@ async def search_destinations(
             raise ApiError(500, "Landmark search failed.") from response
 
     name_response, alias_response = responses[:2]
-    rows = list(name_response.data or []) if name_response else []
+    rows = name_response if nearest else list(name_response.data or []) if name_response else []
     if alias_response:
         rows.extend(alias_response.data or [])
     if semantic:
@@ -337,8 +353,8 @@ async def search_destinations(
             else:
                 rows.sort(key=lambda row: (str(row.get("name") or "").casefold(), str(row.get("osm_id") or "")))
             selected = [
-                _score_landmark(query, row) | {"match_score": 1.0, "match_type": "category"}
-                for row in rows[:MAX_AMBIGUOUS_RESULTS]
+                _score_landmark(query, row) | {"match_score": 1.0, "match_type": "nearest_category" if nearest else "category"}
+                for row in rows[:1 if nearest else MAX_AMBIGUOUS_RESULTS]
             ]
         elif settings.semantic_search_enabled:
             selected = rank_hybrid(query, rows, origin, settings.embedding_min_similarity)

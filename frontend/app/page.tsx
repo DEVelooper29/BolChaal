@@ -292,6 +292,15 @@ function HomeContent() {
     setSpoken(false);
   }, []);
 
+  useEffect(() => {
+    const interruptOnButton = (event: MouseEvent) => {
+      const button = event.target instanceof Element && event.target.closest('button, [role="button"]');
+      if (button && !button.matches(':disabled, [aria-disabled="true"]')) stopSpeaking();
+    };
+    document.addEventListener('click', interruptOnButton, true);
+    return () => document.removeEventListener('click', interruptOnButton, true);
+  }, [stopSpeaking]);
+
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach(t => t.stop());
     speechQueue.current = [];
@@ -1279,7 +1288,6 @@ function HomeContent() {
     speak={text => speak(text, currentLanguage)}
     onAnswer={answer => {
       if (answer === null) {
-        speak(uiText(currentLanguage, 'Skipping landmark feedback. Thank you for completing your journey.'), currentLanguage);
         setLandmarkFeedback(null);
       } else void submitLandmarkFeedback(answer);
     }}

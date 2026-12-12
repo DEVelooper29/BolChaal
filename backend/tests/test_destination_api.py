@@ -28,6 +28,13 @@ class FakeLandmarkQuery:
     def neq(self, column, value):
         self.calls.append(("neq", column, value)); return self
 
+    def order(self, column):
+        return self
+
+    def range(self, start, end):
+        self.rows = self.rows[start:end + 1]
+        return self
+
     def limit(self, value):
         self.calls.append(("limit", value)); return self
 
@@ -259,6 +266,19 @@ def test_speech_split_misspelling_matches_compound_destination_name():
     assert response.status_code == 200
     assert [row["name"] for row in response.json()["results"]] == ["Brookfield Mall"]
     assert response.json()["results"][0]["matchScore"] > 0.84
+
+
+def test_nearest_category_uses_coordinates_across_all_pages():
+    rows = [landmark(i, name=f"Hospital {i}", category="hospital") for i in range(501)]
+    rows[-1]["latitude"] = 12.901
+    client = client_with(FakeLandmarkSupabase(rows))
+    params = {"q": "nearest hospital", "latitude": 12.9, "longitude": 77.737}
+    result = client.get("/api/places/search", params=params)
+    assert result.status_code == 200
+    assert [(p["id"], p["matchType"]) for p in result.json()["results"]] == [
+        ("node:500", "nearest_category")
+    ]
+    assert client.get("/api/places/search", params={"q": "closest hospital"}).status_code == 400
 
 
 def test_category_continuation_excludes_previously_shown_osm_ids():

@@ -30,7 +30,7 @@ a best-fit language from the utterance and use the supplied language as fallback
 Actions: navigate, select, repeat, distance, clarify, cancel, chat, help, discover, start_navigation, stop_navigation, recall_memory.
 
 - Navigate for a new destination, even a misspelling or a category like museum, meuseum, temple
-  or hospital. Preserve the search terms. A new request takes priority over pending choices.
+  or hospital. For a request to go to the nearest or closest place of a category, use navigate and set destination to 'nearest <category>' in English. Preserve other search terms. A new request takes priority over pending choices.
   This applies when a route is already ready and when the name might match several places.
   Return navigate with the spoken search term and let the search provide selectable matches.
   Never list guessed branches in reply. Reserve clarify for requests where you cannot identify

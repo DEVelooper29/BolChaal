@@ -340,7 +340,6 @@ const hindi: Record<string, string> = {
   "I could not hear that clearly. Please try again.": "मैं आपकी बात साफ़ नहीं सुन पाया। कृपया फिर कोशिश करें।",
   "Something went wrong.": "कुछ गड़बड़ हुई।",
   "Saving your landmark feedback.": "आपकी पहचान-स्थल प्रतिक्रिया सहेजी जा रही है।",
-  "Skipping landmark feedback. Thank you for completing your journey.": "प्रतिक्रिया छोड़ दी गई। यात्रा पूरी करने के लिए धन्यवाद।",
   "Finding a route for your selected travel mode…": "आपके चुने हुए यात्रा तरीके के लिए रास्ता ढूँढा जा रहा है…",
   "Route updated.": "रास्ता अपडेट हो गया है।",
   "Travel mode change failed.": "यात्रा का तरीका नहीं बदला जा सका।",
