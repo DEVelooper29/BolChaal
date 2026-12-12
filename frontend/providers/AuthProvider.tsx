@@ -99,6 +99,11 @@ export function AuthProvider({children}: {children: ReactNode}) {
   }, [uiLanguage]);
 
   const saveUiLanguage = useCallback(async (language: UiLanguage) => {
+    if (!session) {
+      try { window.localStorage.setItem('bolchaal-ui-language', language); } catch { /* memory-only guest preference */ }
+      setUiLanguage(language);
+      return;
+    }
     const { data, error } = await authClient().auth.updateUser({
       data: { bolchaal_language: language },
     });
@@ -112,7 +117,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
     }
     setSession(current => current ? { ...current, user: data.user } : current);
     setUiLanguage(language);
-  }, []);
+  }, [session]);
 
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
     // Only attach bearer tokens to local BolChaal API paths.
