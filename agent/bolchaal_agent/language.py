@@ -140,7 +140,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_publishable_key: SecretStr | None = None
     embedding_base_url: str = "http://127.0.0.1:11434"
-    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_model: str = "xagi/qwen3-embedding:0.6b-q4_k_m"
     embedding_model_digest: str | None = None
     embedding_timeout_seconds: float = 8
     checkpoint_path: str = "bolchaal.sqlite3"

@@ -7,7 +7,7 @@ Run the frontend, FastAPI backend, agent, and memory worker on your machine. The
 1. Use a Supabase development project. It can be hosted or run locally with the Supabase CLI and Docker. Apply the repository's landmark and agent memory migrations to that development database. Load the local landmark seed or a development catalog. The memory migration can also run independently for memory tests.
 2. Configure the frontend and backend with the development Supabase URL and publishable key using the existing auth setup. Create two recoverable test users using Supabase Auth. For a test without OAuth, obtain each user's token through the project's password login endpoint and submit turns over HTTP.
 3. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the agent environment. Give the worker the backend's `SUPABASE_SECRET_KEY` or legacy `SUPABASE_SERVICE_ROLE_KEY` for the same project. This key is server-side only and can bypass row-level security. The agent uses the signed-in user's token for memory reads.
-4. Configure the agent and worker's LLM settings. Run Ollama with `qwen3-embedding:0.6b` or configure the same compatible 1024-dimensional model and digest for both. The worker embeds summaries once. Recall embeds queries only when saved memory is requested.
+4. Configure the agent and worker's LLM settings. Run Ollama and pull the 396 MB quantized model with `ollama pull xagi/qwen3-embedding:0.6b-q4_k_m` or configure the same compatible 1024-dimensional model and digest for both. The worker embeds summaries once. Recall embeds queries only when saved memory is requested.
 
 ## Start and verify
 
