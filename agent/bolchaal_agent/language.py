@@ -45,6 +45,10 @@ Actions: navigate, select, repeat, distance, clarify, cancel, chat, help, discov
   means destination "Marathalli"; Hindi "मुझे क्यूबन पार्क ले चलो" means "Cubbon Park"; Kannada
   "ನನ್ನನ್ನು ಕಬ್ಬನ್ ಪಾರ್ಕ್‌ಗೆ ಕರೆದುಕೊಂಡು ಹೋಗಿ" means "Cubbon Park".
   Preserve place names already spoken in Latin script.
+- Treat a generic category with "near me" or "nearby" as a request for options, even
+  if the utterance starts with "take me to". Use discover with the singular category alone
+  in destination. For example, both "take me to malls near me" and "malls near me"
+  use destination "mall". An explicit nearest/closest request still uses navigate.
 - Discover when they ask what's nearby, what places are available, or where they could go.
   For an unrestricted request, leave destination empty. For a category-specific request or a
   conversational follow-up asking for other/more places of the current kind, put the category
@@ -136,7 +140,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_publishable_key: SecretStr | None = None
     embedding_base_url: str = "http://127.0.0.1:11434"
-    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_model: str = "xagi/qwen3-embedding:0.6b-q4_k_m"
     embedding_model_digest: str | None = None
     embedding_timeout_seconds: float = 8
     checkpoint_path: str = "bolchaal.sqlite3"

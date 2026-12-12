@@ -20,7 +20,17 @@ class Model:
             return Intent(responseLanguage=language, action="repeat")
         if text == "distance":
             return Intent(responseLanguage=language, action="distance")
-        return Intent(responseLanguage=language, action="navigate", destination=text)
+        destinations = {
+            "take me to a meuseum": "meuseum",
+            "I want to go to Siddhapura bus stop": "Siddhapura bus stop",
+            "mujhe siddhapura bustop jaan hai": "siddhapura bustop",
+            "Mujhe Siddhapura bus stop jaana hai": "Siddhapura bus stop",
+        }
+        if text == "which places can I go to?":
+            return Intent(responseLanguage=language, action="discover")
+        if text in {"take me to malls near me", "malls near me"}:
+            return Intent(responseLanguage=language, action="discover", destination="mall")
+        return Intent(responseLanguage=language, action="navigate", destination=destinations.get(text, text))
 
     async def narrate(self, *_):
         return None
@@ -314,9 +324,7 @@ def test_natural_english_and_romanized_hindi_commands_search_the_place_name(
 
     assert reply["status"] == "reply"
     assert tools.queries == [expected_query]
-    # Explicit destination commands are extracted deterministically; an LLM
-    # must not reinterpret the destination under the selected UI language.
-    assert model.calls == 0
+    assert model.calls == 1
 
 
 def test_hindi_route_keeps_canonical_names_but_displays_and_speaks_devanagari(tmp_path):
@@ -453,6 +461,18 @@ def test_approaching_landmark_does_not_introduce_following_landmark_before_cross
     assert "passed" not in update["reply"].casefold()
 
 
+@pytest.mark.parametrize("text", ["take me to malls near me", "malls near me"])
+def test_nearby_mall_requests_use_model_category(tmp_path, text):
+    tools = DestinationRecordingTools([0.9, 0.87])
+    model = Model()
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, model)
+    with TestClient(app) as client:
+        result, _ = turn(client, str(uuid4()), text=text, coordinates=START)
+    assert result["status"] == "awaiting_selection"
+    assert tools.queries == ["mall"]
+    assert model.calls == 1
+
+
 def test_discovery_waits_for_gps_then_returns_choices(tmp_path):
     class DiscoveryTools(Tools):
         async def discover_places(self, start):
@@ -492,6 +512,8 @@ def test_destination_isnt_a_landmark_in_spoken_directions():
 def test_llm_can_continue_current_category_without_phrase_matching(tmp_path):
     class ContinuationModel(Model):
         async def interpret(self, text, choices, previous_query, language, *, auto_detect_language=False, context=None):
+            if text == "take me to mall":
+                return Intent(responseLanguage=language, action="navigate", destination="mall")
             assert previous_query == "mall"
             return Intent(responseLanguage=language, action="discover", destination="mall")
 

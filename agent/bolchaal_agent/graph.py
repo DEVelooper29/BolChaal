@@ -335,35 +335,6 @@ def build_graph(tools, model, saver):
                                    "ಈಗಿನ ಆಯ್ಕೆಗಳಿಂದ ಆರಿಸಿ."))
         text = text or (state.get("pending_text", "") if turn.event == "location" else "")
         normalized = text.casefold().strip(" .!?")
-        destination_request = re.fullmatch(
-            r"\s*(?:please\s+)?(?:"
-            r"take me to|navigate(?: me)? to|directions to|go to|"
-            r"i want to go to|i wanna go to|i would like to go to|i'd like to go to|"
-            r"i want to visit|i'd like to visit"
-            r")\s+(?:(?:a|an|the)\s+)?(.+?)\s*[.!?]*",
-            text, re.IGNORECASE,
-        )
-        # Common romanized-Hindi speech commands should not depend on an LLM
-        # correctly extracting the place name from the locked UI language.
-        roman_hindi_destination = re.fullmatch(
-            r"\s*(?:mujhe|mujhko)\s+(.+?)\s+"
-            r"(?:jaana|jana|jaanaa|jaan)\s+(?:hai|h(?:ai)?)\s*[.!?]*",
-            text, re.IGNORECASE,
-        )
-        destination_match = destination_request or roman_hindi_destination
-        # Historical destinations need recall, not a literal catalog search.
-        historical_reference = bool(re.search(r"\b(?:visited|went|arrived|last week|last time|last trip|previous trip|yesterday|my|our usual)\b|पिछली|पिछले|कल गया|ಹಿಂದಿನ", text, re.IGNORECASE))
-        if not auto_detect_text and not historical_reference and (destination_match or normalized in {"museum", "meuseum", "temple", "hospital"}):
-            query = destination_match[1].strip(" .!?") if destination_match else text
-            if start is None:
-                return await need_location(state, text) | {"choices": [], "choice_id": "", "retry": ""}
-            area = re.fullmatch(r"(.+?)\s+in\s+(.+)", query, re.IGNORECASE)
-            return new_search(area[1], area[2]) | {"start": start} if area else new_search(query) | {"start": start}
-        if not auto_detect_text and normalized in {
-            "what are the nearby places i can go to", "which places can i go to",
-            "what's nearby", "what is nearby", "what places are nearby",
-        }:
-            return await start_discovery(state, start, text)
         # Numeric option labels carry no conversational language signal, so they
         # can use the fast path without suppressing language detection for spoken replies.
         simple_choice_reply = bool(
