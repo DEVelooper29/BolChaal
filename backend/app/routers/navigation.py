@@ -95,6 +95,7 @@ async def route(
         osrm_base_url=settings.osrm_base_url,
         osrm_walking_base_url=getattr(settings, 'osrm_walking_base_url', DEFAULT_WALKING_OSRM_URL),
         osrm_cycling_base_url=getattr(settings, 'osrm_cycling_base_url', DEFAULT_CYCLING_OSRM_URL),
+        osrm_timeout_seconds=settings.osrm_timeout_seconds,
     )
     api_log(
         "route",
