@@ -47,4 +47,14 @@ describe('first-login language setup', () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onSelect).not.toHaveBeenCalled();
   });
+  it('can change the initial saved Hindi preference back to English', async () => {
+    const onSelect = vi.fn().mockResolvedValue(undefined);
+    render(<LanguageSetup open initialLanguage="Hindi" onSelect={onSelect} onClose={vi.fn()}/>);
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('button',{name:'हिन्दी'}).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button',{name:'English'}));
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+    await waitFor(()=>expect(onSelect).toHaveBeenCalledWith('English'));
+  });
 });
