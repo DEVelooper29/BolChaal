@@ -66,11 +66,12 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   useEffect(() => { if (!visible) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { saveProgress('done'); setStep(null); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[visible]);
   useLayoutEffect(() => {
     if (!visible || !step) return;
-    if (phase === 'home' && ['location', 'speak', 'type', 'landmarks', 'start'].includes(step)) onRevealHomePanel?.();
+    const revealPanel = phase === 'home' && Boolean(onRevealHomePanel) && window.matchMedia('(max-width: 1023px)').matches && ['location', 'speak', 'type', 'landmarks', 'start'].includes(step);
+    if (revealPanel) onRevealHomePanel?.();
     const target = getTarget(step,simulation,developerOpen);
     target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' });
     // The mobile panel may have been collapsed when this guide step opened.
-    const revealFrame = requestAnimationFrame(() => target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' }));
+    const revealFrame = revealPanel ? requestAnimationFrame(() => target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' })) : 0;
     let frame = 0;
     const measure = () => {
       const w=window.innerWidth,h=window.innerHeight;
