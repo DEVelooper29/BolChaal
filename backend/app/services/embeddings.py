@@ -29,8 +29,11 @@ async def embed_query(
             timeout=settings.embedding_timeout_seconds,
         ) as owned_http:
             return await embed_query(query, settings, http=owned_http)
+    # Keep credentials scoped to Ollama requests, including prewarm and shared clients.
+    api_key = settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else ""
+    headers = {"X-API-Key": api_key} if api_key else None
     with perf_span("embedding.model_metadata"):
-        tags = await http.get("/api/tags")
+        tags = await http.get("/api/tags", headers=headers)
         tags.raise_for_status()
         digest = next((entry.get("digest") for entry in tags.json()["models"]
                        if settings.embedding_model in (entry.get("name"), entry.get("model"))), None)
@@ -43,7 +46,7 @@ async def embed_query(
             "input": [query_text(query)],
             "truncate": False,
             "keep_alive": settings.embedding_keep_alive,
-        })
+        }, headers=headers)
         response.raise_for_status()
     vectors = response.json()["embeddings"]
     if len(vectors) != 1 or len(vectors[0]) != DIMENSIONS:

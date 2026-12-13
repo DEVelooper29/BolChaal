@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     semantic_search_enabled: bool = False
     embedding_base_url: str = "http://127.0.0.1:11434"
     embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_api_key: SecretStr | None = None
     embedding_model_digest: str | None = None
     embedding_timeout_seconds: float = Field(default=8, gt=0, le=120)
     embedding_prewarm: bool = True
