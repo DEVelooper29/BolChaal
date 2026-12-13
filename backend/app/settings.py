@@ -34,8 +34,9 @@ class Settings(BaseSettings):
     embedding_keep_alive: str = "15m"
     embedding_candidate_limit: int = Field(default=50, ge=5, le=100)
     embedding_min_similarity: float = Field(default=0.68, ge=0, le=1)
-    # Opt-in self-hosted or contracted geocoder.
+    # Optional geocoder; public OSMF requires explicit single-worker opt-in.
     nominatim_base_url: str | None = None
+    nominatim_allow_public: bool = False
     nominatim_user_agent: str = "BolChaal/1.0"
     nominatim_timeout_seconds: float = Field(default=5, gt=0, le=30)
     supabase_url: str | None = None

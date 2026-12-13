@@ -477,3 +477,69 @@ def test_nominatim_provider_error_preserves_no_match():
         response = client.get("/api/destination", params={"q": "Unknown Place"})
         assert response.status_code == 200
         assert response.json() == {"results": [], "source": "landmarks"}
+
+
+def test_public_nominatim_requires_opt_in_and_caches(monkeypatch):
+    import respx
+    from app.services import nominatim
+
+    monkeypatch.setattr(nominatim, "_public_gate", nominatim.PublicNominatimGate())
+    client = client_with(FakeLandmarkSupabase([]))
+    client.app.state.settings = client.app.state.settings.model_copy(
+        update={"nominatim_base_url": "https://nominatim.openstreetmap.org",
+                "nominatim_allow_public": False}
+    )
+    with respx.mock as mock:
+        endpoint = mock.get("https://nominatim.openstreetmap.org/search").respond(json=[
+            {"osm_type": "way", "osm_id": 321, "name": "Cubbon Park",
+             "lat": "12.976", "lon": "77.592", "type": "park"}
+        ])
+        assert client.get("/api/destination", params={"q": "Cubbon Park"}).json()["results"] == []
+        assert endpoint.call_count == 0
+        client.app.state.settings = client.app.state.settings.model_copy(
+            update={"nominatim_allow_public": True}
+        )
+        assert client.get("/api/destination", params={"q": "Cubbon Park"}).json()["source"] == "openstreetmap"
+        assert client.get("/api/places/search", params={"q": "Cubbon Park", "exclude": "way:321"}).json()["count"] == 0
+        assert client.get("/api/destination", params={"q": "Cubbon Park"}).json()["source"] == "openstreetmap"
+        assert endpoint.call_count == 1
+        assert "github.com/DEVelooper29/BolChaal" in endpoint.calls.last.request.headers["User-Agent"]
+
+
+def test_public_nominatim_rate_limit_and_backoff():
+    import asyncio
+    from time import monotonic
+
+    import httpx
+    import respx
+    from app.services.nominatim import PublicNominatimGate, _PUBLIC_INTERVAL
+
+    settings = client_with(FakeLandmarkSupabase([])).app.state.settings
+
+    async def exercise():
+        gate = PublicNominatimGate()
+        starts = []
+
+        def respond(request):
+            starts.append(monotonic())
+            if len(starts) == 3:
+                return httpx.Response(429, headers={"Retry-After": "1200"})
+            return httpx.Response(200, json=[])
+
+        with respx.mock as mock:
+            endpoint = mock.get("https://nominatim.openstreetmap.org/search").mock(side_effect=respond)
+            await asyncio.gather(gate.search("First place", settings), gate.search("Second place", settings))
+            assert starts[1] - starts[0] >= _PUBLIC_INTERVAL - 0.01
+            assert await gate.search("First place", settings) == []
+            assert endpoint.call_count == 2
+            try:
+                await gate.search("Third place", settings)
+            except httpx.HTTPStatusError as exc:
+                assert exc.response.status_code == 429
+            else:
+                raise AssertionError("Expected 429")
+            assert await gate.search("Fourth place", settings) == []
+            assert endpoint.call_count == 3
+            assert gate.blocked_until > monotonic() + 1190
+
+    asyncio.run(exercise())
