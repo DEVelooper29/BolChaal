@@ -1260,3 +1260,88 @@ button.home-location:disabled { opacity:.65; cursor:wait; }
   .voice-companion[data-mobile-panel="collapsed"][data-mobile-attention="true"] .voice-assistant[data-mobile-expanded="true"] { display:flex; grid-column:1/-1; }
   .voice-companion[data-mobile-panel="collapsed"] .voice-hero[data-state="listening"] .voice-orb { outline:3px solid #a0d8bc; outline-offset:2px; }
 }
+
+
+/* Mobile trip dock: reuse the real route card and its existing actions.
+   Keep all desktop and active-navigation presentation intact. */
+.voice-route-metrics .mobile-route-mode { display:none; }
+@media (max-width:1023px) {
+  .home-layout > .home-stage > .home-floating-pane[data-mobile-route-ready="true"] {
+    max-height:min(54dvh,65%);
+    border-radius:20px 20px 0 0;
+    background:#fcfdfb;
+    box-shadow:0 -4px 18px #183d301a;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .mobile-voice-dock-handle {
+    min-height:36px; padding:12px 12px 5px; font-size:11px;
+  }
+  .home-layout > .home-stage > .home-floating-pane[data-mobile-route-ready="true"] > .voice-pane-body {
+    display:grid; grid-template-columns:minmax(0,1fr) 48px;
+    align-items:center; gap:8px; padding:2px 12px max(10px,env(safe-area-inset-bottom));
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-card {
+    display:grid; grid-column:1/-1; grid-template-columns:minmax(0,1fr) auto;
+    align-items:center; gap:8px 12px; order:-3; min-width:0;
+    margin:0; padding:2px 0 0; border:0; border-radius:0;
+    box-shadow:none; background:transparent; animation:none;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-heading { min-width:0; gap:6px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-heading p {
+    font-size:9px; line-height:1.2; letter-spacing:.07em;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-heading h2 {
+    margin:3px 0 0; font-size:17px; line-height:1.2;
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-destination-icon { display:none; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics {
+    margin:0; display:flex; flex-direction:column; align-items:flex-end; gap:3px; text-align:right;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics > strong { font-size:25px; line-height:1; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics strong small { font-size:13px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics > div {
+    display:flex; align-items:center; gap:5px; border:0; padding:0; white-space:nowrap;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics b { font-size:11px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics > div > span:not(.mobile-route-mode) { display:none; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-metrics .mobile-route-mode {
+    display:inline; margin:0; font-size:10px; color:#557361;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .mobile-route-mode::before { content:"· "; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-card > :is(.travel-mode-picker,.travel-mode-status,[data-tour="start"],[data-tour="landmarks"]) { grid-column:1/-1; min-width:0; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-card .travel-mode-picker { margin:0; gap:5px; }
+  .voice-companion[data-mobile-route-ready="true"] .travel-mode-picker button { min-height:44px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-start { min-height:46px; border-radius:13px; font-size:14px; box-shadow:none; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-route-attribution { margin:3px 0 0; font-size:9px; line-height:1.3; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-landmarks { margin:0; padding-top:0; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-landmarks summary { min-height:44px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-pane-body > [data-tour="speak"] { display:contents; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-pane-header { grid-column:1/-1; order:-2; padding-top:7px; border-top:1px solid #e1ebe2; }
+  .voice-companion[data-mobile-route-ready="true"] .service-readiness { grid-column:1/-1; order:-1; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-composer { grid-column:1; grid-row:auto; order:0; min-width:0; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-hero {
+    grid-column:2; grid-row:auto; order:1; width:48px; padding:0; background:none; border:0; box-shadow:none; border-radius:50%;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-orb-row { height:48px; gap:0; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-orb { width:46px; height:46px; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-wave { display:none; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-hero-label {
+    position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .voice-companion[data-mobile-route-ready="true"] .voice-pane-body > [data-tour="location"] { grid-column:1/-1; order:2; }
+  .voice-companion[data-mobile-route-ready="true"] .mobile-assistant-summary { grid-column:1/-1; order:3; }
+  .voice-companion[data-mobile-route-ready="true"] .voice-assistant { grid-column:1/-1; order:4; }
+  /* Collapsed trip: destination, ETA, distance, travel mode and Start only.
+     Retain attribution, actionable errors and the ability to stop a recording. */
+  .home-layout > .home-stage > .home-floating-pane[data-mobile-route-ready="true"][data-mobile-panel="collapsed"] > .voice-pane-body {
+    display:flex; flex-direction:column; align-items:stretch; gap:6px;
+  }
+  .voice-companion[data-mobile-route-ready="true"][data-mobile-panel="collapsed"] .voice-route-card { gap:7px 10px; }
+  .voice-companion[data-mobile-route-ready="true"][data-mobile-panel="collapsed"] :is(.voice-pane-header,.voice-composer,.voice-hero,.travel-mode-picker,.voice-simulate,.voice-landmarks) { display:none; }
+  .voice-companion[data-mobile-route-ready="true"][data-mobile-panel="collapsed"][data-mobile-recording="true"] .voice-hero {
+    display:flex; width:100%; border-radius:12px; justify-content:center; gap:10px;
+  }
+  .voice-companion[data-mobile-route-ready="true"][data-mobile-panel="collapsed"][data-mobile-recording="true"] .voice-hero-label {
+    position:static; width:auto; height:auto; clip-path:none; overflow:visible; white-space:normal;
+  }
+}

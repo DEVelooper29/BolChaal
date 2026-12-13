@@ -178,9 +178,10 @@ function HomeContent() {
   const panelGestureStart = useRef<number | null>(null);
   const panelGestureHandled = useRef(false);
   const revealMobilePanel = useCallback(() => setMobilePanelExpanded(true), []);
-  // Reveal a newly calculated route without preventing manual collapse afterward.
-  const completedRouteId = route?.routeId;
-  useEffect(() => { if (completedRouteId) setMobilePanelExpanded(true); }, [completedRouteId]);
+  // A new destination starts in the mobile trip dock, with the map still visible.
+  // Changing travel mode for the same destination should not close its details.
+  const completedDestinationId = route ? destination?.id : undefined;
+  useEffect(() => { if (completedDestinationId) setMobilePanelExpanded(false); }, [completedDestinationId]);
   useEffect(() => { if (error) setMobilePanelExpanded(true); }, [error]);
   const [promptRevision, setPromptRevision] = useState(0);
   const [dismissedPrompt, setDismissedPrompt] = useState<number | null>(null);
@@ -1147,7 +1148,7 @@ function HomeContent() {
     </header>
     <PrototypeBanner/>
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section ref={homeFloatingPane} id="voice-navigation" aria-label={uiText(currentLanguage, 'Voice navigation and route details')} className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)} data-mobile-panel={mobilePanelExpanded ? 'expanded' : 'collapsed'} data-mobile-attention={Boolean(hasPrompt || busy || error || retryTurn || retryAvailable || spoken)}>
+      <section ref={homeFloatingPane} id="voice-navigation" aria-label={uiText(currentLanguage, 'Voice navigation and route details')} className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)} data-mobile-route-ready={Boolean(!routePreview && destination && route)} data-mobile-recording={listening} data-mobile-panel={mobilePanelExpanded ? 'expanded' : 'collapsed'} data-mobile-attention={Boolean(hasPrompt || busy || error || retryTurn || retryAvailable || spoken)}>
         <button type="button" className="mobile-voice-dock-handle"
           aria-expanded={mobilePanelExpanded} aria-controls="voice-pane-content"
           aria-label={uiText(currentLanguage, mobilePanelExpanded ? 'Collapse voice panel' : 'Expand voice panel')}
@@ -1246,7 +1247,7 @@ function HomeContent() {
             </div>
             <div className="voice-route-metrics">
               <strong>{formatUiNumber(Math.max(1, Math.round(route.durationSeconds / 60)), currentLanguage)}<small> {currentLanguage === 'Hindi' ? 'मिनट' : 'min'}</small></strong>
-              <div><b>{formatDistance(route.distanceMeters, currentLanguage)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span></div>
+              <div><b>{formatDistance(route.distanceMeters, currentLanguage)}</b><span>{uiText(currentLanguage, 'Estimated journey')}</span><span className="mobile-route-mode">{uiText(currentLanguage, travelMode === 'walking' ? 'Walk' : travelMode === 'cycling' ? 'Cycle' : 'Car')}</span></div>
             </div>
             <div className="travel-mode-picker" role="group" aria-label={uiText(currentLanguage, 'Travel mode')}>{([{id:"car",label:"Car",Icon:CarFront},{id:"walking",label:"Walk",Icon:Footprints},{id:"cycling",label:"Cycle",Icon:Bike}] as const).map(({id,label,Icon}) => <button key={id} type="button" aria-pressed={travelMode === id} disabled={!servicesReady || busy || listening || changingTravelMode} onClick={() => void changeTravelMode(id)}><Icon size={17}/>{uiText(currentLanguage, label)}</button>)}</div>
             {changingTravelMode && <p role="status" className="travel-mode-status" >{uiText(currentLanguage, 'Calculating route…')}</p>}
