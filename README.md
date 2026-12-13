@@ -14,7 +14,7 @@ Ask for directions naturally. Clarify places by familiar landmarks. Follow the r
 ![Supabase](https://img.shields.io/badge/Supabase-PostGIS%20%2B%20pgvector-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Quick%20start-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-[**Try it locally**](#quick-start) · [**How it works**](#how-it-works) · [**Mathematics**](#the-mathematics-behind-bolchaal) · [**Performance**](#performance) · [**Developer guide**](docs/DEVELOPMENT.md)
+[**Try it locally**](#quick-start) · [**How it works**](#how-it-works) · [**Mathematics**](#the-mathematics-behind-bolchaal) · [**Performance**](#performance) · [**Remote embeddings**](#remote-ollama-inference) · [**Developer guide**](docs/DEVELOPMENT.md)
 
 </div>
 
@@ -39,6 +39,7 @@ BolChaal explores a more conversational approach: use familiar landmarks as navi
 | **Explore in 3D** | MapLibre maps, 3D buildings, a Three.js vehicle presentation and an interactive simulated navigation mode with speed controls. |
 | **Travel your way** | Car, walking and cycling routes, live GPS or simulation, maneuver cues, off-route warnings and arrival announcements. |
 | **Sign in or continue as a guest** | Optional Supabase authentication with Google sign-in when configured; guest navigation remains available. |
+| **Remember past trips** | Signed-in users can recall processed trip memories across sessions when the memory worker and Supabase memory storage are configured. |
 
 ### Speak in the language you prefer
 
@@ -86,7 +87,12 @@ flowchart TD
     A <--> C[("SQLite checkpoints")]
     B <--> DB[("Supabase<br/>PostGIS + pgvector")]
     B <--> O["OSRM routing"]
-    B <--> E["Ollama embeddings"]
+    B <--> E["Ollama embeddings<br/>Destination search"]
+    A <--> ME["Ollama embeddings<br/>Memory recall"]
+    C --> W["Memory worker · optional"]
+    W --> ME
+    W --> DB
+    A -->|"Saved memory recall"| DB
     A -->|"SSE: route → landmarks → final"| F
     F --> V["Map + spoken guidance"]
 ```
@@ -117,6 +123,10 @@ flowchart LR
 ```
 
 The retrieval branches run concurrently when semantic search is enabled. The backend checks the embedding model digest against the stored vector identity, keeps the model warm and falls back to lexical matching if semantic retrieval is unavailable. Category-only searches retain their dedicated lookup path.
+
+### Cross-session memory
+
+The agent uses SQLite checkpoints for active conversation state. An optional separate memory worker shares that SQLite file, summarizes eligible events and stores model-tagged embeddings and trip facts in Supabase. Signed-in recall uses the user’s authorization; the worker uses a server-side Supabase key for writes. Processed memories can be recalled across sessions, while pending exchanges and active trips remain tied to the local checkpoint file. The worker polls every minute; a terminal trip event or a two-hour pending batch makes work eligible. The agent and worker must use the same embedding model and digest. See the [memory setup guide](docs/agent-memory-local.md).
 
 ### Landmark intelligence
 
@@ -395,6 +405,8 @@ We instrumented the agent and backend, identified sequential database requests a
 | Conversation & orchestration | LangGraph, FastAPI, SQLite checkpoints |
 | Speech & language | Groq Whisper, Groq LLMs, Ollama/Qwen fallback, browser speech synthesis |
 | Search & geography | Supabase PostgreSQL, PostGIS, pgvector, Qwen3-Embedding (1,024 dimensions) |
+| Long-term memory | Optional SQLite memory worker, Supabase memory storage, quantized Qwen3 embeddings |
+| Remote inference | Ollama, optional Nginx API-key reverse proxy and Cloudflare Tunnel |
 | Routing & map data | OSRM, OpenStreetMap |
 | Deployment & testing | Docker Compose, Render, pytest, Vitest |
 
@@ -407,6 +419,8 @@ For a fully local backend, agent and frontend, install **Python 3.11+**, **uv**,
 - Copy `backend/.env.example` to `backend/.env`, `agent/.env.example` to `agent/.env`, and `frontend/.env.example` to `frontend/.env.local`. Fill in the relevant credentials and URLs.
 - Apply the versioned [Supabase migrations](supabase/migrations/) to a compatible database in chronological order after reviewing the setup guides. Import your landmark catalogue; schema migrations alone do not populate it. Do not run the deprecated destructive places migration.
 - To enable semantic search, backfill model-compatible vectors, run `ollama pull qwen3-embedding:0.6b`, and configure `SEMANTIC_SEARCH_ENABLED=true` on the backend. See the [semantic search guide](docs/SEMANTIC_SEARCH_SETUP.md).
+- For signed-in memory, pull `xagi/qwen3-embedding:0.6b-q4_k_m` and configure the agent and optional memory worker with the same model and digest. See the [memory setup guide](docs/agent-memory-local.md).
+- Set `OSRM_TIMEOUT_SECONDS` in the backend environment if routing needs a different timeout (default 60 seconds; valid range greater than 0 through 180 seconds). This applies to both the normal route and agent route paths.
 - Never commit secret or service-role keys. Frontend auth uses only public configuration. See [authentication setup](docs/auth-integration.md).
 
 ### 2. Start the three services
@@ -444,12 +458,172 @@ docker compose -f docker-compose.local.yml up --build -d
 
 If using Ollama from Docker, configure its reachable host URL, including `EMBEDDING_BASE_URL` when semantic search is enabled. For all setup options, endpoint details and mobile testing, see the [developer guide](docs/DEVELOPMENT.md).
 
+## Remote Ollama inference
+
+For the hackathon or development, a single Windows machine can serve both embedding models to the hosted Render backend and agent. This is an optional deployment topology, not a production availability guarantee. The host must remain awake, online and able to run both models.
+
+```mermaid
+flowchart TD
+    B["Render backend · destination search"] --> T["Cloudflare HTTPS tunnel"]
+    A["Render agent · memory recall"] --> T
+    W["Optional memory worker"] --> T
+    T --> N["Nginx · 127.0.0.1:8080 · X-API-Key"]
+    N --> O["Ollama · 127.0.0.1:11434"]
+    O --> E["qwen3-embedding:0.6b"]
+    O --> M["xagi/qwen3-embedding:0.6b-q4_k_m"]
+```
+
+| Caller | Default model | Requests |
+| :--- | :--- | :--- |
+| Backend hybrid search and startup prewarm | `qwen3-embedding:0.6b` | `GET /api/tags`, `POST /api/embed` |
+| Agent recall and memory worker | `xagi/qwen3-embedding:0.6b-q4_k_m` | `POST /api/embed` |
+| Optional LLM fallback (separate configuration) | `qwen3:4b` | `POST /api/chat` |
+
+Both embedding models return 1,024-dimensional vectors, but their stored vectors are not interchangeable. Preserve the backend model/digest used for the landmark backfill and the agent/worker model identity used for saved memories. The backend verifies the actual Ollama digest via `/api/tags`; the agent uses `EMBEDDING_MODEL_DIGEST` if configured, otherwise its model name as the stable identity. Changing a model or its identity requires compatible stored vectors or a re-embedding migration.
+
+### 1. Start Ollama and load models (Windows PowerShell)
+
+Install Ollama for Windows, Nginx for Windows and `cloudflared` before following these steps.
+
+```powershell
+ollama list
+ollama pull qwen3-embedding:0.6b
+ollama pull xagi/qwen3-embedding:0.6b-q4_k_m
+Invoke-RestMethod http://127.0.0.1:11434/api/tags
+```
+
+If the local API is not running, start `ollama serve` in a separate terminal. A port-11434 bind error usually means the Windows Ollama app is already running; verify `/api/tags` before restarting anything.
+
+Optionally warm both models before the demo (subject to available memory):
+
+```powershell
+foreach ($model in @('qwen3-embedding:0.6b', 'xagi/qwen3-embedding:0.6b-q4_k_m')) {
+    $body = @{ model = $model; input = 'Brookfield Mall'; keep_alive = -1 } | ConvertTo-Json
+    $result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:11434/api/embed' -ContentType 'application/json' -Body $body
+    "$model : $($result.embeddings[0].Count) dimensions"
+}
+ollama ps
+```
+
+### 2. Configure the authenticated Nginx proxy
+
+From your Nginx installation, edit `conf/nginx.conf`. Replace the placeholder below with a strong random private key before starting the proxy. Do not commit the real key or expose port 11434 publicly.
+
+```nginx
+worker_processes 1;
+events { worker_connections 256; }
+http {
+    server {
+        listen 127.0.0.1:8080;
+        server_name localhost;
+        if ($http_x_api_key != "REPLACE_WITH_YOUR_SECRET_KEY") { return 403; }
+
+        proxy_set_header Host localhost:11434;
+        proxy_set_header X-API-Key "";
+        proxy_http_version 1.1;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_buffering off;
+        client_max_body_size 1m;
+
+        location = /api/tags {
+            if ($request_method != GET) { return 405; }
+            proxy_pass http://127.0.0.1:11434;
+        }
+        location = /api/embed {
+            if ($request_method != POST) { return 405; }
+            proxy_pass http://127.0.0.1:11434;
+        }
+        location / { return 404; }
+    }
+}
+```
+
+From the Nginx installation directory:
+
+```powershell
+.\nginx.exe -t
+.\nginx.exe                # Start if not already running
+# .\nginx.exe -s reload     # Reload if already running
+```
+
+The proxy accepts only model discovery and embedding inference with the correct key. Model management and `/api/chat` are intentionally blocked. It does not restrict the model name within a valid embedding request; keep the key private and limit access to trusted services. The separate `OLLAMA_BASE_URL` controls LLM fallback, which needs a separately secured chat-capable endpoint if remote fallback is desired.
+
+### 3. Expose the proxy through HTTPS
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8080
+```
+
+Keep this process running. Copy its generated `https://...trycloudflare.com` URL. Quick Tunnel URLs are temporary and may change after restart; update both Render services and any remote memory worker when the URL changes. For persistent deployment use a managed endpoint rather than relying on a laptop or temporary tunnel.
+
+### 4. Configure Render (backend and agent)
+
+Backend environment:
+
+```dotenv
+SEMANTIC_SEARCH_ENABLED=true
+EMBEDDING_BASE_URL=https://YOUR-TUNNEL.trycloudflare.com
+EMBEDDING_API_KEY=YOUR_NGINX_SECRET_KEY
+EMBEDDING_MODEL=qwen3-embedding:0.6b
+EMBEDDING_TIMEOUT_SECONDS=30
+EMBEDDING_PREWARM=true
+EMBEDDING_KEEP_ALIVE=-1
+OSRM_TIMEOUT_SECONDS=60
+```
+
+Agent environment (use the same embedding settings for the optional memory worker):
+
+```dotenv
+EMBEDDING_BASE_URL=https://YOUR-TUNNEL.trycloudflare.com
+EMBEDDING_API_KEY=YOUR_NGINX_SECRET_KEY
+EMBEDDING_MODEL=xagi/qwen3-embedding:0.6b-q4_k_m
+EMBEDDING_TIMEOUT_SECONDS=60
+```
+
+The backend's default embedding timeout is 8 seconds; 30 seconds is an example remote-inference override. The agent default is 60 seconds. Backend startup prewarm defaults to enabled when semantic search is enabled; its normal model keep-alive is 15 minutes, with `-1` optionally requesting indefinite retention. Keep existing database, Groq and backend URL configuration. `EMBEDDING_API_KEY` is optional for direct local Ollama; both clients send `X-API-Key` on their embedding requests only when a non-empty key is configured. Never set this key as a `NEXT_PUBLIC_` variable.
+
+### 5. Verify and monitor
+
+Use the same PowerShell session to supply a private key for tests without putting it in source control:
+
+```powershell
+$secret = Read-Host 'Nginx API key' -AsSecureString
+$headers = @{ 'X-API-Key' = [System.Net.NetworkCredential]::new('', $secret).Password }
+$base = 'http://127.0.0.1:8080' # Repeat with the public HTTPS tunnel URL
+curl.exe -i "$base/api/tags" # Expect 403 without a key
+Invoke-RestMethod "$base/api/tags" -Headers $headers
+foreach ($model in @('qwen3-embedding:0.6b', 'xagi/qwen3-embedding:0.6b-q4_k_m')) {
+    $body = @{ model = $model; input = 'Brookfield Mall' } | ConvertTo-Json
+    $result = Invoke-RestMethod -Method Post -Uri "$base/api/embed" -Headers $headers -ContentType 'application/json' -Body $body
+    "$model : $($result.embeddings[0].Count) dimensions"
+}
+Remove-Variable headers, secret
+```
+
+Expect 1,024 dimensions for each successful request. Redeploy both Render services after setting the variables, then verify destination search and signed-in recall separately; a healthy service alone does not prove embeddings work.
+
+```powershell
+# Live Ollama logs
+Get-Content "$env:LOCALAPPDATA\Ollama\server.log" -Tail 50 -Wait
+
+# Nginx access log, from its installation directory
+Get-Content .\logs\access.log -Tail 50 -Wait
+
+# Loaded models
+ollama ps
+```
+
+A 403 indicates missing or incorrect proxy credentials; 404 may indicate a blocked endpoint or a missing model (check the response and logs); 502 indicates a proxy upstream error. For timeouts check Ollama model loading, tunnel connectivity and the configured service timeout. Semantic search can degrade to lexical lookup, and memory recall can retain exact/text matching, so inspect inference logs rather than assuming a successful navigation proves vector retrieval is active.
+
 ## Repository layout
 
 ```text
 BolChaal/
 ├── frontend/              # UI, map, voice input, simulation and navigation
 ├── agent/                 # LangGraph state machine, tools and conversation
+├── agent memory/          # Optional memory summarization and persistence worker
 ├── backend/               # APIs, hybrid search, route and landmark services
 ├── supabase/migrations/   # Versioned database schema and RPCs
 ├── docs/                  # Setup, design and benchmark guides
@@ -466,10 +640,28 @@ BolChaal/
 | [Landmark relevance](docs/LANDMARK_RELEVANCE_SETUP.md) | Candidate filtering and ranking |
 | [Hybrid search](docs/SEMANTIC_SEARCH_SETUP.md) | Vector search and embedding configuration |
 | [Authentication](docs/auth-integration.md) | Google sign-in and optional phone authentication |
+| [Agent memory](docs/agent-memory-local.md) | Local worker, cross-session recall and validation |
+| [Remote Ollama inference](#remote-ollama-inference) | Authenticated embedding endpoint, Render variables and debugging |
 | [Bhashini TTS](docs/BHASHINI_TTS_SETUP.md) | Optional speech integration setup |
 | [Performance baseline](docs/PERFORMANCE_BASELINE.md) | Reproduce latency measurements |
 
-Run `uv run pytest` in the backend and agent directories after installing test dependencies, and `npm test && npm run typecheck && npm run build` in the frontend.
+Run the same checks as GitHub CI from the respective service directories:
+
+```bash
+# backend/
+uv sync --locked --extra test
+uv run --locked --extra test pytest
+
+# agent/
+uv sync --locked
+uv run --locked pytest
+
+# frontend/
+npm ci
+npm test && npm run typecheck && npm run build
+```
+
+The backend regression tests cover authenticated and unauthenticated embedding requests, startup prewarming, shared clients and propagation of the configured OSRM timeout.
 
 ## What's next?
 
