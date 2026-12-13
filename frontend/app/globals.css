@@ -1236,7 +1236,7 @@ button.home-location:disabled { opacity:.65; cursor:wait; }
   .voice-companion .service-readiness[data-ready="true"] { display:none; }
   .voice-companion .voice-composer { background:#f1f5f0; border-radius:15px; min-height:48px; }
   .voice-companion .voice-composer button { width:44px; height:44px; }
-  .voice-companion[data-mobile-panel="collapsed"] > .voice-pane-body {
+  .home-layout > .home-stage > .home-floating-pane[data-mobile-panel="collapsed"] > .voice-pane-body {
     display:grid; grid-template-columns:minmax(0,1fr) 52px; gap:6px 8px;
   }
   .voice-companion[data-mobile-panel="collapsed"] [data-tour="speak"] { display:contents; }
@@ -1257,6 +1257,6 @@ button.home-location:disabled { opacity:.65; cursor:wait; }
   }
   .voice-companion[data-mobile-panel="collapsed"] .service-readiness { grid-column:1/-1; grid-row:2; }
   .voice-companion[data-mobile-panel="collapsed"] .mobile-assistant-summary { grid-column:1/-1; }
-  .voice-companion[data-mobile-panel="collapsed"] .voice-assistant[data-mobile-expanded="true"] { display:flex; grid-column:1/-1; }
+  .voice-companion[data-mobile-panel="collapsed"][data-mobile-attention="true"] .voice-assistant[data-mobile-expanded="true"] { display:flex; grid-column:1/-1; }
   .voice-companion[data-mobile-panel="collapsed"] .voice-hero[data-state="listening"] .voice-orb { outline:3px solid #a0d8bc; outline-offset:2px; }
 }
