@@ -722,3 +722,9 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 **Built for Bharat. Designed around the way people actually ask for directions.**
 
 </div>
+
+## Starting location and external search
+
+Use the **Live location / Siddapura test** selector in the voice companion. The live option requests browser GPS; the test option uses fixed Siddapura coordinates and simulation. Switching clears previous route and destination choices and starts a fresh navigation conversation unless a location is pending. The mode persists for the browser tab session.
+
+Optional named-destination fallback: set backend `NOMINATIM_BASE_URL` to a self-hosted or contracted Nominatim-compatible provider (base URL without /search), and set `NOMINATIM_USER_AGENT` to an identifying application/contact string. Disabled by default. The shared public OSMF endpoint is not supported; see the [usage policy](https://operations.osmfoundation.org/policies/nominatim/). Only explicit navigation searches with no acceptable local match use this provider; onboarding and generic category discovery remain local. External matches require user confirmation and are not inserted into Supabase. The query and optional area are sent to the geocoder, not GPS coordinates. Route landmark coverage remains limited to imported data.

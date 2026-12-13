@@ -40,7 +40,7 @@ router = APIRouter(prefix="/api", tags=["navigation"])
 async def destination_search(
     request: Request,
     q: str | None = Query(default=None),
-    locality: str = Query(default="Siddapura, Bengaluru"),
+    locality: str = Query(default=""),
 ) -> dict[str, object]:
     raw_query = (q or "").strip()
     if not raw_query:
@@ -48,7 +48,7 @@ async def destination_search(
     query = normalize_destination_query(raw_query)
     if not query:
         raise ApiError(400, "Please say the destination name.")
-    clean_locality = locality.strip() or "Siddapura, Bengaluru"
+    clean_locality = locality.strip()
     landmark_supabase = getattr(request.app.state, "landmark_supabase", None)
     api_log(
         "destination",
@@ -62,6 +62,8 @@ async def destination_search(
         landmark_supabase=landmark_supabase,
         settings=request.app.state.settings,
         embedding_http=getattr(request.app.state, "embedding_http", None),
+        locality=clean_locality,
+        allow_external=True,
     )
     api_log(
         "destination",
@@ -147,6 +149,8 @@ async def scored_search(
         excluded_ids=set(exclude),
         settings=request.app.state.settings,
         embedding_http=getattr(request.app.state, "embedding_http", None),
+        locality=locality.strip(),
+        allow_external=True,
     )
     matches = [
         place.model_dump() | {"matchScore": score, "matchType": match_type}

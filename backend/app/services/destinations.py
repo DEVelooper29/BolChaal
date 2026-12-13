@@ -67,7 +67,7 @@ CATEGORY_TERMS = {
 class DestinationSearchResult:
     results: list[Destination]
     source: str
-    scores: tuple[float, ...] = ()
+    scores: tuple[float | None, ...] = ()
     match_types: tuple[str, ...] = ()
 
 
@@ -239,6 +239,8 @@ async def search_destinations(
     excluded_ids: set[str] | None = None,
     settings: Settings | None = None,
     embedding_http: httpx.AsyncClient | None = None,
+    locality: str = "",
+    allow_external: bool = False,
 ) -> DestinationSearchResult:
     if landmark_supabase is None:
         raise ApiError(503, "API credentials for SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are missing. Please configure them and try again.")
@@ -373,6 +375,18 @@ async def search_destinations(
             locality=locality,
             address=address,
         ))
+    if allow_external and not results and not category and query.strip() and settings.nominatim_base_url:
+        from .nominatim import search_nominatim
+        external = await search_nominatim(
+            query, locality=locality, settings=settings,
+            excluded_ids=excluded_ids or set(),
+        )
+        if external:
+            return DestinationSearchResult(
+                results=external, source="openstreetmap",
+                scores=(None,) * len(external),
+                match_types=("external",) * len(external),
+            )
     return DestinationSearchResult(
         results=results,
         source="landmarks",

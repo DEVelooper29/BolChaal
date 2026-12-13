@@ -620,3 +620,25 @@ def test_local_navigation_completion_clears_checkpoint_route(tmp_path):
         assert restored["route"] is None
         inactive, _ = turn(client, session, event="navigation_update", coordinates=START)
         assert inactive["status"] == "navigation_inactive"
+
+
+def test_external_singleton_requires_confirmation_before_routing(tmp_path):
+    class ExternalTools(Tools):
+        async def search_destination(self, query, locality, start=None, exclude=None):
+            self.calls.append("external")
+            return [Place(id="way:321", name="Cubbon Park", latitude=12.976,
+                          longitude=77.592, source="openstreetmap", matchType="external",
+                          address="Cubbon Park, Bengaluru, India")]
+
+    tools = ExternalTools([])
+    app = create_app(Settings(checkpoint_path=str(tmp_path / "state.db")), tools, Model())
+    with TestClient(app) as client:
+        session = str(uuid4())
+        offered, _ = turn(client, session, text="Cubbon Park", coordinates=START)
+        assert offered["status"] == "awaiting_selection"
+        assert "Cubbon Park, Bengaluru, India" in offered["reply"]
+        assert tools.calls == ["external"]
+        ready, _ = turn(client, session, text="the first one")
+        assert ready["status"] == "route_ready"
+        assert ready["destination"]["id"] == "way:321"
+    assert tools.calls == ["external", ("route", "way:321"), "enrich"]

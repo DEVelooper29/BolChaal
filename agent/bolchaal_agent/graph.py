@@ -210,7 +210,7 @@ def build_graph(tools, model, saver):
             label = choice.get("displayName") or choice["name"]
             if near:
                 label += await message(state, f" near {near}", f", {near} के पास", f", {near} ಹತ್ತಿರ")
-            detail = choice.get("displayLocality") or (choice.get("displayAddress") if choice.get("source") == "openstreetmap" else None)
+            detail = (choice.get("displayAddress") or choice.get("address") or choice.get("displayLocality") or choice.get("locality")) if choice.get("source") == "openstreetmap" else choice.get("displayLocality")
             if detail:
                 label += f" ({detail})"
             names.append(f"{index}. {label}")
@@ -614,7 +614,7 @@ def build_graph(tools, model, saver):
                 f"आप किस {category} जाना चाहते हैं? नाम नहीं पता हो तो मैं आसपास के विकल्प दिखा सकता हूँ।",
                 f"ನೀವು ಯಾವ {category}ಗೆ ಹೋಗಬೇಕು? ಹೆಸರು ಗೊತ್ತಿಲ್ಲದಿದ್ದರೆ ಹತ್ತಿರದ ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸಬಹುದು.",
             ), choices=[], choice_id="", retry="")
-        if len(places) == 1 and places[0].matchType not in {"category", "semantic_candidate"}:
+        if len(places) == 1 and places[0].source == "bolchaal" and places[0].matchType not in {"category", "semantic_candidate"}:
             place = await localize_named_data(state, places[0].model_dump())
             return select(place)
         place_rows = [place.model_dump() for place in places]
@@ -625,8 +625,9 @@ def build_graph(tools, model, saver):
 
     async def nearby(state):
         choices = state["choices"]
+        local_ids = [p["id"] for p in choices if p["source"] == "bolchaal"]
         try:
-            landmarks = await tools.get_nearby_landmarks([p["id"] for p in choices])
+            landmarks = await tools.get_nearby_landmarks(local_ids) if local_ids else {}
         except ToolError as exc:
             if error_reply := await credential_error(state, exc):
                 return error_reply
@@ -677,7 +678,7 @@ def build_graph(tools, model, saver):
         async def calculate():
             return await tools.calculate_route(state["start"], Place.model_validate(destination))
 
-        if not destination.get("nearby"):
+        if destination.get("source") == "bolchaal" and not destination.get("nearby"):
             # OSRM only needs the destination coordinates; nearby references
             # enrich the response but are not inputs to route calculation.
             nearby, result = await asyncio.gather(
