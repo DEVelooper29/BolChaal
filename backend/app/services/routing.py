@@ -2,13 +2,13 @@ import asyncio
 import math
 from time import monotonic
 from typing import Any
-from urllib.parse import urlparse
+from dataclasses import dataclass
 from uuid import uuid4
 
 import httpx
 
 from ..errors import ApiError
-from ..logging import perf_span
+from ..logging import api_log, perf_span
 from ..models import Coordinates, LandmarkDiagnostics, RouteRequest, RouteResult, RouteStep
 from .landmarks import fetch_route_landmarks
 
@@ -32,6 +32,153 @@ async def _get_osrm(http, url, **kwargs):
 
 EARTH_RADIUS_METERS = 6_371_000
 ATTRIBUTION = "Routing by OSRM; map data © OpenStreetMap contributors."
+ORS_ATTRIBUTION = "© openrouteservice.org by HeiGIT | Map data © OpenStreetMap contributors."
+DEFAULT_ORS_URL = "https://api.heigit.org/openrouteservice"
+_OSRM_RETRY_AFTER: dict[str, float] = {}
+_ORS_PROFILES = {"car": "driving-car", "walking": "foot-walking", "cycling": "cycling-regular"}
+_ORS_MANEUVERS = {
+    0: ("turn", "left"), 1: ("turn", "right"),
+    2: ("turn", "sharp left"), 3: ("turn", "sharp right"),
+    4: ("turn", "slight left"), 5: ("turn", "slight right"),
+    6: ("continue", "straight"), 7: ("roundabout", None),
+    8: ("exit roundabout", None), 9: ("turn", "uturn"),
+    10: ("arrive", None), 11: ("depart", None),
+    12: ("fork", "left"), 13: ("fork", "right"),
+}
+
+
+@dataclass
+class ProviderRoute:
+    geometry: list[Coordinates]
+    distance: float
+    duration: float
+    snapped_start: Coordinates
+    snapped_destination: Coordinates
+    steps: list[RouteStep]
+    attribution: str
+
+
+def _nonnegative(value: Any) -> float:
+    result = float(value)
+    if not math.isfinite(result) or result < 0:
+        raise ValueError("Invalid routing metric")
+    return result
+
+
+def _decode_geometry(raw: Any) -> list[Coordinates]:
+    if not isinstance(raw, list) or len(raw) < 2:
+        raise ValueError("Invalid routing geometry")
+    return [Coordinates(latitude=lat, longitude=lon) for lon, lat in raw]
+
+
+def _decode_osrm(data: Any) -> ProviderRoute:
+    if not isinstance(data, dict):
+        raise ValueError("Invalid OSRM response")
+    if data.get("code") in {"NoRoute", "NoSegment"}:
+        raise ApiError(404, "No route found for this destination.")
+    if data.get("code") != "Ok" or not data.get("routes"):
+        raise ValueError("Invalid OSRM response")
+    route = data["routes"][0]
+    geometry = _decode_geometry(route["geometry"]["coordinates"])
+    waypoints = data.get("waypoints") or []
+    steps = _steps(route, geometry[0])
+    if not steps:
+        raise ValueError("Missing navigation steps")
+    for step in steps:
+        _nonnegative(step.distance)
+        _nonnegative(step.duration)
+    return ProviderRoute(
+        geometry, _nonnegative(route["distance"]), _nonnegative(route["duration"]),
+        _coordinates(waypoints[0].get("location") if waypoints else None, geometry[0]),
+        _coordinates(waypoints[-1].get("location") if len(waypoints) > 1 else None, geometry[-1]),
+        steps, ATTRIBUTION,
+    )
+
+
+def _decode_ors(data: Any) -> ProviderRoute:
+    feature = data["features"][0]
+    if feature["geometry"]["type"] != "LineString":
+        raise ValueError("Invalid ORS geometry")
+    geometry = _decode_geometry(feature["geometry"]["coordinates"])
+    properties = feature["properties"]
+    summary = properties["summary"]
+    steps: list[RouteStep] = []
+    distance_along = duration_along = 0.0
+    for segment in properties["segments"]:
+        for raw in segment["steps"]:
+            start_index, end_index = raw["way_points"]
+            if (type(start_index) is not int or type(end_index) is not int
+                    or not 0 <= start_index <= end_index < len(geometry)):
+                raise ValueError("Invalid ORS step geometry indices")
+            kind, modifier = _ORS_MANEUVERS[raw["type"]]
+            distance = _nonnegative(raw["distance"])
+            duration = _nonnegative(raw["duration"])
+            instruction_text = raw["instruction"]
+            if not isinstance(instruction_text, str) or not instruction_text.strip():
+                raise ValueError("Missing ORS instruction")
+            steps.append(RouteStep(
+                index=len(steps), instruction=instruction_text,
+                distance=distance, duration=duration,
+                name=raw.get("name") or None, type=kind, modifier=modifier,
+                maneuverLocation=geometry[start_index],
+                distanceAlongRoute=distance_along, durationAlongRoute=duration_along,
+                exit=raw.get("exit_number"),
+            ))
+            distance_along += distance
+            duration_along += duration
+    if not steps or steps[0].type != "depart" or steps[-1].type != "arrive":
+        raise ValueError("Incomplete ORS navigation steps")
+    return ProviderRoute(
+        geometry, _nonnegative(summary["distance"]), _nonnegative(summary["duration"]),
+        geometry[0], geometry[-1], steps, ORS_ATTRIBUTION,
+    )
+
+
+async def _request_osrm(http, url: str, timeout: float, travel_mode: str) -> ProviderRoute:
+    try:
+        with perf_span("routing.osrm_request", travel_mode=travel_mode):
+            async with asyncio.timeout(timeout):
+                response = await _get_osrm(
+                    http, url,
+                    params={"overview": "full", "geometries": "geojson", "steps": "true"},
+                    timeout=timeout,
+                )
+        if not response.is_success:
+            if response.status_code == 400:
+                data = response.json()
+                if isinstance(data, dict) and data.get("code") in {"NoRoute", "NoSegment"}:
+                    raise ApiError(404, "No route found for this destination.")
+            raise ApiError(502, "Routing service is unavailable.")
+        return _decode_osrm(response.json())
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
+        api_log("routing", "osrm_failed", reason=type(exc).__name__)
+        raise ApiError(502, "Routing service is unavailable.") from exc
+
+
+async def _request_ors(http, request: RouteRequest, base: str, key: str, timeout: float) -> ProviderRoute:
+    profile = _ORS_PROFILES[request.travel_mode]
+    try:
+        with perf_span("routing.ors_request", travel_mode=request.travel_mode):
+            async with asyncio.timeout(timeout):
+                response = await http.post(
+                    f"{base.rstrip('/')}/v2/directions/{profile}/geojson",
+                    headers={"Authorization": key, "Accept": "application/geo+json"},
+                    json={"coordinates": [[request.start.longitude, request.start.latitude],
+                                          [request.destination.longitude, request.destination.latitude]],
+                          "instructions": True, "language": "en", "units": "m"},
+                    timeout=timeout, follow_redirects=False,
+                )
+        if not response.is_success:
+            if response.status_code == 404:
+                data = response.json()
+                if isinstance(data, dict) and isinstance(data.get("error"), dict) and data["error"].get("code") in {2009, 2010}:
+                    raise ApiError(404, "No route found for this destination.")
+            api_log("routing", "ors_http_error", status=response.status_code)
+            raise ApiError(502, "Routing service is unavailable.")
+        return _decode_ors(response.json())
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
+        api_log("routing", "ors_failed", reason=type(exc).__name__)
+        raise ApiError(502, "Routing service is unavailable.") from exc
 
 
 def instruction(step: dict[str, Any]) -> str:
@@ -169,6 +316,11 @@ async def calculate_route(
     osrm_walking_base_url: str = DEFAULT_WALKING_OSRM_URL,
     osrm_cycling_base_url: str = DEFAULT_CYCLING_OSRM_URL,
     osrm_timeout_seconds: float = 60.0,
+    ors_api_key: str | None = None,
+    ors_base_url: str = DEFAULT_ORS_URL,
+    osrm_failover_timeout_seconds: float = 6.0,
+    ors_timeout_seconds: float = 8.0,
+    osrm_cooldown_seconds: float = 30.0,
 ) -> RouteResult:
     start = route_request.start
     destination = route_request.destination
@@ -178,48 +330,38 @@ async def calculate_route(
         f"{base_url.rstrip('/')}/route/v1/driving/"
         f"{start.longitude},{start.latitude};{destination.longitude},{destination.latitude}"
     )
-    try:
-        with perf_span("routing.osrm_request", travel_mode=route_request.travel_mode):
-            response = await _get_osrm(http,
-                url,
-                params={"overview": "full", "geometries": "geojson", "steps": "true"},
-                timeout=osrm_timeout_seconds,
-            )
-    except httpx.HTTPError as exc:
-        print(
-            f"[routing] OSRM request failed: "
-            f"host={urlparse(url).hostname} "
-            f"error={type(exc).__name__}: {exc!r}",
-            flush=True,
-        )
-        raise ApiError(502, "Routing service is unavailable.") from exc
-    if not response.is_success:
-        raise ApiError(502, "Routing service is unavailable.")
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise ApiError(404, "No route found for this destination.") from exc
-    if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):
-        raise ApiError(404, "No route found for this destination.")
+    primary_error: ApiError | None = None
+    provider_route: ProviderRoute | None = None
+    if ors_api_key and monotonic() < _OSRM_RETRY_AFTER.get(base_url, 0):
+        api_log("routing", "osrm_cooldown", travel_mode=route_request.travel_mode)
+        primary_error = ApiError(502, "Routing service is unavailable.")
+    else:
+        try:
+            timeout = min(osrm_timeout_seconds, osrm_failover_timeout_seconds) if ors_api_key else osrm_timeout_seconds
+            provider_route = await _request_osrm(http, url, timeout, route_request.travel_mode)
+            _OSRM_RETRY_AFTER.pop(base_url, None)
+        except ApiError as exc:
+            primary_error = exc
+            if ors_api_key and exc.status_code == 502:
+                _OSRM_RETRY_AFTER[base_url] = monotonic() + osrm_cooldown_seconds
+    if provider_route is None:
+        if not ors_api_key:
+            raise primary_error
+        api_log("routing", "fallback_started", provider="openrouteservice", travel_mode=route_request.travel_mode)
+        try:
+            provider_route = await _request_ors(http, route_request, ors_base_url, ors_api_key, ors_timeout_seconds)
+        except ApiError as exc:
+            if primary_error.status_code == 404 and exc.status_code == 404:
+                raise ApiError(404, "No route found for this destination.") from exc
+            raise ApiError(502, "Routing service is unavailable.") from exc
+        api_log("routing", "fallback_completed", provider="openrouteservice", travel_mode=route_request.travel_mode)
 
     with perf_span("routing.geometry_decode"):
-        route = data["routes"][0]
-        raw_coordinates = (route.get("geometry") or {}).get("coordinates") or []
-        geometry = [
-            Coordinates(latitude=float(latitude), longitude=float(longitude))
-            for longitude, latitude in raw_coordinates
-        ]
-        if not geometry:
-            raise ApiError(404, "No route found for this destination.")
+        geometry = provider_route.geometry
         cumulative_distances = cumulative_geometry_distances(geometry)
-        waypoints = data.get("waypoints") or []
-        snapped_start = _coordinates(
-            waypoints[0].get("location") if len(waypoints) > 0 else None, geometry[0]
-        )
-        snapped_destination = _coordinates(
-            waypoints[-1].get("location") if len(waypoints) > 1 else None, geometry[-1]
-        )
-        route_geojson = {"type": "LineString", "coordinates": raw_coordinates}
+        route_geojson = {"type": "LineString", "coordinates": [
+            [point.longitude, point.latitude] for point in geometry
+        ]}
     landmark_result = await fetch_route_landmarks(
         client=landmark_supabase,
         route_geojson=route_geojson,
@@ -236,14 +378,14 @@ async def calculate_route(
     return RouteResult(
         travelMode=route_request.travel_mode,
         routeId=str(uuid4()),
-        distanceMeters=float(route.get("distance") or 0.0),
-        durationSeconds=float(route.get("duration") or 0.0),
+        distanceMeters=provider_route.distance,
+        durationSeconds=provider_route.duration,
         geometry=geometry,
         cumulativeDistances=cumulative_distances,
         geometryLengthMeters=cumulative_distances[-1],
-        snappedStart=snapped_start,
-        snappedDestination=snapped_destination,
-        steps=_steps(route, geometry[0]),
+        snappedStart=provider_route.snapped_start,
+        snappedDestination=provider_route.snapped_destination,
+        steps=provider_route.steps,
         landmarks=landmark_result.landmarks,
         landmarkStatus=landmark_result.status,
         landmarkDiagnostics=(
@@ -256,5 +398,5 @@ async def calculate_route(
             if include_landmark_diagnostics
             else None
         ),
-        attribution=ATTRIBUTION,
+        attribution=provider_route.attribution,
     )

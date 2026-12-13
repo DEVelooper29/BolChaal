@@ -398,3 +398,99 @@ def test_transport_modes_select_distinct_osrm_graphs():
     count = len(http.calls)
     assert client.post("/api/route", json=valid_body() | {"travelMode": "invalid"}).status_code in (400, 422)
     assert len(http.calls) == count
+
+
+def ors_route():
+    return {
+        "type": "FeatureCollection",
+        "features": [{
+            "geometry": {"type": "LineString", "coordinates": [[77.6, 12.9], [77.605, 12.905], [77.61, 12.91]]},
+            "properties": {
+                "summary": {"distance": 1600, "duration": 450},
+                "segments": [{"steps": [
+                    {"type": 11, "instruction": "Head north", "distance": 800, "duration": 200, "way_points": [0, 1]},
+                    {"type": 1, "instruction": "Turn right", "distance": 800, "duration": 250, "way_points": [1, 2]},
+                    {"type": 10, "instruction": "Arrive", "distance": 0, "duration": 0, "way_points": [2, 2]},
+                ]}],
+            },
+        }],
+    }
+
+
+def fallback_client(monkeypatch, primary, fallback, supabase=None):
+    import httpx
+    from app.services import routing
+    monkeypatch.setattr(routing, "_OSRM_RETRY_AFTER", {})
+    client, _ = route_client(primary, supabase)
+    client.app.state.settings = Settings(
+        _env_file=None, osrm_base_url="https://router.test",
+        osrm_walking_base_url="https://router.test/foot",
+        osrm_cycling_base_url="https://router.test/bike",
+        ors_api_key="test-key",
+    )
+
+    class HTTP(FakeHTTP):
+        async def get(self, url, **kwargs):
+            self.calls.append({"method": "GET", "url": url, **kwargs})
+            if isinstance(primary, Exception):
+                raise primary
+            return primary
+
+        async def post(self, url, **kwargs):
+            self.calls.append({"method": "POST", "url": url, **kwargs})
+            return fallback
+
+    http = HTTP(primary)
+    client.app.state.http = http
+    return client, http
+
+
+def test_ors_fallback_preserves_geometry_steps_and_landmarks(monkeypatch):
+    supabase = LandmarkSupabase([landmark(10, progress=0.5)])
+    client, http = fallback_client(monkeypatch, FakeResponse(503), FakeResponse(payload=ors_route()), supabase)
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["distanceMeters"] == 1600
+    assert payload["durationSeconds"] == 450
+    assert payload["steps"][1]["modifier"] == "right"
+    assert payload["steps"][1]["distanceAlongRoute"] == 800
+    assert payload["steps"][1]["maneuverLocation"] == payload["geometry"][1]
+    assert payload["steps"][-1]["type"] == "arrive"
+    assert "openrouteservice" in payload["attribution"]
+    assert supabase.calls["rpc"][0][1]["route_geojson"]["coordinates"] == ors_route()["features"][0]["geometry"]["coordinates"]
+    assert http.calls[0]["timeout"] == 6
+    assert http.calls[1]["headers"]["Authorization"] == "test-key"
+    assert http.calls[1]["url"] == "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson"
+    assert client.post("/api/routes", json=valid_body()).status_code == 200
+    assert [call["method"] for call in http.calls] == ["GET", "POST", "POST"]
+
+
+def test_ors_profiles_and_no_route_fallback(monkeypatch):
+    client, http = fallback_client(monkeypatch, FakeResponse(payload={"code": "NoRoute"}), FakeResponse(payload=ors_route()))
+    for mode, profile in [("walking", "foot-walking"), ("cycling", "cycling-regular")]:
+        response = client.post("/api/routes", json=valid_body() | {"travelMode": mode})
+        assert response.status_code == 200
+        assert response.json()["travelMode"] == mode
+        assert http.calls[-1]["url"].endswith(f"/{profile}/geojson")
+
+
+def test_ors_not_called_on_primary_success(monkeypatch):
+    client, http = fallback_client(monkeypatch, FakeResponse(payload=osrm_route()), FakeResponse(503))
+    assert client.post("/api/route", json=valid_body()).status_code == 200
+    assert [call["method"] for call in http.calls] == ["GET"]
+
+
+def test_ors_fallback_on_timeout_and_invalid_response(monkeypatch):
+    import httpx
+    for primary in [httpx.ReadTimeout("timeout"), FakeResponse(payload={"code": "Ok", "routes": [{}]})]:
+        client, http = fallback_client(monkeypatch, primary, FakeResponse(payload=ors_route()))
+        assert client.post("/api/routes", json=valid_body()).status_code == 200
+        assert [call["method"] for call in http.calls] == ["GET", "POST"]
+
+
+def test_both_providers_fail_without_fake_route(monkeypatch):
+    client, _ = fallback_client(monkeypatch, FakeResponse(503), FakeResponse(429))
+    assert client.post("/api/routes", json=valid_body()).status_code == 502
+    client, _ = fallback_client(monkeypatch, FakeResponse(payload={"code": "NoRoute"}), FakeResponse(404, {"error": {"code": 2009}}))
+    assert client.post("/api/routes", json=valid_body()).status_code == 404
