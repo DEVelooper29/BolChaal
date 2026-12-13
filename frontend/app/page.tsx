@@ -6,7 +6,7 @@ import { LoginModal } from '@/components/auth/LoginModal';
 import { AccountChip } from '@/components/auth/AccountChip';
 import LoadingScreen from '@/components/LoadingScreen';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, Bike, CarFront, Footprints, ChevronDown, CircleHelp, Keyboard, LocateFixed, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
+import { ArrowUp, AudioLines, Bike, CarFront, Footprints, ChevronDown, CircleHelp, Keyboard, MapPin, Mic, Navigation, Pause, PlayCircle, Route, Sparkles, Terminal, Volume2 } from 'lucide-react';
 import type { LocationProviderMode, NavigationEvent } from '@/lib/navigation/types';
 import type { AgentEvent, AgentResponse, AgentTurn, Coordinates, Destination, RouteResult, TravelMode } from '@/types';
 import DeveloperConsole, { type PanePreview } from '@/components/home/DeveloperConsole';
@@ -18,6 +18,7 @@ import LanguageMenu from '@/components/home/LanguageMenu';
 import LanguageSetup from '@/components/home/LanguageSetup';
 import { formatUiNumber, uiMessage, uiText, type UiLanguage } from '@/lib/i18n';
 import MobileChoiceSheet from '@/components/home/MobileChoiceSheet';
+import LocationModePicker from '@/components/home/LocationModePicker';
 import { FALLBACK_LANGUAGES, type LanguageOption } from '@/lib/languages';
 import { SIDDAPURA_DEMO_LOCATION, DEMO_DESTINATION_EXAMPLE } from '@/lib/navigation/demoLocation';
 import NavigationView from '@/components/navigation/NavigationView';
@@ -588,7 +589,7 @@ function HomeContent() {
         setRoute(previous => finalRoute && previous?.routeId === finalRoute.routeId && !preview && !result.retryAvailable && event.event !== 'retry'
           ? previous : finalRoute ?? (phase !== 'home' || event.event === 'navigation_start' ? previous : null));
         setRoutePreview(null);
-        if (result.start && !hasFreshLocation.current) setStart(result.start);
+        if (result.start && !hasFreshLocation.current && sessionStorage.getItem('bolchaal-demo-location') !== 'true') setStart(result.start);
       }
       if (result.reply && result.status !== 'arrived' && !(arrivalAnnounced.current && result.navigationEvent)) {
         setStatus(result.reply);
@@ -781,6 +782,7 @@ function HomeContent() {
 
   const beginRecording = async () => {
     if (!servicesReady) { setStatus(startupMessage); return; }
+    if (phaseRef.current === 'home' && locationRequestPending.current) return;
     setError('');
     clientLog('recording_permission_requested');
     try {
@@ -801,21 +803,31 @@ function HomeContent() {
 
   const stopRecording = () => { const recorder = recorderRef.current; if (!recorder || recorder.state === 'inactive') return; clientLog('recording_stop_requested'); recorder.stop(); setListening(false); setStatus(uiText(currentLanguage, 'Processing your voice…')); };
 
+  const resetOriginContext = () => {
+    setRoute(null); setRoutePreview(null); setDestination(null); setAnimatedRouteId(null);
+    setChoices([]); setChoiceSetId(null); setRetryTurn(null); setRetryAvailable(false);
+    setPendingVoiceStart(false); setMapSearchPending(null); stopSpeaking();
+    hasFreshLocation.current = true;
+    if (!needsLocation) sessionStorage.removeItem(agentSessionKey);
+  };
+
   const requestLocation = async () => {
-    if (locationRequestPending.current || busy || listening || sending.current) return;
+    if (phaseRef.current !== 'home' || locationRequestPending.current || busy || listening || sending.current || simulationRoutePending || travelModeChanging.current) return;
     setSimulatedArrival(null);
     locationRequestPending.current = true;
     setLocationPending(true);
     try {
       setError('');
       setLocationError(false);
+      resetOriginContext();
+      setStart(null); setLocationFocus(null);
       setDemoLocation(false);
       sessionStorage.removeItem('bolchaal-demo-location');
       setStatus(uiText(currentLanguage, 'Getting your current location…'));
       const coordinates = await getLocation();
+      setLocationFocus({...coordinates});
       if (needsLocation) await submit({ event: 'location' }, coordinates);
       else {
-        if (route) { setRoute(null); setDestination(null); }
         setStatus(uiText(currentLanguage, 'Your location is ready. Tell me your destination.'));
       }
     } catch (cause) {
@@ -857,15 +869,16 @@ function HomeContent() {
   };
 
   const useDemoLocation = async () => {
-    if (busy || listening || sending.current) return;
+    if (phaseRef.current !== 'home' || locationRequestPending.current || busy || listening || sending.current || simulationRoutePending || travelModeChanging.current) return;
     setSimulatedArrival(null);
-    setError('');
+    setError(''); setLocationError(false);
+    resetOriginContext();
     setDemoLocation(true);
     sessionStorage.setItem('bolchaal-demo-location', 'true');
     setStart(SIDDAPURA_DEMO_LOCATION);
+    setLocationFocus({...SIDDAPURA_DEMO_LOCATION});
     if (needsLocation) await submit({ event: 'location' }, SIDDAPURA_DEMO_LOCATION);
     else {
-      setRoute(null); setDestination(null);
       setStatus(uiText(currentLanguage, 'Siddapura demo location is ready. Tell me where you want to go.'));
     }
   };
@@ -915,7 +928,7 @@ function HomeContent() {
   };
 
   const beginNavigation = async (mode: LocationProviderMode) => {
-    if (!servicesReady || startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
+    if (!servicesReady || locationRequestPending.current || startPending.current || phase !== 'home' || !route || !mapReady || sending.current) return;
     if (demoLocation) mode = 'simulation';
     startPending.current = true;
     lastNavigationUpdate.current = 0;
@@ -1151,7 +1164,7 @@ function HomeContent() {
           <div className="voice-hero" data-state={listening ? 'listening' : busy || !servicesReady ? 'processing' : 'idle'}>
             <div ref={waveformRef} className="voice-orb-row">
               <div className="voice-wave" aria-hidden="true">{[12, 23, 16, 32, 21, 13].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${i * 95}ms` }}/>)}</div>
-              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy || !servicesReady} aria-label={uiText(currentLanguage, listening ? 'Stop recording' : !servicesReady ? 'Navigation services are starting' : 'Start recording')} aria-pressed={listening} className="voice-orb">
+              <button type="button" onClick={listening ? stopRecording : beginRecording} disabled={busy || locationPending || !servicesReady} aria-label={uiText(currentLanguage, listening ? 'Stop recording' : !servicesReady ? 'Navigation services are starting' : 'Start recording')} aria-pressed={listening} className="voice-orb">
                 {listening ? <Pause size={30} aria-hidden="true"/> : <Mic size={30} aria-hidden="true"/>}
               </button>
               <div className="voice-wave" aria-hidden="true">{[13, 21, 32, 16, 23, 12].map((height, i) => <i key={i} data-wave-bar style={{ height, animationDelay: `${(5-i) * 95}ms` }}/>)}</div>
@@ -1161,19 +1174,17 @@ function HomeContent() {
           </div>
 
           </div>
-          <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && servicesReady && !busy && !listening) void submit({ event: 'text', text }, start ?? undefined); }}>
+          <form data-tour="type" className="voice-composer" onSubmit={event => { event.preventDefault(); const text = transcript.trim(); if (text && servicesReady && !busy && !listening && !locationRequestPending.current) void submit({ event: 'text', text }, start ?? undefined); }}>
             <Keyboard size={17} aria-hidden="true"/>
             <input id="heard-input" aria-label={uiText(currentLanguage, 'Heard transcript or typed request')} value={transcript} maxLength={1000} onChange={event => setTranscript(event.target.value)} disabled={!servicesReady} placeholder={uiText(currentLanguage, servicesReady ? 'Or type a destination…' : 'Connecting to navigation services…')}/>
-            <button type="submit" aria-label={uiText(currentLanguage, 'Send request')} title={uiText(currentLanguage, 'Send request')} disabled={!servicesReady || busy || listening || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
+            <button type="submit" aria-label={uiText(currentLanguage, 'Send request')} title={uiText(currentLanguage, 'Send request')} disabled={!servicesReady || busy || listening || locationPending || !transcript.trim()}><ArrowUp size={18} aria-hidden="true"/></button>
           </form>
           <div data-tour="location">
+          <LocationModePicker demo={demoLocation} pending={locationPending} unavailable={locationError}
+            language={currentLanguage} disabled={busy || listening || phase !== 'home' || changingTravelMode || simulationRoutePending}
+            onLive={() => void requestLocation()} onDemo={() => void useDemoLocation()}/>
           <div className="voice-quick-actions">
-            <button type="button" onClick={requestLocation} disabled={busy || listening || locationPending}><LocateFixed size={16} aria-hidden="true"/>{uiText(currentLanguage, locationPending ? 'Getting location…' : locationError ? 'Retry location' : needsLocation ? 'Share location' : 'My location')}</button>
             <button type="button" onClick={stopSpeaking}><Volume2 size={16} aria-hidden="true"/>{uiText(currentLanguage, spoken ? 'Stop speaking' : 'Stop audio')}</button>
-          </div>
-          <div className="demo-location-notice" data-selected={demoLocation}>
-            <MapPin size={17} aria-hidden="true"/><div><strong>{uiText(currentLanguage, demoLocation ? 'Siddapura demo location active' : 'Explore from Siddapura')}</strong><p>{uiText(currentLanguage, demoLocation ? 'Journeys use simulation, not your live GPS.' : 'Try the prototype without GPS, inside our landmark coverage area.')}</p></div>
-            <button type="button" disabled={busy || listening || locationPending || demoLocation} onClick={() => void useDemoLocation()}>{uiText(currentLanguage, demoLocation ? 'Set ✓' : 'Use Siddapura')}</button>
           </div>
           </div>
           <button type="button" className="mobile-assistant-summary" aria-expanded={hasPrompt ? dismissedPrompt !== promptRevision : mobileDetails || Boolean(error || retryTurn || retryAvailable)} aria-controls={hasPrompt ? 'mobile-agent-sheet' : 'assistant-details'} onClick={() => hasPrompt ? setDismissedPrompt(null) : setMobileDetails(value => !value)}>
@@ -1184,8 +1195,8 @@ function HomeContent() {
             <div className="voice-assistant-content">
               <div className="voice-assistant-label">{uiText(currentLanguage, 'YOUR ASSISTANT')} {spoken && <span className="voice-speaking">{uiText(currentLanguage, 'Speaking')}</span>}</div>
               <p aria-live="polite">{uiMessage(currentLanguage, status)}</p>
-              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{formatUiNumber(index + 1, currentLanguage)}. {choice.displayName ?? choice.name}</span>{choice.nearby?.length ? <small>{uiText(currentLanguage, 'Near')} {choice.nearby.map(item => item.displayName ?? item.name).join(', ')}</small> : null}</button></li>)}</ol>}
-              {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>{uiText(currentLanguage, 'Retry request')}</button>}
+              {choices.length > 0 && <ol className="voice-choices">{choices.map((choice, index) => <li key={choice.id}><button disabled={busy || listening || locationPending} onClick={() => void submit({ event: 'choice', candidateId: choice.id, choiceSetId: choiceSetId ?? undefined }, start ?? undefined)}><span>{formatUiNumber(index + 1, currentLanguage)}. {choice.displayName ?? choice.name}</span>{choice.nearby?.length ? <small>{uiText(currentLanguage, 'Near')} {choice.nearby.map(item => item.displayName ?? item.name).join(', ')}</small> : null}</button></li>)}</ol>}
+              {(retryTurn || retryAvailable) && <button type="button" className="voice-retry" disabled={busy || listening || locationPending} onClick={() => retryTurn ? void submit(retryTurn, undefined, retryTurn) : void submit({ event: 'retry' })}>{uiText(currentLanguage, 'Retry request')}</button>}
               {error && <p role="alert" className="voice-error">{uiMessage(currentLanguage, error)}</p>}
             </div>
           </div>
@@ -1265,7 +1276,7 @@ function HomeContent() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening || locationPending} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   {panePreview === 'language' && <LanguageSetup open catalogue={languageOptions} initialLanguage={currentLanguage} onClose={()=>setPanePreview(null)} onSelect={async ()=>{setPanePreview(null);}}/>}
   {panePreview === 'landmarks' && <LandmarkOnboarding open preview language={currentLanguage} request={async ()=>{throw new Error('Preview cannot write preferences');}} speak={(text,_replyLanguage,onComplete)=>speak(text,currentLanguage,undefined,'landmark',undefined,onComplete)} stopSpeaking={stopSpeaking} onClose={()=>{stopSpeaking();setPanePreview(null);}} onComplete={()=>{stopSpeaking();setPanePreview(null);}}/>}
   {panePreview === 'feedback' && <LandmarkFeedback open language={currentLanguage} saving={false} error="" onAnswer={()=>setPanePreview(null)}/>}
