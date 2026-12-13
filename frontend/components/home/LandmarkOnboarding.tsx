@@ -83,12 +83,12 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
   };
   const stopCapture = () => { cancelCapture(); resetIndicators(); };
 
-  const captureLandmark = (index: number, generation: number, sequential: boolean, attempt = 0) => {
+  const captureLandmark = (index: number, generation: number, sequential: boolean, attempt = 0, repeatPrompt = true) => {
     if (!isCurrent(generation)) return;
     setPromptingIndex(index);
     setListeningIndex(null);
     setError('');
-    speakRef.current(promptLabel(index), languageRef.current, () => {
+    const startListening = () => {
       if (!isCurrent(generation)) return;
       const speechWindow = window as unknown as {
         SpeechRecognition?: new () => SpeechRecognitionLike;
@@ -136,7 +136,10 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         if (failed) return;
         if (!received) {
           if (attempt < 2) {
-            timerRef.current = window.setTimeout(()=>captureLandmark(index,generation,sequential,attempt+1),500);
+            // Retry microphone capture without replaying the spoken prompt.
+            // Repeating the prompt here makes users hear “Landmark 1” in a loop
+            // whenever SpeechRecognition ends without returning a transcript.
+            timerRef.current = window.setTimeout(()=>captureLandmark(index,generation,sequential,attempt+1,false),500);
           } else {
             setError(text('I could not hear Landmark ' + (index+1) + '. You can type it in the field below.'));
           }
@@ -160,7 +163,9 @@ export default function LandmarkOnboarding({ open, language, request, speak, onC
         resetIndicators();
         setError(text('The microphone could not start. Please type the names below.'));
       }
-    });
+    };
+    if (repeatPrompt) speakRef.current(promptLabel(index), languageRef.current, startListening);
+    else startListening();
   };
 
   const beginCapture = (index: number, sequential: boolean) => {
