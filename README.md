@@ -14,7 +14,7 @@ Ask for directions naturally. Clarify places by familiar landmarks. Follow the r
 ![Supabase](https://img.shields.io/badge/Supabase-PostGIS%20%2B%20pgvector-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Quick%20start-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-[**Try it locally**](#quick-start) · [**How it works**](#how-it-works) · [**Mathematics**](#the-mathematics-behind-bolchaal) · [**Performance**](#performance) · [**Remote embeddings**](#remote-ollama-inference) · [**Developer guide**](docs/DEVELOPMENT.md)
+[**Try it locally**](#quick-start) · [**How it works**](#how-it-works) · [**Mathematics**](#the-mathematics-behind-bolchaal) · [**Research references**](#research-references) · [**Performance**](#performance) · [**Remote embeddings**](#remote-ollama-inference) · [**Developer guide**](docs/DEVELOPMENT.md)
 
 </div>
 
@@ -163,7 +163,7 @@ Read the [landmark relevance guide](docs/LANDMARK_RELEVANCE_SETUP.md) and [seman
 
 ## The mathematics behind BolChaal
 
-BolChaal distinguishes **destination identity** (which place the user means), **geographic eligibility** (whether a landmark is relevant to the travelled route), and **navigation usefulness** (which eligible landmark makes the best spoken reference). These are different signals; neither a text similarity score nor a landmark ranking score is a calibrated probability.
+BolChaal distinguishes **destination identity** (which place the user means), **geographic eligibility** (whether a landmark is relevant to the travelled route), and **navigation usefulness** (which eligible landmark makes the best spoken reference). These are different signals; neither a text similarity score nor a landmark ranking score is a calibrated probability. The [research references](#research-references) below provide theoretical context for the design, rather than empirical validation of BolChaal's particular weights.
 
 > [!NOTE]
 > The numerical weights below describe the current implementation and its engineering rationale. They are hand-designed starting values, not coefficients fitted to a large navigation dataset or proven optimal by a controlled experiment. Distances are in metres unless otherwise stated, and operational defaults can be overridden where configuration permits.
@@ -253,7 +253,7 @@ The clamped fraction gives the nearest point on the finite segment; the raw frac
 
 Strict bus-stop and signal checks, with a narrow maneuver-associated signal exception, run before ranking. Proximity alone does not establish visibility, carriageway membership or correct travel direction; parallel roads and U-turns need dedicated validation. A high personal score cannot make a rejected candidate eligible.
 
-Source: [route geometry](backend/app/services/routing.py), [eligibility implementation](backend/app/services/landmarks.py).
+Sources: [route geometry](backend/app/services/routing.py), [eligibility implementation](backend/app/services/landmarks.py). Related work: OSM-based landmark suitability [R1](#ref-r1) and indexed spatial filtering [R6](#ref-r6).
 
 ### 3. Global landmark relevance: category priors and community learning
 
@@ -290,11 +290,13 @@ $H_g$ and $U_g$ are global helpful and unhelpful feedback counts; $F_g$ counts u
 - **1.00 per explicit feedback event:** Direct navigation feedback is stronger evidence of usefulness than simply knowing a place.
 - **0.10 per familiarity observation:** Ten onboarding selections carry the weight of one positive feedback event. Familiarity informs community relevance without immediately redefining it.
 
-For example, with $R_0=0.76$, a single familiarity observation raises relevance to approximately 0.7612, while one positive feedback event raises it to 0.7714. One negative feedback event lowers it to 0.7238. This is a pseudo-count smoothing heuristic, not a calibrated posterior probability. Idempotent feedback records and familiarity counts reduce replay inflation.
+For example, with $R_0=0.76$, a single familiarity observation raises relevance to approximately 0.7612, while one positive feedback event raises it to 0.7714. One negative feedback event lowers it to 0.7238. This is a pseudo-count smoothing heuristic, not a calibrated posterior probability. It has the algebraic form of the Beta–Binomial posterior mean [R5](#ref-r5) when the initial pseudo-counts are $\\alpha=20R_0$ and $\\beta=20(1-R_0)$, with helpful and unhelpful events acting as positive and negative observations. Fractional familiarity counts are an additional engineering choice, not literal independent Bernoulli trials. Idempotent feedback records and familiarity counts reduce replay inflation.
 
 Sources: [category baseline migration](supabase/migrations/202612060003_relevance_aware_route_landmarks.sql), [personalization implementation](https://github.com/DEVelooper29/BolChaal/pull/19), [global familiarity formula in migration history](https://github.com/DEVelooper29/BolChaal/pull/26). The global formula describes the SQL introduced in that PR; verify the separately applied Supabase schema/functions before treating it as the live deployment's formula.
 
 ### 4. Objective route-landmark ranking
+
+The ranking design is related to category-based landmark suitability and spatial prominence in [R1](#ref-r1), [R2](#ref-r2), [R3](#ref-r3) and [R4](#ref-r4). The particular additive score, weights and eligibility rules below are BolChaal's own implementation choices.
 
 For a distance $d$ and configured radius $r$ (in metres), linear proximity is:
 
@@ -319,6 +321,8 @@ S_{\mathrm{base}}=0.65R+0.20D+0.15M
 The three weights total 1, providing a transparent base score in [0, 1]. A meaningful name in a qualifying major-site category (fuel, hospital, mall, worship, school/college/university, railway station) earns $B=0.08$ when $R\geq0.68$; otherwise $B=0$. The relevance threshold corresponds to the upper category-prior tiers, while the small bonus rewards durable named sites without an explicit brand preference. It does not bypass geographic filtering.
 
 ### 5. Personalization: familiar places and journey feedback
+
+Personalized landmark selection is consistent with the role of a navigator's spatial knowledge in route abstraction discussed in [R3](#ref-r3); BolChaal's numerical preference adjustments are independently chosen.
 
 For each user–landmark pair, $F\in\{0,1\}$ indicates onboarding familiarity and $H,U$ are personal helpful/unhelpful counts:
 
@@ -345,6 +349,8 @@ A guest or a user without preferences has $P=0$. Preferences are separate from g
 Sources: [ranking implementation](backend/app/services/landmarks.py), [preferences API](backend/app/routers/navigation.py), [personalization guide](docs/PERSONALIZED_LANDMARKS.md).
 
 ### 6. Deduplication, diversity and checkpoint spacing
+
+Category-based instruction design and the selection of distinctive route references are discussed in [R1](#ref-r1) and [R2](#ref-r2). The multiplicative repetition factor and spatial thresholds below are project-specific heuristics, not constants reproduced from those publications.
 
 Repeated provisional winners of the same category are discounted:
 
@@ -380,6 +386,41 @@ The 60% relevance term favors recognizable references; the higher 40% proximity 
 The next step is a matched-route ablation study: replay the same routes with global-only ranking, current personalization and lower personal bonuses; hold candidate data, geometry and feedback history constant. Measure human-rated landmark recognition and usefulness, correct passage/announcement timing, maneuver coverage, redundant cues, false landmark references and destination-selection accuracy. Evaluate different travel modes, dense streets, parallel roads, U-turns and multilingual queries, and use held-out routes/users when tuning the weights.
 
 Until that evaluation is complete, these values are transparent engineering hypotheses. The goal is not to maximize a score for its own sake, but to help users confidently identify the right landmark at the right point in their journey.
+
+## Research references
+
+These publications and technical references provide the scientific and mathematical background for BolChaal's landmark-oriented navigation. They support the general design principles, not the exact numerical weights, thresholds, or performance claims of this prototype.
+
+<a id="ref-r1"></a>
+**R1. Rousell, A., & Zipf, A. (2017).** Towards a Landmark-Based Pedestrian Navigation Service Using OSM Data. *ISPRS International Journal of Geo-Information, 6*(3), 64. [DOI: 10.3390/ijgi6030064](https://doi.org/10.3390/ijgi6030064).
+
+- Relevance: extracting navigation landmarks from OSM, feature-type salience, distance to decision points, uniqueness and landmark suitability for pedestrian navigation.
+
+<a id="ref-r2"></a>
+**R2. Fellner, I., Huang, H., & Gartner, G. (2017).** “Turn Left after the WC, and Use the Lift to Go to the 2nd Floor”—Generation of Landmark-Based Route Instructions for Indoor Navigation. *ISPRS International Journal of Geo-Information, 6*(6), 183. [DOI: 10.3390/ijgi6060183](https://doi.org/10.3390/ijgi6060183).
+
+- Relevance: category-based landmark selection and ranking, decision-point identification, and landmark-oriented instructions. Its indoor navigation context differs from BolChaal's outdoor setting; it does not establish our 15% repetition penalty.
+
+<a id="ref-r3"></a>
+**R3. Teimouri, F., & Richter, K.-F. (2022).** Abstracting Routes to Their Route-Defining Locations. *Computers, Environment and Urban Systems, 91*, 101732. [DOI: 10.1016/j.compenvurbsys.2021.101732](https://doi.org/10.1016/j.compenvurbsys.2021.101732).
+
+- Relevance: ranking prominent landmarks and streets, identifying route-defining locations, simplifying routes into meaningful references, and matching route abstraction to the navigator's spatial knowledge.
+
+<a id="ref-r4"></a>
+**R4. Caduff, D., & Timpf, S. (2005).** The Landmark Spider: Representing Landmark Knowledge for Wayfinding Tasks. In *Reasoning with Mental and External Diagrams: Computational Modeling and Spatial Assistance*, AAAI Spring Symposium, Technical Report SS-05-06, pp. 30–35. [Proceedings](https://www.aaaipress.org/Library/Symposia/Spring/ss05-06.php) · [Paper](https://cdn.aaai.org/Symposia/Spring/2005/SS-05-06/SS05-06-007.pdf).
+
+- Relevance: the role of distance, relative orientation and landmark salience in selecting spatial cues for wayfinding.
+
+<a id="ref-r5"></a>
+**R5. Johnson, A. A., Ott, M. Q., & Dogucu, M. (2021).** The Beta-Binomial Bayesian Model. Chapter 3 of *Bayes Rules! An Introduction to Applied Bayesian Modeling* (online edition). [Open textbook chapter](https://www.bayesrulesbook.com/chapter-3.html).
+
+- Relevance: conjugate Beta prior and Binomial likelihood, posterior updating and prior-weighted smoothing of binary observations. BolChaal adapts the posterior-mean form as a feedback-ranking heuristic.
+
+<a id="ref-r6"></a>
+**R6. PostGIS Project.** ST_DWithin — PostGIS Reference Manual. [Official documentation](https://postgis.net/docs/ST_DWithin.html).
+
+- Relevance: index-assisted spatial distance predicates for efficient route-corridor candidate retrieval; the geography overload takes distances in metres.
+
 
 ## Performance
 
