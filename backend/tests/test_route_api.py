@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.services.landmarks import cluster_route_landmarks
+from app.settings import Settings
 
 
 class FakeResponse:
@@ -68,18 +69,21 @@ def route_client(
     corridor=50.0,
     max_landmarks=2000,
     page_size=1000,
+    osrm_timeout_seconds=60.0,
 ):
     app = create_app()
     http = FakeHTTP(response)
     app.state.http = http
     app.state.landmark_supabase = landmark_supabase
-    app.state.settings = SimpleNamespace(
+    app.state.settings = Settings(
+        _env_file=None,
         landmark_corridor_meters=corridor,
         max_route_landmarks=max_landmarks,
         landmark_rpc_page_size=page_size,
         osrm_base_url="https://router.test",
         osrm_walking_base_url="https://router.test/routed-foot",
         osrm_cycling_base_url="https://router.test/routed-bike",
+        osrm_timeout_seconds=osrm_timeout_seconds,
     )
     return TestClient(app), http
 
@@ -257,6 +261,13 @@ def test_route_returns_navigation_geometry_and_all_maneuvers() -> None:
     assert payload["attribution"] == "Routing by OSRM; map data © OpenStreetMap contributors."
     assert http.calls[0]["url"].startswith("https://router.test/route/v1/driving/")
     assert "77.6,12.9;77.61,12.91" in http.calls[0]["url"]
+
+
+def test_route_forwards_configured_osrm_timeout() -> None:
+    client, http = route_client(FakeResponse(payload=osrm_route()), osrm_timeout_seconds=23.0)
+    response = client.post("/api/route", json=valid_body())
+    assert response.status_code == 200
+    assert http.calls[0]["timeout"] == 23.0
 
 
 def test_route_handles_duplicate_geometry_and_zero_length() -> None:
