@@ -45,3 +45,39 @@ async def test_shared_client_retains_digest_validation_and_keep_alive():
         with pytest.raises(ValueError, match="digest"):
             await embeddings.embed_query("test", Settings(embedding_model_digest="bad"), http=http)
     assert seen == ["/api/tags", "/api/embed", "/api/tags", "/api/embed", "/api/tags"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared_client", [False, True])
+@pytest.mark.parametrize("api_key", [None, "", "test-proxy-key"])
+async def test_embedding_proxy_auth(monkeypatch, shared_client, api_key):
+    if api_key is None:
+        monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("EMBEDDING_API_KEY", api_key)
+    settings = Settings(_env_file=None, embedding_base_url="https://ollama.test",
+                        embedding_model_digest="abc")
+    seen = []
+
+    def respond(request):
+        seen.append((request.method, request.url.path))
+        assert request.url.host == "ollama.test"
+        assert request.headers.get("X-API-Key") == (api_key or None)
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": settings.embedding_model, "digest": "abc"}]})
+        return httpx.Response(200, json={"embeddings": [[1.0] + [0.0] * 1023]})
+
+    transport = httpx.MockTransport(respond)
+    if shared_client:
+        async with httpx.AsyncClient(base_url=settings.embedding_base_url, transport=transport) as http:
+            await embeddings.prewarm_embedding(http, settings)
+            vector, digest = await embeddings.embed_query("test", settings, http=http)
+            assert not http.is_closed
+            assert "X-API-Key" not in http.headers
+    else:
+        original_client = httpx.AsyncClient
+        monkeypatch.setattr(embeddings.httpx, "AsyncClient",
+                            lambda **kwargs: original_client(transport=transport, **kwargs))
+        vector, digest = await embeddings.embed_query("test", settings)
+    assert len(vector) == 1024 and digest == "abc"
+    assert seen == [("GET", "/api/tags"), ("POST", "/api/embed")] * (2 if shared_client else 1)
