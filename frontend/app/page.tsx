@@ -174,6 +174,14 @@ function HomeContent() {
   const [needsLocation, setNeedsLocation] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [mobileDetails, setMobileDetails] = useState(false);
+  const [mobilePanelExpanded, setMobilePanelExpanded] = useState(false);
+  const panelGestureStart = useRef<number | null>(null);
+  const panelGestureHandled = useRef(false);
+  const revealMobilePanel = useCallback(() => setMobilePanelExpanded(true), []);
+  // Reveal a newly calculated route without preventing manual collapse afterward.
+  const completedRouteId = route?.routeId;
+  useEffect(() => { if (completedRouteId) setMobilePanelExpanded(true); }, [completedRouteId]);
+  useEffect(() => { if (error) setMobilePanelExpanded(true); }, [error]);
   const [promptRevision, setPromptRevision] = useState(0);
   const [dismissedPrompt, setDismissedPrompt] = useState<number | null>(null);
   const [promptReply, setPromptReply] = useState('');
@@ -1139,8 +1147,38 @@ function HomeContent() {
     </header>
     <PrototypeBanner/>
     <div className="home-stage mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[380px_1fr] lg:py-8">
-      <section ref={homeFloatingPane} id="voice-navigation" aria-label={uiText(currentLanguage, 'Voice navigation and route details')} className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)}>
-        <div className="voice-pane-body">
+      <section ref={homeFloatingPane} id="voice-navigation" aria-label={uiText(currentLanguage, 'Voice navigation and route details')} className="home-floating-pane voice-companion order-2 lg:order-1" data-has-route={Boolean(destination && route)} data-mobile-panel={mobilePanelExpanded ? 'expanded' : 'collapsed'} data-mobile-attention={Boolean(hasPrompt || busy || error || retryTurn || retryAvailable || spoken)}>
+        <button type="button" className="mobile-voice-dock-handle"
+          aria-expanded={mobilePanelExpanded} aria-controls="voice-pane-content"
+          aria-label={uiText(currentLanguage, mobilePanelExpanded ? 'Collapse voice panel' : 'Expand voice panel')}
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            panelGestureStart.current = event.clientY;
+            panelGestureHandled.current = false;
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerUp={event => {
+            if (panelGestureStart.current === null) return;
+            const delta = event.clientY - panelGestureStart.current;
+            panelGestureStart.current = null;
+            if (Math.abs(delta) >= 28) {
+              panelGestureHandled.current = true;
+              setMobilePanelExpanded(delta < 0);
+            }
+          }}
+          onPointerCancel={() => { panelGestureStart.current = null; panelGestureHandled.current = false; }}
+          onClick={event => {
+            if (panelGestureHandled.current && event.detail !== 0) {
+              panelGestureHandled.current = false;
+              return;
+            }
+            setMobilePanelExpanded(value => !value);
+          }}>
+          <span className="mobile-voice-grip" aria-hidden="true"/>
+          <span className="mobile-voice-dock-title">{uiText(currentLanguage, mobilePanelExpanded ? 'Show more map' : destination && route ? 'Route details' : 'Voice & settings')}</span>
+          <ChevronDown size={16} aria-hidden="true"/>
+        </button>
+        <div id="voice-pane-content" className="voice-pane-body">
           <div data-tour="speak">
           <div className="voice-pane-header">
             <div className="voice-pane-identity">
@@ -1276,7 +1314,7 @@ function HomeContent() {
     onLocation={() => void requestLocation()} onDemo={() => void useDemoLocation()}
     onChoice={candidateId => { if (!locationPending) void submit({ event: 'choice', candidateId, choiceSetId: choiceSetId ?? undefined }, start ?? undefined); }}
   />
-  <OnboardingTour suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening || locationPending} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
+  <OnboardingTour onRevealHomePanel={revealMobilePanel} suspended={Boolean(panePreview) || showLogin || (Boolean(session) && (!uiLanguage || !landmarkOnboardingChecked || landmarkOnboardingRequired))} replay={tourReplay} phase={phase} routeReady={Boolean(route && destination && mapReady)} locationReady={Boolean(start)} demoLocation={demoLocation} simulation={navigationMode === 'simulation'} busy={busy || listening || locationPending} developerEnabled={simulationEnabled} developerOpen={consoleOpen} onOpenDeveloper={() => setConsoleOpen(true)} onDemoLocation={() => void useDemoLocation()} onExample={useExample}/>
   {panePreview === 'language' && <LanguageSetup open catalogue={languageOptions} initialLanguage={currentLanguage} onClose={()=>setPanePreview(null)} onSelect={async ()=>{setPanePreview(null);}}/>}
   {panePreview === 'landmarks' && <LandmarkOnboarding open preview language={currentLanguage} request={async ()=>{throw new Error('Preview cannot write preferences');}} speak={(text,_replyLanguage,onComplete)=>speak(text,currentLanguage,undefined,'landmark',undefined,onComplete)} stopSpeaking={stopSpeaking} onClose={()=>{stopSpeaking();setPanePreview(null);}} onComplete={()=>{stopSpeaking();setPanePreview(null);}}/>}
   {panePreview === 'feedback' && <LandmarkFeedback open language={currentLanguage} saving={false} error="" onAnswer={()=>setPanePreview(null)}/>}

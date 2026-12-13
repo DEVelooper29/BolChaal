@@ -7,6 +7,11 @@ export function formatUiNumber(value: number, language: UiLanguage): string {
 }
 
 const hindi: Record<string, string> = {
+  'Route details': 'मार्ग का विवरण',
+  'Collapse voice panel': 'वॉइस पैनल छोटा करें',
+  'Expand voice panel': 'वॉइस पैनल खोलें',
+  'Show more map': 'और नक्शा दिखाएँ',
+  'Voice & settings': 'आवाज़ और सेटिंग्स',
   'Choose your language': 'अपनी भाषा चुनें',
   'Your journey, your language.': 'आपका सफ़र, आपकी भाषा।',
   'Speak to choose your language': 'बोलकर अपनी भाषा चुनें',

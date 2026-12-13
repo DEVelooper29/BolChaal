@@ -1206,3 +1206,57 @@ button.home-location:disabled { opacity:.65; cursor:wait; }
 .location-mode-options button:focus-visible { outline:2px solid #39845c; outline-offset:2px; }
 .location-mode-picker p { margin:6px 0 0; color:#587164; font-size:10px; line-height:1.4; }
 @media(max-width:1023px) { .location-mode-picker { padding:7px; } .location-mode-options button { min-height:44px; } }
+
+
+/* Mobile home only: a map-first dock, expandable without remounting voice controls. */
+.mobile-voice-dock-handle { display:none; }
+@media (max-width:1023px) {
+  .home-layout > .home-header > div { min-height:48px; padding-block:6px; }
+  .home-header .home-brand-tagline { display:none; }
+  .home-layout > .home-stage > .home-floating-pane {
+    display:flex; flex-direction:column; min-height:0; max-height:min(68dvh, 76%); overflow:hidden;
+    border:1px solid #dce7dc; border-bottom:0; border-radius:22px 22px 0 0;
+    background:#fcfdfb; box-shadow:0 -5px 24px #183d3020;
+  }
+  .mobile-voice-dock-handle {
+    position:relative; display:flex; align-items:center; justify-content:center; gap:5px;
+    flex:none; width:100%; min-height:40px; padding:13px 12px 4px;
+    color:#476856; font-size:11px; font-weight:700; background:transparent;
+    touch-action:none; user-select:none; -webkit-user-select:none;
+  }
+  .mobile-voice-grip { position:absolute; top:5px; left:50%; transform:translateX(-50%); width:36px; height:4px; border-radius:999px; background:#b7cbbd; }
+  .mobile-voice-dock-handle[aria-expanded="false"] > svg { transform:rotate(180deg); }
+  .mobile-voice-dock-handle:focus-visible { outline:2px solid #39845c; outline-offset:-3px; border-radius:12px; }
+  .home-layout > .home-stage > .home-floating-pane > .voice-pane-body {
+    min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+    gap:9px; padding:4px 12px max(10px,env(safe-area-inset-bottom));
+  }
+  .voice-companion .voice-pane-header { align-items:flex-start; }
+  .voice-companion .voice-pane-identity strong { font-size:15px; }
+  .voice-companion .service-readiness[data-ready="true"] { display:none; }
+  .voice-companion .voice-composer { background:#f1f5f0; border-radius:15px; min-height:48px; }
+  .voice-companion .voice-composer button { width:44px; height:44px; }
+  .voice-companion[data-mobile-panel="collapsed"] > .voice-pane-body {
+    display:grid; grid-template-columns:minmax(0,1fr) 52px; gap:6px 8px;
+  }
+  .voice-companion[data-mobile-panel="collapsed"] [data-tour="speak"] { display:contents; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-pane-header,
+  .voice-companion[data-mobile-panel="collapsed"] [data-tour="location"],
+  .voice-companion[data-mobile-panel="collapsed"] .voice-route-card,
+  .voice-companion[data-mobile-panel="collapsed"] .voice-assistant,
+  .voice-companion[data-mobile-panel="collapsed"][data-mobile-attention="false"] .mobile-assistant-summary { display:none; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-composer { grid-column:1; grid-row:1; min-width:0; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-hero {
+    grid-column:2; grid-row:1; padding:0; background:none; border-radius:50%; align-self:center;
+  }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-orb-row { height:52px; gap:0; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-orb { width:50px; height:50px; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-wave { display:none; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-hero-label {
+    position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .voice-companion[data-mobile-panel="collapsed"] .service-readiness { grid-column:1/-1; grid-row:2; }
+  .voice-companion[data-mobile-panel="collapsed"] .mobile-assistant-summary { grid-column:1/-1; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-assistant[data-mobile-expanded="true"] { display:flex; grid-column:1/-1; }
+  .voice-companion[data-mobile-panel="collapsed"] .voice-hero[data-state="listening"] .voice-orb { outline:3px solid #a0d8bc; outline-offset:2px; }
+}

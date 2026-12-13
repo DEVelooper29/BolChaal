@@ -28,10 +28,10 @@ function getTarget(step: Step, simulation: boolean, developerOpen: boolean) {
   const id = step === 'navigation' ? (simulation ? 'navigation-dev' : 'navigation-voice') : step;
   return document.querySelector<HTMLElement>('[data-tour="' + id + '"]');
 }
-export default function OnboardingTour({ suspended = false, replay, phase, routeReady, locationReady, demoLocation, simulation, busy, developerEnabled = false, developerOpen = false, onOpenDeveloper, onDemoLocation, onExample }: {
+export default function OnboardingTour({ suspended = false, replay, phase, routeReady, locationReady, demoLocation, simulation, busy, developerEnabled = false, developerOpen = false, onOpenDeveloper, onDemoLocation, onExample, onRevealHomePanel }: {
   suspended?: boolean; replay: number; phase: string; routeReady: boolean; locationReady: boolean; demoLocation: boolean; simulation: boolean; busy: boolean;
   developerEnabled?: boolean; developerOpen?: boolean; onOpenDeveloper?(): void;
-  onDemoLocation(): void; onExample(text: string): void;
+  onDemoLocation(): void; onExample(text: string): void; onRevealHomePanel?(): void;
 }) {
   const uiLanguage = useUiLanguage();
   const lang = uiLanguage ?? 'English';
@@ -66,8 +66,11 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
   useEffect(() => { if (!visible) return; const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { saveProgress('done'); setStep(null); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[visible]);
   useLayoutEffect(() => {
     if (!visible || !step) return;
+    if (phase === 'home' && ['location', 'speak', 'type', 'landmarks', 'start'].includes(step)) onRevealHomePanel?.();
     const target = getTarget(step,simulation,developerOpen);
     target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' });
+    // The mobile panel may have been collapsed when this guide step opened.
+    const revealFrame = requestAnimationFrame(() => target?.scrollIntoView?.({ block:'nearest', inline:'nearest', behavior:'instant' }));
     let frame = 0;
     const measure = () => {
       const w=window.innerWidth,h=window.innerHeight;
@@ -82,8 +85,8 @@ export default function OnboardingTour({ suspended = false, replay, phase, route
     window.addEventListener('resize',schedule); window.addEventListener('scroll',schedule,true);
     const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
     if(target) observer?.observe(target); if(card.current) observer?.observe(card.current);
-    return ()=>{cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);};
-  },[visible,step,simulation,locationReady,demoLocation,routeReady,developerOpen]);
+    return ()=>{cancelAnimationFrame(frame);cancelAnimationFrame(revealFrame);observer?.disconnect();window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);};
+  },[visible,step,simulation,locationReady,demoLocation,routeReady,developerOpen,phase,onRevealHomePanel]);
   if (!visible || !step) return null;
   const item=content[step], Icon=item.Icon;
   const title = text(item.title);
