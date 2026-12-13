@@ -418,3 +418,62 @@ def test_name_only_onboarding_completes_even_when_no_names_match(monkeypatch):
         "p_landmark_ids": [],
     }) in supabase.calls
     assert not any(name == "refresh_landmark_global_relevance" for name, _ in supabase.calls)
+
+
+def test_nominatim_fallback_is_local_first_and_unscored():
+    import respx
+
+    external = {
+        "osm_type": "way", "osm_id": 321, "name": "Cubbon Park",
+        "lat": "12.976", "lon": "77.592", "type": "park",
+        "display_name": "Cubbon Park, Bengaluru, India",
+        "address": {"city": "Bengaluru"},
+    }
+    client = client_with(FakeLandmarkSupabase([]))
+    client.app.state.settings = client.app.state.settings.model_copy(
+        update={"nominatim_base_url": "https://geocoder.example"}
+    )
+    with respx.mock as mock:
+        endpoint = mock.get("https://geocoder.example/search").respond(json=[
+            {"osm_type": "node", "osm_id": 111, "lat": "999", "lon": "77", "name": "Invalid"},
+            external, external,
+        ])
+        result = client.get("/api/places/search", params={
+            "q": "Cubbon Park", "locality": "Bengaluru",
+            "latitude": 12.9, "longitude": 77.7,
+        })
+        assert result.status_code == 200
+        assert result.json()["count"] == 1
+        candidate = result.json()["results"][0]
+        assert candidate["id"] == "way:321"
+        assert candidate["source"] == "openstreetmap"
+        assert candidate["matchScore"] is None
+        assert candidate["matchType"] == "external"
+        assert endpoint.calls.last.request.url.params["q"] == "cubbon park, Bengaluru"
+        assert "latitude" not in endpoint.calls.last.request.url.params
+        assert endpoint.calls.last.request.headers["User-Agent"] == "BolChaal/1.0"
+        legacy = client.get("/api/destination", params={"q": "Cubbon Park"})
+        assert legacy.json()["source"] == "openstreetmap"
+        excluded = client.get("/api/places/search", params={"q": "Cubbon Park", "exclude": "way:321"})
+        assert excluded.json()["count"] == 0
+        generic = client.get("/api/places/search", params={"q": "park"})
+        assert generic.json()["count"] == 0
+        assert endpoint.call_count == 3
+        client.app.state.landmark_supabase = FakeLandmarkSupabase([landmark(500, name="Cubbon Park")])
+        local = client.get("/api/places/search", params={"q": "Cubbon Park"})
+        assert local.json()["results"][0]["source"] == "bolchaal"
+        assert endpoint.call_count == 3
+
+
+def test_nominatim_provider_error_preserves_no_match():
+    import respx
+
+    client = client_with(FakeLandmarkSupabase([]))
+    client.app.state.settings = client.app.state.settings.model_copy(
+        update={"nominatim_base_url": "https://geocoder.example"}
+    )
+    with respx.mock as mock:
+        mock.get("https://geocoder.example/search").respond(status_code=503)
+        response = client.get("/api/destination", params={"q": "Unknown Place"})
+        assert response.status_code == 200
+        assert response.json() == {"results": [], "source": "landmarks"}
