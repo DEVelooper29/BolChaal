@@ -25,8 +25,8 @@ export function ensureBuildingExtrusions(map: MapLibreMap) {
     minzoom: 14,
     filter: ['!=', ['get', 'hide_3d'], true],
     paint: {
-      'fill-extrusion-color': '#d9ddd8',
-      'fill-extrusion-opacity': 0.72,
+      'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], ['get', 'height'], 0], 0, '#d5e1d5', 12, '#d3dcd4', 35, '#bbcfc6', 75, '#a4c1ba'],
+      'fill-extrusion-opacity': 0.82,
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['coalesce', ['get', 'render_height'], ['get', 'height'], 0]],
       'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0]],
       'fill-extrusion-vertical-gradient': true,

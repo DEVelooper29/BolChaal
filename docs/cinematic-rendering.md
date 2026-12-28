@@ -14,3 +14,9 @@ The decorative canvas is lazy-loaded and independent of the map. It caps DPR at 
 
 ## Verification
 From frontend: npm ci, npm run typecheck, npm test, npm run build. Open each of the three dialogs on desktop and mobile, verify the fallback with WebGL disabled and reduced-motion mode, and simulate a route to ensure the underlying map and navigation are unaffected. The lake and buildings in the artwork are illustrative, not real geographic data.
+
+## Live navigation
+
+During navigation, a MapLibre custom layer adds procedurally triangulated meshes for actual rendered water polygons (including holes), an animated water shader and instanced PBR landmark rings. It is inserted below road and label layers and caps water geometry and landmark instances. No geographic features are fabricated. Existing map building extrusions use a height-aware color palette. The avatar renderer uses a directional shadow map and a transparent shadow receiver. A separate pointer-transparent canvas provides selective bloom (blurred emissive masks) and particles for the next landmark and destination; it does not apply a full-frame bloom pass to roads or labels. Reduced motion disables animated water and particles; original navigation UI remains in place. Water effects depend on visible water polygons and tile coverage.
+
+Additional QA: check the live map while driving, cycling, walking, pausing and arriving; verify water boundaries and bridges at multiple zooms, avatar shadows, landmark caps, style reload, reduced motion, and mobile frame rate. The separate live effects are not yet browser-tested.

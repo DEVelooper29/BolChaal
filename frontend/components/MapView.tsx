@@ -16,6 +16,7 @@ import VehicleLayer, { type VehiclePresentationHandle } from './map/VehicleLayer
 import { DEFAULT_VEHICLE_TUNING } from '@/lib/map/vehicleTransform';
 import type { VehicleLayerStatus, NavigationAvatar } from './map/VehicleCustomLayer';
 import MapBuildings from './map/MapBuildings';
+import NavigationEffects from './map/NavigationEffects';
 import RouteSearchOverlay, { type RouteSearchMode } from './map/RouteSearchOverlay';
 import VehicleTuningControls from './map/VehicleTuningControls';
 import { useUiLanguage } from '@/providers/AuthProvider';
@@ -272,6 +273,7 @@ export default function MapView({ locationFocus, revealRouteId, routeSearch = nu
     {!ready && !error && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-100 text-sm text-slate-500">{text("Loading map…")}</div>}
     {error && <div role="alert" className="absolute left-1/2 top-4 z-10 w-[min(90%,28rem)] -translate-x-1/2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 shadow-lg">{uiMessage(uiLanguage ?? 'English', error)}</div>}
     {map && <><MapBuildings map={map} ready={ready}/><MapRouteLayers map={map} ready={ready} travelled={sections.travelled} remaining={sections.remaining} revealRouteId={revealRouteId} geometry={geometry} cumulativeDistances={cumulativeDistances} onRevealComplete={setDrawnRouteId}/><EndpointMarkers map={map} start={start} destination={destination} language={uiLanguage ?? 'English'}/><LandmarkMarkers map={map} landmarks={mapLandmarks} travelledDistance={travelledDistance} highlightedId={nextLandmarkId} active={landmarkNavigationActive} revealRouteId={revealRouteId} language={uiLanguage ?? 'English'}/><VehicleLayer avatar={avatar} map={map} ready={ready} location={layerLocation} tuning={vehicleTuning} onStatusChange={setVehicleStatus} presentationRef={vehicleHandle} visible={!phase || phase !== 'home'} controlled={chaseActive}/>{vehicleStatus === 'fallback' && <UserLocationMarker map={map} location={currentLocation} language={uiLanguage ?? 'English'}/>}</>}
+    {map && <NavigationEffects map={map} ready={ready} active={!error && (navigating || phase === 'entering' || phase === 'navigating')} landmarks={visibleLandmarks} highlightedId={nextLandmarkId} destination={destination}/>}
     {ready && !error && routeSearch && <RouteSearchOverlay map={map} origin={currentLocation ?? (routeSearchOrigin === undefined ? start : routeSearchOrigin)} mode={routeSearch} navigating={navigating}/>}
     {developerDock && createPortal(<><div className="dev-camera-content">{map && vehiclePanel}</div><div className="dev-diagnostics-content">{performancePanel}{landmarkPanel}</div></>, developerDock)}
     {currentLocation && cameraState === 'exploring' && <button type="button" className="navigation-recenter absolute bottom-8 right-3 z-10 rounded-full bg-white px-4 py-2 text-sm font-bold text-emerald-800 shadow-lg" aria-label={text("Recenter map")} onClick={() => presentation.current?.recenter()}><span aria-hidden="true">◎</span> <span className="navigation-recenter-label">{text("Recenter")}</span></button>}
