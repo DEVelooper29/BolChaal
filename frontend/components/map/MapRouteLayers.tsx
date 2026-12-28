@@ -36,6 +36,8 @@ export default function MapRouteLayers({ map, ready, travelled, remaining, revea
     }
     if (!map.getSource('route-remaining')) {
       map.addSource('route-remaining', { type: 'geojson', data: EMPTY_LINE });
+      // A restrained glow follows the authoritative route source, not an invented path.
+      map.addLayer({ id: 'route-remaining-glow', type: 'line', source: 'route-remaining', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#32d6a0', 'line-width': 13, 'line-opacity': 0.32, 'line-blur': 3 } });
       map.addLayer({ id: 'route-remaining', type: 'line', source: 'route-remaining', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#087f5b', 'line-width': 7, 'line-opacity': 0.95 } });
     }
     const data = latest.current;

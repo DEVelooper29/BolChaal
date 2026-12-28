@@ -9,7 +9,7 @@ import { avatarRenderTuning, createCyclist, createSportsCar, type NavigationAvat
 export type { NavigationAvatar } from '@/lib/map/navigationAvatars';
 export type VehicleLayerStatus = 'loading' | 'ready' | 'fallback';
 
-type SharedRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'render' | 'resetState' | 'dispose'>;
+type SharedRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'render' | 'resetState' | 'dispose'> & Partial<Pick<THREE.WebGLRenderer, 'shadowMap'>>;
 type RendererFactory = (parameters: THREE.WebGLRendererParameters) => SharedRenderer;
 type ModelLoader = (url: string, signal: AbortSignal) => Promise<THREE.Object3D>;
 
@@ -91,7 +91,18 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x355247, 2.1));
     const sun = new THREE.DirectionalLight(0xffffff, 2.8);
     sun.position.set(-20, 35, 25);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(512,512);
+    Object.assign(sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.5,far:65});
+    sun.shadow.normalBias=.025;
     this.scene.add(sun);
+    this.markShadowCasters(this.loadingVehicle);
+    // A transparent receiver adds only the avatar's contact shadow to the map.
+    const ground=new THREE.Mesh(new THREE.PlaneGeometry(12,12),new THREE.ShadowMaterial({opacity:.28,depthWrite:false}));
+    ground.rotation.x=-Math.PI/2;
+    ground.position.y=.015;
+    ground.receiveShadow=true;
+    this.scene.add(ground);
   }
 
   getStatus() { return this.status; }
@@ -120,6 +131,10 @@ export class VehicleCustomLayer implements CustomLayerInterface {
         antialias: true,
       });
       this.renderer.autoClear = false;
+      if(this.renderer.shadowMap){
+        this.renderer.shadowMap.enabled=true;
+        this.renderer.shadowMap.type=THREE.PCFShadowMap;
+      }
     } catch (cause) {
       this.fail(cause);
       return;
@@ -136,6 +151,7 @@ export class VehicleCustomLayer implements CustomLayerInterface {
     ).then(model => {
       if (!this.active) { disposeObject3D(model); return; }
       normalizeModel(model);
+      this.markShadowCasters(model);
       this.vehicleRoot.remove(this.loadingVehicle);
       disposeObject3D(this.loadingVehicle);
       this.vehicleRoot.add(model);
@@ -164,10 +180,17 @@ export class VehicleCustomLayer implements CustomLayerInterface {
   onRemove() {
     this.active = false;
     this.abortController.abort();
+    this.scene.traverse(object=>{if(object instanceof THREE.DirectionalLight)object.shadow.dispose();});
     disposeObject3D(this.scene);
     this.renderer?.dispose();
     this.renderer = null;
     this.map = null;
+  }
+
+  private markShadowCasters(root:THREE.Object3D){
+    root.traverse(object=>{
+      if(object instanceof THREE.Mesh){object.castShadow=true;object.receiveShadow=true;}
+    });
   }
 
   private setStatus(status: VehicleLayerStatus) {
