@@ -1,10 +1,12 @@
 import styles from './LanguageSetup.module.css';
+import ScenicArtwork from './ScenicArtwork';
 
 export default function BolChaalArtwork({ variant }: { variant: 'language' | 'landmarks' | 'arrival' }) {
   return <>
         <svg className={styles.contours} viewBox="0 0 600 700" preserveAspectRatio="none" aria-hidden="true">
           {Array.from({length:7},(_,i)=><g key={i} fill="none" stroke="#95bb94" strokeWidth="1"><path d={'M-10 '+(25+i*16)+' Q65 '+(70+i*10)+' 94 '+(20+i*12)+' T230 -20'}/><path d={'M610 '+(20+i*20)+' Q530 '+(75+i*12)+' 530 '+(160+i*13)+' T610 '+(270+i*12)}/></g>)}
         </svg>
+        <ScenicArtwork variant={variant}/>
         {/* Decorative landmark landscape, independent of the scrollable list. */}
         <svg className={styles.landscape} viewBox="0 0 600 156" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
           <path d="M0 99 Q68 75 144 104 T313 112 T474 88 T600 95 V156 H0Z" fill="#c4d7b8"/>
