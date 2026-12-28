@@ -7,11 +7,11 @@ const MAX_WATER_VERTICES=16000;
 const MAX_BEACONS=32;
 type Point=number[];
 type Polygon=Point[][];
-type WaterGeometry={type:string;coordinates:unknown};
+type WaterGeometry={type:string;coordinates?:unknown};
 
 export function waterPolygons(geometry:WaterGeometry):Polygon[]{
-  if(geometry.type==='Polygon')return [geometry.coordinates as Polygon];
-  if(geometry.type==='MultiPolygon')return geometry.coordinates as Polygon[];
+  if(geometry.type==='Polygon'&&Array.isArray(geometry.coordinates))return [geometry.coordinates as Polygon];
+  if(geometry.type==='MultiPolygon'&&Array.isArray(geometry.coordinates))return geometry.coordinates as Polygon[];
   return [];
 }
 
@@ -80,6 +80,9 @@ export class NavigationGeographyLayer implements CustomLayerInterface{
   private lastPaint=0;
   private failed=false;
   private frame=0;
+  private refreshTimer:ReturnType<typeof setTimeout>|undefined;
+  private lastRefresh=-Infinity;
+  private lastZoom=-Infinity;
   private readonly reduced:boolean;
   constructor(reducedMotion:boolean){
     this.reduced=reducedMotion;
@@ -114,6 +117,7 @@ export class NavigationGeographyLayer implements CustomLayerInterface{
       const map=this.map,center=map.getCenter();
       this.origin=MercatorCoordinate.fromLngLat(center);
       this.scale=this.origin.meterInMercatorCoordinateUnits();
+      this.lastZoom=map.getZoom();this.lastRefresh=performance.now();
       this.clearWater();
       const ids=waterLayerIds(map);
       if(map.getZoom()>=13 && ids.length){
@@ -141,21 +145,27 @@ export class NavigationGeographyLayer implements CustomLayerInterface{
     try{
       this.renderer=new THREE.WebGLRenderer({canvas:map.getCanvas(),context:gl,antialias:true});
       this.renderer.autoClear=false;
-      map.on('moveend',this.refresh);map.on('idle',this.onIdle);
+      map.on('moveend',this.onMoveEnd);map.on('sourcedata',this.onSourceData);
       this.refresh();
       if(!this.reduced)this.frame=requestAnimationFrame(this.tick);
     }catch{this.failed=true;this.renderer?.dispose();this.renderer=null;}
   }
-  private lastRefresh=-Infinity;
-  private onIdle=()=>{
-    const now=performance.now();
-    // Animation can generate idle events; rebuild at most once per second and only on tile changes.
-    if(now-this.lastRefresh<1000)return;
+  private scheduleRefresh=()=>{
+    if(!this.active||this.failed||this.refreshTimer!==undefined)return;
+    this.refreshTimer=setTimeout(()=>{
+      this.refreshTimer=undefined;
+      if(this.active)this.refresh();
+    },Math.max(0,750-(performance.now()-this.lastRefresh)));
+  };
+  private onMoveEnd=()=>{
     if(!this.map||!this.origin)return;
     const center=MercatorCoordinate.fromLngLat(this.map.getCenter());
-    if(Math.abs(center.x-this.origin.x)>this.scale || Math.abs(center.y-this.origin.y)>this.scale || (!this.water.children.length&&this.lastRefresh===-Infinity)){
-      this.lastRefresh=now;this.refresh();
-    }
+    if(Math.abs(center.x-this.origin.x)>35*this.scale||Math.abs(center.y-this.origin.y)>35*this.scale||Math.abs(this.map.getZoom()-this.lastZoom)>.3)this.scheduleRefresh();
+  };
+  private onSourceData=(event:{sourceId?:string;sourceDataType?:string})=>{
+    if(!this.map||event.sourceDataType!=='content')return;
+    const style=this.map.getStyle();
+    if(style.layers.some(layer=>layer.type==='fill'&&'source-layer' in layer&&layer['source-layer']==='water'&&'source' in layer&&layer.source===event.sourceId))this.scheduleRefresh();
   };
   private tick=(now:number)=>{
     if(!this.active)return;
@@ -176,7 +186,8 @@ export class NavigationGeographyLayer implements CustomLayerInterface{
   }
   onRemove(){
     this.active=false;cancelAnimationFrame(this.frame);
-    this.map?.off('moveend',this.refresh);this.map?.off('idle',this.onIdle);
+    if(this.refreshTimer!==undefined)clearTimeout(this.refreshTimer);
+    this.map?.off('moveend',this.onMoveEnd);this.map?.off('sourcedata',this.onSourceData);
     this.clearWater();this.waterMaterial.dispose();this.beacons.geometry.dispose();this.beaconMaterial.dispose();this.beacons.dispose();
     this.renderer?.dispose();this.renderer=null;this.map=null;
   }

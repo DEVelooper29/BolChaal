@@ -1,9 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { Map as MapLibreMap, LayerSpecification } from 'maplibre-gl';
 import type { Coordinates, RouteLandmark } from '@/types';
 import { geographicInsertionPoint, NAVIGATION_SCENE_ID, NavigationGeographyLayer } from '@/lib/map/navigationGeography';
+
+// Grade physical terrain categories, not road casing, route lines, text or controls.
+export function geographicGrade(layer:LayerSpecification):{property:string;value:string}|null{
+  if(layer.type==='background')return {property:'background-color',value:'#e5e9df'};
+  if(layer.type!=='fill'||!('source-layer' in layer))return null;
+  if(layer['source-layer']==='water')return {property:'fill-color',value:'#91c5ce'};
+  if(layer['source-layer']==='park'||(/park|forest|grass|wood/.test(layer.id)&&['landcover','landuse'].includes(layer['source-layer']??'')))return {property:'fill-color',value:'#c8dfc1'};
+  return null;
+}
 
 export type NavigationEffectsProps={map:MapLibreMap|null;ready:boolean;landmarks:RouteLandmark[];highlightedId?:string;destination:Coordinates|null;active:boolean};
 
@@ -28,6 +37,28 @@ export default function NavigationEffects({map,ready,landmarks,highlightedId,des
     return()=>{map.off('style.load',add);remove();};
   },[map,ready,active]);
   useEffect(()=>{layer.current?.setLandmarks(landmarks,highlightedId);},[landmarks,highlightedId]);
+
+  useEffect(()=>{
+    if(!map||!ready||!active||typeof map.getPaintProperty!=='function')return;
+    const previous=new Map<string,{property:string;value:unknown}>();
+    const apply=()=>{
+      previous.clear();
+      for(const styleLayer of map.getStyle().layers){
+        const grade=geographicGrade(styleLayer);
+        if(!grade)continue;
+        try{
+          const value=map.getPaintProperty(styleLayer.id,grade.property);
+          map.setPaintProperty(styleLayer.id,grade.property,grade.value);
+          previous.set(styleLayer.id,{property:grade.property,value});
+        }catch{/* A style may not support the optional grade. */}
+      }
+    };
+    apply();map.on('style.load',apply);
+    return()=>{
+      map.off('style.load',apply);
+      for(const [id,old] of previous)try{if(map.getLayer(id))map.setPaintProperty(id,old.property,old.value??null);}catch{/* Style already removed. */}
+    };
+  },[map,ready,active]);
 
   // Selective screen-space bloom: render only the real next-landmark/destination
   // emissive mask, blur it and composite over the map. Labels and panels are not graded.
